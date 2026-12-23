@@ -86,7 +86,9 @@ def test_wrong_usage_in_human_mode_writes_text() -> None:
     assert result.stdout.startswith("Error [USAGE_ERROR]")
 
 
-@pytest.mark.parametrize("command", ["boom", "unserializable"])
+@pytest.mark.parametrize(
+    "command", ["boom", "unserializable", "unserializable-error", "quits", "exits"]
+)
 def test_unexpected_error_exits_1_without_traceback_on_stdout(command: str) -> None:
     result = run(*PROBE, command)
     document = envelope(result)

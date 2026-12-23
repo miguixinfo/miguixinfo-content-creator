@@ -3,6 +3,7 @@
 import logging
 import sys
 import warnings
+from pathlib import Path
 
 from mcc.cli.api import create_app, execute
 from mcc.shared.api import CommandError, CommandResult
@@ -41,6 +42,21 @@ def need(name: str) -> None:
 @app.command()
 def catalogued() -> None:
     raise CommandError("OUTPUT_PATH_INVALID", "mensaje", "pista", details={"path": "x"})
+
+
+@app.command()
+def unserializable_error() -> None:
+    raise CommandError("OUTPUT_PATH_INVALID", "mensaje", "pista", details={"path": Path("x")})
+
+
+@app.command()
+def quits() -> None:
+    sys.exit(0)
+
+
+@app.command()
+def exits() -> None:
+    raise SystemExit(5)
 
 
 @app.command()
