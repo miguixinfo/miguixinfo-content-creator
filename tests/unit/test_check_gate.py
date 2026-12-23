@@ -123,4 +123,7 @@ def test_workflow_triggers_permissions_and_concurrency() -> None:
 
     assert triggers == {"pull_request": None, "push": {"branches": ["main"]}}
     assert workflow["permissions"] == {"contents": "read"}
-    assert workflow["concurrency"]["cancel-in-progress"] is True
+    # Only a newer push to a pull request cancels a run: every commit on main is checked.
+    assert workflow["concurrency"]["cancel-in-progress"] == (
+        "${{ github.event_name == 'pull_request' }}"
+    )
