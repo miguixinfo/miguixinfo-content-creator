@@ -1,0 +1,145 @@
+# Historias de Gobierno y base del repositorio (E01), en orden de construcción.
+
+[[entry]]
+id = 1
+type = "story"
+title = "`mcc` arranca y un único `gate` comprueba cada PR"
+description = "Un clon limpio instala `mcc`, responde a `mcc --version` con el sobre JSON y pasa `make check`. Cada PR recibe un único resultado `gate` que falla si algo falla o no se ejecuta."
+verify = "En un clon limpio, `uv sync --locked`, `uv run mcc --version` y `make check` terminan con código 0, y la PR muestra `gate` en verde."
+covers = ["E01-REQ-04", "E01-REQ-05"]
+okrs = ["OKR-5"]
+invariants = ["INV-11"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = []
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-1, AD-2, AD-3, AD-5, AD-8, AD-24, AD-27)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Las reglas del proyecto están escritas en un solo sitio"
+description = "Cualquier agente encuentra en `AGENTS.md`, la constitución y `factory.yml` qué puede hacer, qué no y cómo comprobarlo. Un test impide que esos textos se queden viejos."
+verify = "Un agente nuevo que solo lee `AGENTS.md` localiza la constitución, su historia y la orden de comprobación."
+covers = ["E01-REQ-01", "E01-REQ-02", "E01-REQ-03"]
+okrs = ["OKR-5"]
+invariants = ["INV-1", "INV-2", "INV-3", "INV-4", "INV-5", "INV-6", "INV-7", "INV-8", "INV-9", "INV-10", "INV-11", "INV-12", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md", "docs/initiative-content-creator/prd-content-creator/prd-content-creator.md", "docs/initiative-content-creator/brief-content-creator/brief-content-creator.md"]
+after = [1]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-1, AD-2, AD-3, AD-5, AD-8, AD-24, AD-27)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "La arquitectura hexagonal se comprueba en cada PR"
+description = "Una importación que cruza capas o módulos rompe `make check` y la CI, con un mensaje que dice cuál es. La cobertura exige 80 % en líneas y en ramas por separado."
+verify = "Añadir `import httpx` en `src/mcc/shared/domain/` hace fallar `make check` y nombra el contrato incumplido."
+covers = ["E01-REQ-04"]
+okrs = ["OKR-5"]
+invariants = ["INV-11"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [1]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-1, AD-2, AD-3, AD-5, AD-8, AD-24, AD-27)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Los errores y esquemas de la CLI son un contrato versionado"
+description = "`mcc schema export` genera los esquemas desde el código y la CI falla si el repositorio guarda otra cosa. Cada código de error tiene un código de salida estable."
+verify = "Cambiar un campo del sobre sin regenerar `schemas/` hace fallar el trabajo `contracts`."
+covers = ["E01-REQ-04"]
+okrs = ["OKR-5"]
+invariants = ["INV-11"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [3]
+hitl = false
+risk = "low"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-1, AD-2, AD-3, AD-5, AD-8, AD-24, AD-27)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Ningún medio ni secreto pasa de una PR"
+description = "La CI examina por contenido todos los commits de la PR y rechaza medios y secretos aunque se hayan renombrado o borrado después. Miguel abre el acceso a los flujos de la factory en GitHub."
+verify = "Una PR de prueba con una cabecera MP4 en `notas.txt`, borrada en el segundo commit, deja `gate` en rojo y nombra el archivo y el commit."
+covers = ["E01-REQ-06", "E01-REQ-07"]
+okrs = ["OKR-5"]
+invariants = ["INV-1", "INV-2"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md", "docs/research/C-storage-publish-trends.md"]
+after = [4]
+hitl = true
+risk = "high"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-1, AD-2, AD-3, AD-5, AD-8, AD-24, AD-27)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "Las guardas saltan antes del commit"
+description = "Un commit con un medio o un secreto se rechaza en la máquina, antes de llegar a GitHub, y Claude Code no puede saltarse esas guardas."
+verify = "`git commit` con un PNG renombrado a `.md` falla en local, y el hook del agente responde con código 2 a `git commit --no-verify`."
+covers = ["E01-REQ-08", "E01-REQ-09"]
+okrs = []
+invariants = ["INV-1", "INV-2"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md", "docs/research/A-bmad-harness.md"]
+after = [5]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-1, AD-2, AD-3, AD-5, AD-8, AD-24, AD-27)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 7
+type = "story"
+title = "Cada PR cita su historia y las versiones salen solas"
+description = "`gate` rechaza una PR sin historia, y al integrar en `main` se actualiza sola la propuesta de versión con su registro de cambios. Miguel activa el permiso de Actions para abrir PR y comprueba la protección de `main`."
+verify = "Una PR sin historia queda en rojo; tras integrar un `feat:` aparece la PR de versión con ese cambio en el registro."
+covers = ["E01-REQ-10", "E01-REQ-11"]
+okrs = ["OKR-1"]
+invariants = []
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md", "docs/initiative-content-creator/prd-content-creator/prd-content-creator.md"]
+after = [2, 5]
+hitl = true
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-1, AD-2, AD-3, AD-5, AD-8, AD-24, AD-27)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 8
+type = "story"
+title = "`mcc doctor` dice qué falta y cómo instalarlo"
+description = "En una máquina incompleta, `mcc doctor` nombra cada herramienta ausente y la orden para instalarla en ese sistema. La suite pasa también en macOS cada semana."
+verify = "Con `gitleaks` fuera del `PATH`, `mcc doctor` sale con código 7 y muestra cómo instalarlo en Linux y en macOS según el sistema."
+covers = ["E01-REQ-12"]
+okrs = []
+invariants = ["INV-11"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [4, 6]
+hitl = false
+risk = "low"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-1, AD-2, AD-3, AD-5, AD-8, AD-24, AD-27)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 9
+type = "story"
+title = "Una skill nueva se valida con solo añadir su carpeta"
+description = "`mcc skills lint` comprueba cada skill propia en local y en `gate`, y señala el campo que incumple el estándar."
+verify = "Una carpeta `mcc-demo` correcta pasa; al quitarle `description`, `mcc skills lint` sale con código 3 y nombra el campo."
+covers = ["E01-REQ-04"]
+okrs = ["OKR-5"]
+invariants = ["INV-11"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md", "docs/research/A-bmad-harness.md"]
+after = [4, 7, 8]
+hitl = false
+risk = "low"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-1, AD-2, AD-3, AD-5, AD-8, AD-24, AD-27)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true

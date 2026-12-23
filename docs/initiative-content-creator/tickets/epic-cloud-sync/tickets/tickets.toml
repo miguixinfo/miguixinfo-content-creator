@@ -1,0 +1,81 @@
+# Historias de Sincronización con la nube (E06), en orden de construcción.
+
+[[entry]]
+id = 1
+type = "spike"
+title = "¿Mueve rclone varios GB con cliente propio, también desde la nube?"
+description = "SP-5 sube y baja varios GB con un cliente OAuth propio, prueba `copy` con `--backup-dir` y el acceso desde la nube. Miguel crea el cliente OAuth y da el permiso."
+verify = "`docs/decisions.md` recoge tiempos, límites encontrados y si AD-12 se mantiene."
+covers = []
+okrs = []
+invariants = []
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = []
+hitl = true
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-10, AD-12, AD-13, AD-20)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md", "prd — docs/initiative-content-creator/prd-content-creator/prd-content-creator.md, sección Spikes"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Miguel ve qué falta en cada lado antes de copiar nada"
+description = "Un proyecto puede tener nube o no. Con ella, `mcc` lista lo que está solo en local, solo en la nube y lo que difiere, sin contar el índice, los temporales ni las credenciales."
+verify = "Con un archivo nuevo en cada lado, `mcc sync status` lista los dos en su grupo; un proyecto sin nube funciona igual que antes."
+covers = ["E06-REQ-01", "E06-REQ-02", "E06-REQ-05"]
+okrs = []
+invariants = ["INV-2", "INV-11", "INV-12", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [1, "2.5"]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-10, AD-12, AD-13, AD-20)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Un proyecto pasa de una máquina a otra sin cambiar un byte"
+description = "`push` y `pull` enseñan el plan, copian solo con confirmación y comprueban el hash de cada archivo en los dos extremos."
+verify = "Subir un proyecto y bajarlo en una carpeta vacía da los mismos hashes; sin confirmar, no se copia nada."
+covers = ["E06-REQ-03", "E06-REQ-06"]
+okrs = []
+invariants = ["INV-4", "INV-11", "INV-12", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [2]
+hitl = false
+risk = "high"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-10, AD-12, AD-13, AD-20)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Dos cambios a la vez no se pisan"
+description = "Un archivo distinto en los dos extremos queda marcado como conflicto, con ambas versiones a salvo, hasta que alguien elige."
+verify = "Cambiar `video.json` en los dos lados hace que `push` salga con código 5 y lo nombre; ninguna versión se pierde."
+covers = ["E06-REQ-04"]
+okrs = []
+invariants = ["INV-11", "INV-12", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [3]
+hitl = false
+risk = "high"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-10, AD-12, AD-13, AD-20)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Una copia cortada sigue donde estaba"
+description = "Repetir una copia interrumpida solo transfiere lo que falta. Un proyecto con un render en curso no se sincroniza y una cuota agotada detiene la copia con lo pendiente."
+verify = "Cortar una copia a la mitad y repetirla transfiere solo los archivos que faltaban."
+covers = ["E06-REQ-07", "E06-REQ-08", "E06-REQ-09"]
+okrs = []
+invariants = ["INV-11", "INV-12", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [3]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-10, AD-12, AD-13, AD-20)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true

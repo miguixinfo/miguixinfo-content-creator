@@ -1,0 +1,145 @@
+# Historias de Estudio de creación de vídeo generado (E04), en orden de construcción.
+
+[[entry]]
+id = 1
+type = "spike"
+title = "¿Da HyperFrames los mismos fotogramas en dos renders?"
+description = "SP-4 comprueba si dos renders iguales dan fotogramas idénticos, en el Mac y en el contenedor. Miguel lanza la prueba en su Mac."
+verify = "`docs/decisions.md` recoge las huellas de los fotogramas de cada máquina y dice si NFR-4 y AD-18 se mantienen."
+covers = []
+okrs = []
+invariants = []
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = []
+hitl = true
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-10, AD-11, AD-16, AD-17, AD-18, AD-28)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md", "prd — docs/initiative-content-creator/prd-content-creator/prd-content-creator.md, sección Spikes"]
+refine = true
+
+[[entry]]
+id = 2
+type = "spike"
+title = "¿Funciona ElevenLabs con httpx a través del proxy de la nube?"
+description = "SP-14 pide una voz real corta con httpx, sin clave en el programa, desde el entorno de la nube. Gasta dentro del tope diario vigente."
+verify = "`docs/decisions.md` recoge la respuesta, los créditos gastados y si AD-10 se mantiene."
+covers = []
+okrs = []
+invariants = []
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = []
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-10, AD-11, AD-16, AD-17, AD-18, AD-28)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md", "prd — docs/initiative-content-creator/prd-content-creator/prd-content-creator.md, sección Spikes"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Nada de pago sale sin caber en un tope"
+description = "Antes de gastar, el agente ve los créditos estimados y el saldo. Sin tope vigente, la llamada no llega al proveedor."
+verify = "Con el tope diario agotado, pedir una voz sale con código 6 y el servidor falso no recibe ninguna petición."
+covers = ["E04-REQ-03"]
+okrs = ["OKR-1"]
+invariants = ["INV-2", "INV-5", "INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [2, "2.5"]
+hitl = false
+risk = "high"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-10, AD-11, AD-16, AD-17, AD-18, AD-28)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Un guion validado obtiene su voz, y lo ya pagado no se paga otra vez"
+description = "El agente valida el guion y consigue la voz de cada párrafo, desde la caché actual si ya existe. Si ElevenLabs falla, lo generado se conserva."
+verify = "Repetir una voz de `cache-voz/` gasta 0 créditos y no llama al proveedor."
+covers = ["E04-REQ-02", "E04-REQ-12"]
+okrs = ["OKR-1"]
+invariants = ["INV-2", "INV-5", "INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [3, "2.6", "3.3"]
+hitl = false
+risk = "high"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-10, AD-11, AD-16, AD-17, AD-18, AD-28)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Una toma con titubeos no pasa y las repeticiones tienen tope"
+description = "Cada toma se revisa contra el guion y señala repeticiones, añadidos y pausas. A la tercera toma fallida, la generación se detiene con las frases que fallan."
+verify = "Con un audio que repite una frase, la revisión la nombra; tras tres tomas así, `mcc` se detiene."
+covers = ["E04-REQ-04", "E04-REQ-05"]
+okrs = ["OKR-1"]
+invariants = ["INV-5", "INV-11"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [4]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-10, AD-11, AD-16, AD-17, AD-18, AD-28)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "Un guion se convierte en una composición vertical u horizontal"
+description = "El motor y las piezas actuales montan las escenas de un vídeo con subtítulos al ritmo de la voz, en los dos formatos."
+verify = "Una composición sintética de 2 segundos se monta en 1080x1920 y en 1920x1080, con cada palabra a su tiempo."
+covers = ["E04-REQ-06", "E04-REQ-07"]
+okrs = ["OKR-2"]
+invariants = ["INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [1, 4]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-10, AD-11, AD-16, AD-17, AD-18, AD-28)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 7
+type = "story"
+title = "Nadie renderiza un vídeo sin haber mirado sus fotogramas"
+description = "El agente obtiene una hoja de fotogramas con sus tiempos y anota que la ha revisado. Sin esa nota para esa misma composición, no hay render final."
+verify = "Cambiar una escena después de revisar la hoja hace que el render final se rechace."
+covers = ["E04-REQ-08", "E04-REQ-09"]
+okrs = ["OKR-2"]
+invariants = ["INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [6]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-10, AD-11, AD-16, AD-17, AD-18, AD-28)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 8
+type = "story"
+title = "El render final solo llega a revisión si pasa el control de calidad"
+description = "`mcc` renderiza, comprueba duración, resolución, audio y volumen, y guarda la procedencia. Un fallo deja el vídeo en producción con cada motivo."
+verify = "Un render sin audio no pasa a `review` y el resultado nombra el fallo."
+covers = ["E04-REQ-10", "E04-REQ-11"]
+okrs = ["OKR-2"]
+invariants = ["INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [7, "2.7"]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-10, AD-11, AD-16, AD-17, AD-18, AD-28)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 9
+type = "story"
+title = "El estudio actual entra completo y rehace dos vídeos sin gastar"
+description = "Guiones, escenas, recursos y audios llegan a su destino con un informe, y dos vídeos ya publicados se producen de nuevo desde el repositorio."
+verify = "Los dos vídeos rehechos gastan 0 créditos y duran lo mismo que los originales, con un fotograma de margen."
+covers = ["E04-REQ-01"]
+okrs = ["OKR-1"]
+invariants = ["INV-2", "INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [5, 8, "2.9"]
+hitl = false
+risk = "high"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-10, AD-11, AD-16, AD-17, AD-18, AD-28)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true

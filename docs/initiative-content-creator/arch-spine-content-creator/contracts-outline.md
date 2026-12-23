@@ -1,0 +1,356 @@
+---
+title: "Esbozo de contratos y esquemas"
+template: arch-spine
+label: "Architecture Spine companion"
+version: 1.0.0
+status: draft
+created: "2026-12-23"
+updated: "2026-12-23"
+sources:
+  - docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md
+---
+
+# Esbozo de contratos y esquemas
+
+Complementa a la [arquitectura](arch-spine-content-creator.md). Fija nombres y significado de los campos que
+cruzan épicas. La épica dueña añade los campos internos en su `arch-epic`. La fuente final es
+`schemas/*.schema.json`, generada desde el código (AD-8).
+
+Todos los manifiestos JSON que escribe `mcc` llevan `schema_version` (entero), `id` y `revision` (entero, sube en
+cada escritura). Los YAML y los ficheros creativos (`script.json`, `edl.json`) llevan solo `schema_version`. Los
+registros JSONL llevan `schema_version` y no llevan `revision`.
+
+## Sobre de la CLI (E01)
+
+```json
+{
+  "schema_version": 1,
+  "ok": false,
+  "command": "voice take",
+  "data": null,
+  "warnings": [{"code": "STALE_CARD", "message": "Datos de hace más de 90 días"}],
+  "error": {
+    "code": "BUDGET_REQUIRED",
+    "message": "Faltan 210 créditos para el tope de hoy",
+    "hint": "mcc budget approve quo_01K...",
+    "retryable": false,
+    "details": {"quote_id": "quo_01K...", "estimated": 210, "unit": "credits"}
+  },
+  "meta": {"request_id": "...", "executed": false, "duration_ms": 412, "version": "0.4.0"}
+}
+```
+
+- `ok: true` si y solo si el código de salida es 0. Con `ok: false`, `data` es `null` o un resultado parcial.
+- Toda orden que escribe devuelve `data.changed`. Toda orden con `--execute` devuelve `data.plan`, se ejecute o no.
+- `error.code` es estable y está en `schemas/error-codes.json`, con su código de salida. `message` puede cambiar.
+- Las listas devuelven `data.items` y `data.next_cursor`.
+
+Progreso en stderr: `{"type":"progress","stage":"render","pct":42,"request_id":"..."}`.
+
+## Códigos de salida (E01)
+
+| Código | Significado | Qué hace el agente |
+|---|---|---|
+| 0 | Correcto, también cuando no había nada que hacer | Seguir |
+| 1 | Error interno | Informar; es un fallo del programa |
+| 2 | Uso incorrecto | Corregir la orden |
+| 3 | Validación o configuración | Corregir el fichero señalado en `details.path` |
+| 4 | No existe | Comprobar el identificador |
+| 5 | Conflicto: revisión, transición, sincronización o ejecutor | Releer y decidir |
+| 6 | Falta autorización o presupuesto | Pedirla a Miguel |
+| 7 | Falta una herramienta o el sitio no es el adecuado | `mcc doctor` |
+| 8 | Falló un servicio externo | Reintentar solo si `retryable` es `true` |
+| 9 | Resultado externo desconocido | **No reintentar**; `mcc publish reconcile` |
+
+## Entorno y configuración (E01, E02)
+
+| Variable | Uso | Por defecto |
+|---|---|---|
+| `MCC_CONTENT_ROOT` | Almacén de contenido | ninguno: obligatoria |
+| `MCC_HOST_ROLE` | `cloud` o `local` | `local` |
+| `MCC_HOST_ID` | Nombre único en eventos y gasto | se genera una vez por máquina o contenedor y se guarda en `MCC_STATE_DIR` |
+| `MCC_CREDENTIALS_MODE` | `proxy` en la nube | `keychain` |
+| `MCC_STATE_DIR`, `MCC_CACHE_DIR`, `MCC_SCRATCH_DIR` | Índice y bloqueos; modelos y segmentos; trabajo temporal | carpetas del sistema para la aplicación |
+| `MCC_CHROME_PATH` | Navegador para revisar fotogramas | detección automática |
+| `MCC_SECRET_<REF>` | Credencial en una máquina sin llavero | ninguno |
+
+## Órdenes principales
+
+| Grupo | Órdenes | Épica |
+|---|---|---|
+| Sistema | `doctor`, `status`, `config show`, `schema export`, `index rebuild` | E01, E02 |
+| Proyecto | `project create, list, show, validate, authorize, pause, resume, archive`; `account create, show` | E02, E05 |
+| Vídeo | `video create, list, show, transition, approve, reject, archive`; `asset resolve` | E02 |
+| Cerebro | `brain context, index, compare, grade, new` | E03 |
+| Estudio | `script validate`; `voice take, review`; `video frames, render, trim`; `budget status, approve` | E04 |
+| Publicación | `publish draft, schedule, unschedule, preflight, reconcile`; `queue list, tick`; `metrics collect` | E05 |
+| Nube | `sync status, push, pull, resolve` | E06 |
+| Material real | `media ingest, probe, telemetry, proxies, analyze, sheets`; `edl validate, render, frames, export` | E07 |
+| Tendencias | `trends collect, list` | E08 |
+| Extensión | `integrations list, validate`; `skills lint` | E01 (lint), E09 |
+| Migración | `migrate legacy, shadow-report, export-registry` | E02 a E05 |
+
+## Almacén (E02)
+
+**`store.json`**: `store_id`, `created_at`.
+
+**`project.yaml`**
+
+| Campo | Significado |
+|---|---|
+| `project_id`, `name`, `kind` | `kind`: `generated`, `footage` o `mixed` |
+| `location` | `any` o `local_only` (por defecto en `footage`) |
+| `niche`, `language` | Ficha del cerebro; `es-ES` |
+| `status` | `active`, `paused` o `archived`; `paused` impide todo envío |
+| `accounts[]` | `account_id` a las que publica |
+| `authorizations[]` | `account_id`, `mode` (`per_video` o `standing`), `scope`, `granted_by`, `granted_at`, `source`, `revoked_at` |
+| `excluded_topics[]` | Temas que no se tratan |
+| `defaults` | `format`, `voice`, `engine`, `output_profile` |
+| `budgets[]` | `provider`, `unit`, `daily`, `monthly`, `authorized_by`, `authorized_at`, `source` |
+| `sync` | `backend: rclone`, `remote`, `include_raw` |
+
+**`account.yaml`**
+
+| Campo | Significado |
+|---|---|
+| `account_id`, `platform`, `handle`, `timezone` | `platform`: `instagram` o `youtube` |
+| `credential_ref` | Nombre, nunca valor. Varias cuentas pueden compartirlo |
+| `publishing.enabled`, `publishing.runner` | AD-13 |
+| `credential_status` | `valid`, `invalid` o `unknown` |
+| `publishing.max_per_day`, `stale_after_h`, `slots[]` | Límites y horas preferidas |
+| `publishing.reserve_after` | Hora local para publicar la reserva; vacío la desactiva |
+
+**`video.json`**
+
+| Campo | Significado |
+|---|---|
+| `project_id`, `slug`, `title`, `kind`, `status` | `kind`: `generated` o `footage` |
+| `length_class`, `aspect` | `short` o `largo`; `9:16` o `16:9` |
+| `rationale[]` | Señales y aprendizajes que justifican la idea |
+| `experiment` | `learning_id`, `variable` (la única que cambia), `format`, `hook` |
+| `facts[]` | `claim`, `sources[]` (URL y fecha), `checked_by` |
+| `renders[]` | `render_id`, `version`, `path`, `sha256`, `duration_s` |
+| `approval` | `render_id`, `sha256`, `approved_by` (`owner` o `standing`), `approved_at`, `source` |
+| `reserve`, `ai_generated` | Booleanos |
+| `legacy` | Referencias al sistema antiguo; opcional |
+
+**`renders/vNNN.json`**: `render_id`, `version`, `kind` (`preview` o `final`), `parent_render_id`, `profile`,
+`inputs[]` (`path`, `sha256`), `engine`, `tools` (nombre y versión), `width`, `height`, `fps`, `duration_s`,
+`loudness_lufs`, `size_bytes`, `sha256`, `created_at`, `host_id`.
+
+**Evento**: `event_id`, `at`, `host_id`, `actor` (`agent`, `owner`, `schedule`, `migration`), `type`, `subject_id`,
+`from`, `to`, `request_id`, `reason`. Tipos con forma `<entidad>.<pasado>`: `video.approved`,
+`publication.commit_started`, `budget.approved`.
+
+## Cerebro (E03)
+
+Cabecera de cada ficha: `name`, `status`, `updated`, `summary`, `expires_after_days` (90 en redes, herramientas y
+nichos), `scope` (`project_id`, `platform`; solo aprendizajes). El importador traduce los nombres antiguos
+(`nombre`, `estado`, `actualizado`, `resumen`, `nicho`, `red`). Los valores de `status` se conservan.
+
+## Vídeo generado (E04)
+
+**`script.json`**: `title`, `paragraphs[]`, `voice` (`provider`, `voice_ref`, `model`, `settings`, `speed`, `seed`,
+`single_take`), `phrase_split`, `engine`, `pieces[]`, `aspect`, `fps`.
+
+`settings` pasa sin tocar al cuerpo que forma la clave de caché. `speed` se añade como `settings.speed`, igual que
+hoy hace `velocidad_eleven`. No se normalizan números: `1` y `1.0` dan claves distintas en JSON, y las guardadas
+dependen de ello.
+
+**`timings.json`**
+
+```json
+{
+  "schema_version": 1,
+  "phrase_split": "v1",
+  "duration_s": 28.4,
+  "phrases": [
+    {"index": 0, "start_s": 0.04, "end_s": 3.91, "text": "Esta Nochebuena sale...",
+     "paragraph": 0, "word_offsets_s": [0.0, 0.31, 0.92]}
+  ]
+}
+```
+
+El ensamblador del motor v1 produce `[start_s, end_s, text, paragraph, word_offsets_s]` y `FIN = duration_s`.
+
+**`voice/review.json`**: `take`, `seed`, `verdict` (`clean` o `review`), `findings[]` (`phrase`, `kind`: `mismatch` o
+`slow_word`, `heard[]`, `at_s`), `reviewer`, `model_sha256`.
+
+**Gasto (JSONL)**: `entry_id`, `at`, `provider`, `unit`, `kind` (`reserved`, `settled`, `released`), `amount`,
+`quote_id`, `subject_id`, `host_id`. El gasto de un día es lo liquidado más lo reservado sin cerrar. Una reserva
+sin cierre tras 24 horas cuenta como gastada. Con dos máquinas a la vez el tope puede superarse como mucho en una
+operación por máquina.
+
+## Publicación y medición (E05)
+
+**`publications/<account_id>.json`**
+
+| Campo | Significado |
+|---|---|
+| `publication_id`, `video_id`, `account_id`, `status` | Una por vídeo y cuenta |
+| `render_id`, `sha256` | Lo aprobado; se comprueba otra vez al publicar |
+| `caption`, `title`, `privacy`, `ai_label`, `cover_at_s` | Texto y opciones. `ai_label` no puede ser `false` en vídeo generado |
+| `scheduled_at` | Con desfase horario |
+| `experiment` | Copia congelada al programar |
+| `attempts[]` | `attempt_id`, `host_id`, `started_at`, `remote_handle`, `commit_started_at`, `outcome` (`pending`, `published`, `rejected`, `unknown`), `error` |
+| `post_id`, `url`, `published_at` | Tras publicar |
+
+```python
+class Publisher(Protocol):
+    def validate(self, post: Post, media: MediaInfo) -> list[Violation]: ...
+    def prepare(self, account: Account, post: Post, file: Path) -> RemoteHandle: ...
+    def commit(self, account: Account, handle: RemoteHandle) -> PublishedPost: ...
+    def find_recent(self, account: Account, limit: int) -> list[PublishedPost]: ...
+```
+
+`commit` lanza `CommitRejected` cuando la red responde que no, y `CommitOutcomeUnknown` en cualquier otro caso
+(corte, tiempo agotado, 5xx). `MetricsSource.fetch(account, post_id)` pertenece a `mcc.metrics`; un adaptador de
+red puede implementar los dos puertos.
+
+**Medición (JSONL)**: `publication_id`, `window_day` (2, 7 o 28), `age_days`, `fetched_at`, `views`, `reach`, `likes`,
+`comments`, `shares`, `saves`, `avg_watch_s`, `retention_pct`, `followers`, `missing` (campo y motivo).
+
+## Sincronización (E06)
+
+```python
+class StorageBackend(Protocol):
+    def capabilities(self) -> frozenset[str]: ...
+    def snapshot(self, project_id: str) -> Snapshot: ...
+    def upload(self, project_id: str, files: Sequence[FileRef], versions_dir: str) -> TransferReport: ...
+    def download(self, project_id: str, files: Sequence[FileRef], versions_dir: str) -> TransferReport: ...
+```
+
+La comparación a tres bandas es dominio, no del adaptador:
+
+| Local frente a base | Remoto frente a base | Resultado |
+|---|---|---|
+| Igual | Igual | Nada |
+| Nuevo o cambiado | Igual o ausente en ambos | `push` lo sube |
+| Igual | Nuevo o cambiado | `pull` lo baja |
+| Cambiado | Cambiado, mismo contenido | Nada; se actualiza la base |
+| Cambiado | Cambiado, distinto contenido | Conflicto |
+| Borrado | Cualquiera | Se informa; no se propaga |
+
+El remoto por proyecto es `<remote>/projects/<project_id>`. Las carpetas `accounts/` y `shared/` se sincronizan como
+una unidad propia con el identificador reservado `_common`. Las versiones reemplazadas van a
+`<remote>/_versions/<fecha>/<ruta>`, fuera de la carpeta sincronizada.
+
+## Material real (E07)
+
+**`library/ingest/<batch>.json`**: `batch_id`, `assets[]` (`asset_id`, `storage` (`copied` o `referenced`),
+`volume`, `path`, `sha256`, `size_bytes`, `device`, `chapter_group`, `recorded_at`, `probe`).
+
+**Análisis**: `scores.json` (`window_s`, `items[]` con `start_s`, `sharpness`, `exposure`, `shake`, `speech`,
+`audio_energy`), `shots.json`, `transcript.json` (palabras con tiempo), `beats.json`.
+
+**`edl.json`**
+
+```json
+{
+  "schema_version": 1,
+  "output": {"width": 1920, "height": 1080, "fps": "30000/1001", "color": "bt709"},
+  "sources": {"a1": {"asset_id": "ast_...", "sha256": "...", "lut": null, "stabilize": "gyroflow"}},
+  "timeline": [
+    {"id": "c1", "source": "a1", "in_s": 12.4, "out_s": 16.9, "speed": 1.0,
+     "transition_in": {"type": "cut"},
+     "reframe": {"mode": "center", "offset_x": 0.0},
+     "grade": {"lut": null, "exposure": 0.0},
+     "audio": {"gain_db": 0.0, "mute": false},
+     "reason": "Primer plano del mar, el más estable del lote"}
+  ],
+  "overlays": [
+    {"id": "o1", "kind": "title", "start_s": 0.5, "end_s": 3.0, "composition": "title-v1", "props": {}}
+  ],
+  "audio_tracks": [
+    {"id": "m1", "path": "shared/music/pista.mp3", "license_id": "lic_...", "start_s": 0.0,
+     "gain_db": -12.0, "duck_under_speech": true, "beat_sync": true}
+  ]
+}
+```
+
+Reglas de validación: rangos dentro de la fuente; `out_s > in_s`; una transición no dura más que la mitad de sus
+clips; la posición en la línea se calcula por orden, no se escribe; `reason` es obligatorio; una
+pista sin licencia impide el render final, no la vista previa.
+
+Tipos de transición en v1: `cut`, `crossfade`, `fade_black`. Una transición de duración `d` solapa los dos clips
+`d` segundos, así que acorta la línea en `d`. Los tiempos de `overlays` y `audio_tracks` se refieren a la línea ya
+acortada.
+
+Huella de segmento: definición del clip, huella de la fuente, perfil de salida, versión de ffmpeg y versión del
+renderizador.
+
+## Tendencias (E08)
+
+**Señal**: `signal_id`, `source`, `query`, `title`, `url`, `metric` (nombre y valor), `observed_at`, `region`,
+`expires_at`. `title` es texto externo sin confianza. Fuentes de v1: YouTube Data API, Wikipedia, GDELT, RSS y RSS
+de Google Trends, con caché diaria. TikTok e Instagram entran como enlaces pegados por Miguel.
+
+## Integraciones (E09)
+
+```yaml
+schema_version: 1
+id: higgsfield
+name: Higgsfield
+kind: generation            # generation | speech | publishing | storage | trends | stock
+enabled_by_default: false
+capabilities: [video.generate]
+adapter: "adapter.py:create"  # dentro de la carpeta, opcional
+credentials:
+  - ref: higgsfield-api
+    required: true
+    proxy_injected: false
+domains: [mcp.higgsfield.ai]
+cost:
+  kind: metered             # free | metered
+  unit: usd
+  estimate: per_second      # si es unknown, cada operación pide un tope confirmado
+hosts: [cloud, local]
+mcp:
+  url: https://mcp.higgsfield.ai/mcp
+  activation: manual        # nunca en .mcp.json si cost.kind es metered
+license_note: "Plan de pago; revisar uso comercial"
+```
+
+Resultado común de generación: `path`, `sha256`, `provider`, `model`, `prompt`, `seed`, `cost`, `license`,
+`created_at`.
+
+### Alta y comprobaciones
+
+`integration.yaml` declara `id`, `kind`, `capabilities`, `adapter`, `credentials`, `domains`, `cost`, `hosts` y
+`mcp`. Alta:
+
+1. Copiar `integrations/_template/`.
+2. Declarar el puerto que implementa. El común de generación es
+   `generate(kind, prompt, refs, grant) → fichero + procedencia + coste`.
+3. Pasar el test de contrato de ese puerto con el servidor falso.
+4. Añadir la skill `mcc-<id>` si el agente necesita criterio para usarla.
+5. `mcc integrations validate`, `mcc skills lint` y `mcc doctor --integration <id> --online`.
+
+`mcc skills lint` comprueba: cabecera con `name` igual a la carpeta, en minúsculas y guiones, hasta 64
+caracteres; `description` hasta 1.024; menos de 500 líneas; solo campos del estándar; enlace en
+`.claude/skills/`; referencias internas existentes, y que toda orden `mcc` citada exista. Se aplica a `mcc-*`; las
+de BMAD son de terceros y quedan fijadas en `skills-lock.json`.
+
+`.mcp.json` contiene solo servidores gratuitos y sin escritura externa, con `${VAR}` para cualquier dato
+variable. Al empezar está vacío. ElevenLabs se usa por HTTP detrás de `voice`; Higgsfield entra en E09 como
+integración desactivada.
+
+`mcc doctor` comprueba herramientas y filtros de ffmpeg, raíz del almacén, permisos de escritura, credenciales,
+integraciones, enlaces de skills y hooks instalados. Sin `--online` no toca la red ni gasta. No distingue "sin
+clave" de "clave inyectada": en modo proxy informa `unknown` hasta usar `--online`.
+
+## Panel (E10)
+
+- **Rutas:** `GET /api/projects`, `/videos`, `/videos/:id`; `POST /api/videos/:id/{trim,approve,reject}`;
+  `GET /media/:render_id` con respuestas 206; `POST /api/agent/sessions/:id/messages`; `GET /api/events` por SSE.
+- **Vídeo:** el servidor pide la ruta a `mcc asset resolve <id>` y sirve el proxy H.264. HEVC puede no
+  reproducirse en el navegador.
+- **Recorte:** la interfaz envía `in_s` y `out_s`. En material real, `mcc` cambia el EDL; en vídeo generado,
+  `mcc video trim` recodifica desde la versión de origen. Ambos crean una versión y el vídeo vuelve a `review`.
+- **`AgentRunner`:** `start(sessionId, context)`, `send(message)`, `interrupt()`, `onEvent`, `resolvePermission`.
+  Eventos propios: `text`, `tool_start`, `tool_end`, `permission_request`, `done`, `error`. La interfaz no
+  conoce tipos del SDK. El contexto lleva proyecto, vídeo, versión y segundo seleccionado.
+- **Cuenta:** usa la sesión de Claude Code de Miguel, en su máquina y solo para él. `ANTHROPIC_API_KEY` debe estar
+  sin definir; el panel avisa si existe. Un cambio a clave de API es configuración.
+- **Diseño:** el paquete de Claude Design entra en `docs/design/` como HTML, CSS y SVG antes de la primera historia
+  visual. Se trata como especificación, no como código. Sin PNG: los bloquea el control de medios.

@@ -1,0 +1,209 @@
+# Historias de Sala de edición de material real (E07), en orden de construcción.
+
+[[entry]]
+id = 1
+type = "spike"
+title = "¿Funcionan Gyroflow y la conversión de HDR en el Mac de Miguel?"
+description = "SP-7 prueba Gyroflow por línea de órdenes, la conversión HDR a SDR y los filtros de ffmpeg con material real. Miguel aporta clips y ejecuta la prueba en su Mac."
+verify = "`docs/decisions.md` recoge un clip estabilizado y uno convertido, revisados por Miguel, y la alternativa si algo falla."
+covers = []
+okrs = []
+invariants = []
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = []
+hitl = true
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-18, AD-19, AD-20)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md", "prd — docs/initiative-content-creator/prd-content-creator/prd-content-creator.md, sección Spikes"]
+refine = true
+
+[[entry]]
+id = 2
+type = "spike"
+title = "¿Transcribe bien faster-whisper en español con viento?"
+description = "SP-8 mide velocidad y calidad con audio de exterior y su instalación con Python 3.13. Miguel aporta clips con voz y viento."
+verify = "`docs/decisions.md` recoge el tiempo por minuto de audio, los errores encontrados y el modelo elegido."
+covers = []
+okrs = []
+invariants = []
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = []
+hitl = true
+risk = "low"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-18, AD-19, AD-20)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md", "prd — docs/initiative-content-creator/prd-content-creator/prd-content-creator.md, sección Spikes"]
+refine = true
+
+[[entry]]
+id = 3
+type = "spike"
+title = "¿Llega un montaje mezclado de `edl.json` a Kdenlive?"
+description = "SP-6 exporta a OpenTimelineIO un montaje con clips de GoPro y móvil y lo abre en Kdenlive. Miguel aporta los clips y lo abre en su Mac."
+verify = "`docs/decisions.md` recoge qué se traslada, qué se pierde y si AD-19 se mantiene."
+covers = []
+okrs = []
+invariants = []
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = []
+hitl = true
+risk = "low"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-18, AD-19, AD-20)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md", "prd — docs/initiative-content-creator/prd-content-creator/prd-content-creator.md, sección Spikes"]
+refine = true
+
+[[entry]]
+id = 4
+type = "spike"
+title = "¿Se ven bien las capas de HyperFrames sobre material real?"
+description = "SP-15 compone con ffmpeg una capa con transparencia de HyperFrames sobre un vídeo."
+verify = "`docs/decisions.md` recoge el formato elegido y una muestra revisada en el almacén."
+covers = []
+okrs = []
+invariants = []
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = ["4.6"]
+hitl = false
+risk = "low"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-18, AD-19, AD-20)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md", "prd — docs/initiative-content-creator/prd-content-creator/prd-content-creator.md, sección Spikes"]
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Una carpeta de clips entra sin tocar los originales"
+description = "El agente registra una carpeta con el hash y los datos técnicos de cada clip, une los capítulos de GoPro y sigue si alguno no se puede leer."
+verify = "Con tres clips y uno dañado, quedan dos registrados y un fallo anotado; el origen conserva sus hashes."
+covers = ["E07-REQ-01", "E07-REQ-02", "E07-REQ-03"]
+okrs = ["OKR-4"]
+invariants = ["INV-4", "INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = ["2.6"]
+hitl = false
+risk = "high"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-18, AD-19, AD-20)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "Cada clip tiene una copia ligera para trabajar"
+description = "Cada original obtiene un proxy SDR de fotogramas constantes, también si es HDR o de cadencia variable."
+verify = "Un clip sintético HDR y de cadencia variable da un proxy SDR de cadencia constante."
+covers = ["E07-REQ-04"]
+okrs = ["OKR-4"]
+invariants = ["INV-4", "INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [1, 5]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-18, AD-19, AD-20)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 7
+type = "story"
+title = "El agente sabe qué hay en cada clip sin ver el vídeo entero"
+description = "Cada clip obtiene puntuaciones por tramo y hojas de fotogramas con su tiempo, en un resumen que el agente puede leer."
+verify = "Un clip con un tramo desenfocado muestra la peor nitidez justo en ese tramo."
+covers = ["E07-REQ-05"]
+okrs = ["OKR-4"]
+invariants = ["INV-4", "INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [6]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-18, AD-19, AD-20)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 8
+type = "story"
+title = "El montaje puede seguir la voz y la música"
+description = "La voz de los clips se transcribe con tiempos por palabra y la música da sus pulsos para colocar los cortes."
+verify = "Una pista sintética de 120 pulsos por minuto da un pulso cada 0,5 segundos."
+covers = ["E07-REQ-05", "E07-REQ-06"]
+okrs = ["OKR-4"]
+invariants = ["INV-4", "INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [2, 7]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-18, AD-19, AD-20)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 9
+type = "story"
+title = "El agente propone un primer montaje con el motivo de cada corte"
+description = "El agente escribe `edl.json` y obtiene una vista previa desde los proxies. Una decisión que cita algo inexistente se rechaza."
+verify = "Un `edl.json` con un tramo fuera de la fuente se rechaza y nombra la entrada; corregido, da una vista previa."
+covers = ["E07-REQ-07", "E07-REQ-08", "E07-REQ-10"]
+okrs = ["OKR-4"]
+invariants = ["INV-4", "INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [7]
+hitl = false
+risk = "high"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-18, AD-19, AD-20)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 10
+type = "story"
+title = "Cada cambio pedido crea una versión nueva"
+description = "Miguel pide un cambio con sus palabras, el agente cambia `edl.json` y la versión anterior sigue disponible."
+verify = "Pedir «quita el trozo del coche» crea la versión 2; la versión 1 conserva su huella."
+covers = ["E07-REQ-09"]
+okrs = ["OKR-4"]
+invariants = ["INV-4", "INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [9]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-18, AD-19, AD-20)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 11
+type = "story"
+title = "El montaje lleva títulos y animaciones"
+description = "Los títulos y animaciones del estudio aparecen sobre el material real en el tiempo que indica `edl.json`."
+verify = "Un título entre los segundos 0,5 y 3 aparece solo en ese tramo de la vista previa."
+covers = ["E07-REQ-10"]
+okrs = ["OKR-4"]
+invariants = ["INV-4", "INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [4, 9]
+hitl = false
+risk = "low"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-18, AD-19, AD-20)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 12
+type = "story"
+title = "Miguel recibe el final de su viaje"
+description = "El render final sale de los originales o de sus derivados estabilizados, y se niega si una pista no tiene licencia. Miguel aporta la carpeta del viaje y aprueba el montaje."
+verify = "Con material de Miguel, el final queda aprobado y los originales tienen el mismo hash; sin licencia de música, se rechaza."
+covers = ["E07-REQ-10", "E07-REQ-11"]
+okrs = ["OKR-4"]
+invariants = ["INV-4", "INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [1, 8, 10, 11]
+hitl = true
+risk = "high"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-18, AD-19, AD-20)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 13
+type = "story"
+title = "El montaje se puede retocar a mano en Kdenlive"
+description = "`mcc` exporta el montaje a OpenTimelineIO y dice qué efectos no se trasladan."
+verify = "Un montaje con un LUT se exporta y la respuesta nombra el LUT como no trasladado."
+covers = ["E07-REQ-12"]
+okrs = []
+invariants = ["INV-4", "INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [3, 9]
+hitl = false
+risk = "low"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-18, AD-19, AD-20)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true

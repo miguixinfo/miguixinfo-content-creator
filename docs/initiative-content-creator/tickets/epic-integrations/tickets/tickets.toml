@@ -1,0 +1,113 @@
+# Historias de Integraciones y extensibilidad (E09), en orden de construcción.
+
+[[entry]]
+id = 1
+type = "spike"
+title = "¿Cuánto cuesta Higgsfield y por dónde se usa hoy?"
+description = "SP-11 comprueba precios, vía de acceso y condiciones vigentes de Higgsfield, sin contratar nada."
+verify = "`docs/decisions.md` recoge precio, vía elegida y si el coste se puede estimar antes de pedir."
+covers = []
+okrs = []
+invariants = []
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = []
+hitl = false
+risk = "low"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-10, AD-11, AD-23)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md", "prd — docs/initiative-content-creator/prd-content-creator/prd-content-creator.md, sección Spikes"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Una carpeta basta para añadir un servicio"
+description = "`mcc` descubre cada carpeta de integración con sus operaciones, credenciales, dominios y coste. Si falta una credencial, solo esa integración queda como no disponible."
+verify = "Añadir una carpeta de ejemplo hace que `mcc integrations list` la muestre, con el diff limitado a esa carpeta."
+covers = ["E09-REQ-01", "E09-REQ-02", "E09-REQ-04"]
+okrs = ["OKR-5"]
+invariants = ["INV-2", "INV-11"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = ["1.9", "4.3"]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-10, AD-11, AD-23)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "`gate` rechaza una ampliación mal declarada"
+description = "Una skill o integración que incumple su contrato, o una skill de terceros sin versión fijada, deja `gate` en rojo y nombra el campo."
+verify = "Quitar `cost` de una integración hace fallar `gate` y el mensaje nombra ese campo."
+covers = ["E09-REQ-03", "E09-REQ-10"]
+okrs = ["OKR-5"]
+invariants = ["INV-2", "INV-11"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [2]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-10, AD-11, AD-23)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "El agente ve lo que cuesta algo antes de pedirlo"
+description = "Toda operación de pago muestra su coste estimado y el saldo. Si no se puede estimar, pide un tope; si falla sin saber el resultado, anota el gasto posible y no repite."
+verify = "Un corte simulado tras enviar la petición deja el gasto anotado y no se repite."
+covers = ["E09-REQ-05", "E09-REQ-06", "E09-REQ-08"]
+okrs = []
+invariants = ["INV-5", "INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [2, "2.5"]
+hitl = false
+risk = "high"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-10, AD-11, AD-23)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Lo generado fuera llega con su procedencia, y Higgsfield nace apagado"
+description = "Todo archivo generado guarda proveedor, modelo, petición y coste. Higgsfield se entrega desactivado en cada proyecto."
+verify = "Pedir un vídeo a Higgsfield sin activarlo ni darle presupuesto se rechaza sin contactar con el proveedor."
+covers = ["E09-REQ-07", "E09-REQ-11"]
+okrs = ["OKR-5"]
+invariants = ["INV-2", "INV-5", "INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [1, 4]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-10, AD-11, AD-23)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "Los MCP se configuran sin claves ni gastos por la puerta de atrás"
+description = "La configuración de MCP usa variables u OAuth, y el agente no puede llamar a un MCP de pago sin concesión."
+verify = "Una clave escrita en `.mcp.json` hace fallar `gate`; el hook bloquea un MCP de pago sin concesión."
+covers = ["E09-REQ-09"]
+okrs = []
+invariants = ["INV-2", "INV-5"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [4]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-10, AD-11, AD-23)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 7
+type = "story"
+title = "Ampliar la herramienta se aprende con una guía que funciona"
+description = "Una plantilla y una guía llevan de cero a una skill y una integración válidas, y la CI sigue los mismos pasos."
+verify = "La CI crea una skill y una integración desde la plantilla y ambas pasan las comprobaciones."
+covers = ["E09-REQ-12"]
+okrs = ["OKR-5"]
+invariants = ["INV-11"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [3, 5]
+hitl = false
+risk = "low"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-10, AD-11, AD-23)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
