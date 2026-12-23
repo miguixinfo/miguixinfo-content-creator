@@ -6,12 +6,14 @@ from typing import Annotated
 
 import typer
 
+from mcc.cli.application.doctor import DEFAULT_PROFILE
 from mcc.shared.api import CommandResult
 
 
 def build_app(
     report_version: Callable[[], CommandResult],
     export_schemas: Callable[[Path], CommandResult],
+    doctor: Callable[[str], CommandResult],
 ) -> typer.Typer:
     app = typer.Typer(
         add_completion=False,
@@ -36,6 +38,15 @@ def build_app(
         if version or context.invoked_subcommand is None:
             raise typer.BadParameter("expected either --version or a command")
         return None
+
+    @app.command("doctor")
+    def check_environment(
+        profile: Annotated[
+            str, typer.Option("--profile", help="Perfil de comprobaciones.")
+        ] = DEFAULT_PROFILE,
+    ) -> CommandResult:
+        """Comprueba el entorno y dice cómo instalar lo que falte."""
+        return doctor(profile)
 
     schema = typer.Typer(rich_markup_mode=None, help="Contratos versionados de la CLI.")
     app.add_typer(schema, name="schema")

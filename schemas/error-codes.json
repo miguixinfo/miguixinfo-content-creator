@@ -21,6 +21,9 @@
     },
     "OUTPUT_PATH_INVALID": {
       "exit_code": 3
+    },
+    "TOOL_MISSING": {
+      "exit_code": 7
     }
   }
 }
