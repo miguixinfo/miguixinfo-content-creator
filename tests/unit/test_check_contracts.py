@@ -58,6 +58,18 @@ def test_a_new_envelope_field_without_export_fails(repo: Path) -> None:
     assert "cli-envelope.schema.json" in completed.stderr
 
 
+def test_a_broken_own_skill_fails(repo: Path) -> None:
+    # Only in the temporary copy: the real `.agents/skills` is never written.
+    skill = repo / ".agents" / "skills" / "mcc-rota"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: mcc-rota\n---\n", encoding="utf-8")
+
+    completed = make_contracts(repo)
+
+    assert completed.returncode != 0
+    assert "mcc-rota (description)" in completed.stdout
+
+
 def test_the_committed_schemas_are_up_to_date() -> None:
     assert check_contracts.main([str(ROOT / "schemas")]) == 0
 
