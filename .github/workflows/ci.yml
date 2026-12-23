@@ -1,0 +1,33 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      # setup-uv publishes no major tag since v8, so the exact version is pinned.
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: make check
+
+  # Only required status check. Every other job must be listed in `needs` and in the script call.
+  gate:
+    needs: [python]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 scripts/check_gate.py python
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}

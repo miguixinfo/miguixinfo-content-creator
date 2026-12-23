@@ -1,0 +1,36 @@
+"""The root Typer application."""
+
+from collections.abc import Callable
+from typing import Annotated
+
+import typer
+
+from mcc.shared.api import CommandResult
+
+
+def build_app(report_version: Callable[[], CommandResult]) -> typer.Typer:
+    app = typer.Typer(
+        add_completion=False,
+        pretty_exceptions_enable=False,
+        rich_markup_mode=None,
+    )
+
+    @app.callback(invoke_without_command=True)
+    def root(
+        context: typer.Context,
+        version: Annotated[
+            bool, typer.Option("--version", help="Muestra la versión instalada.")
+        ] = False,
+        human: Annotated[
+            bool, typer.Option("--human", help="Escribe texto en lugar del sobre JSON.")
+        ] = False,
+    ) -> CommandResult | None:
+        """Orden única de miguixinfo-content-creator."""
+        # `human` is read by the runner before parsing; it is declared here for --help.
+        if version and context.invoked_subcommand is None:
+            return report_version()
+        if version or context.invoked_subcommand is None:
+            raise typer.BadParameter("expected either --version or a command")
+        return None
+
+    return app
