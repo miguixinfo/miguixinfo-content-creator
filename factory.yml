@@ -1,0 +1,48 @@
+# Configuración de control de la Software Factory para este proyecto.
+# Es la fuente de verdad que leen los agentes (AGENTS.md la referencia).
+
+# Controles humanos obligatorios. Valores posibles: spec, story, merge.
+human_gates:
+  - spec
+
+# Quién integra las PR en main. Valor de trabajo del PRD (OQ-2), PENDIENTE de que Miguel lo confirme.
+merge:
+  integrator: po
+  requires: gate
+  owner_when:
+    - invariant_change
+  status: pending_owner
+  open_question: OQ-2
+
+quality:
+  coverage_min: 80
+  # Un gate fallido bloquea la PR. No hay modo "solo aviso".
+  block_on_failure: true
+
+# Cada componente declara sus rutas y los objetivos de make que lo comprueban.
+# Un componente nuevo se añade en la misma PR que crea su carpeta.
+components:
+  python:
+    paths:
+      - src/mcc/
+      - tests/
+      - scripts/
+      - pyproject.toml
+      - uv.lock
+    make_targets:
+      - check
+
+agents:
+  # Máximo de historias en paralelo (una por worktree).
+  max_parallel_stories: 2
+  # Rutas que ningún agente debe tocar sin una historia que lo pida. Algunas aún no existen.
+  protected_paths:
+    - .github/workflows/
+    - factory.yml
+    - docs/constitution.md
+    - lefthook.yml
+    - .claude/hooks/
+    - .claude/settings.json
+    - scripts/media_guard.py
+    - studio/engine/v1/  # protegido desde que se publique
+    - pyproject.toml  # solo los contratos de import-linter
