@@ -1,0 +1,131 @@
+"""Run one command and write exactly one document to stdout (AD-3)."""
+
+import io
+import json
+import logging
+import sys
+import time
+import uuid
+from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager, redirect_stdout
+
+import typer
+from typer.main import get_command
+
+from mcc.shared.api import (
+    EXIT_INTERNAL,
+    EXIT_OK,
+    EXIT_USAGE,
+    INTERNAL_ERROR,
+    USAGE_ERROR,
+    CommandResult,
+    Envelope,
+    ErrorInfo,
+    Meta,
+)
+
+PROGRAM = "mcc"
+logger = logging.getLogger(PROGRAM)
+
+
+def run(
+    app: typer.Typer,
+    argv: Sequence[str],
+    *,
+    version: str,
+    logging_scope: Callable[[str], AbstractContextManager[None]],
+) -> int:
+    started = time.monotonic()
+    request_id = uuid.uuid4().hex
+    args, human = _take_human_flag(argv)
+
+    def document(
+        command: str, result: CommandResult | None = None, error: ErrorInfo | None = None
+    ) -> str:
+        duration_ms = round((time.monotonic() - started) * 1000)
+        meta = Meta(request_id, executed=False, duration_ms=duration_ms, version=version)
+        envelope = Envelope(command, meta, data=result.data if result else None, error=error)
+        return json.dumps(envelope.to_dict(), ensure_ascii=False)
+
+    with logging_scope(request_id):
+        command = ""
+        # Help and stray prints are captured so stdout only ever gets one document.
+        captured = io.StringIO()
+        try:
+            command = _command_path(app, args)
+            with redirect_stdout(captured):
+                returned = app(args=args, prog_name=PROGRAM, standalone_mode=False)
+            result, stray = _result_of(returned, captured.getvalue())
+            if stray:
+                logger.warning("Salida inesperada en stdout: %s", stray)
+            output = result.text if human else document(command, result)
+            exit_code = EXIT_OK
+        except typer.TyperException as exception:
+            if exception.exit_code == EXIT_USAGE:
+                error = ErrorInfo(
+                    code=USAGE_ERROR,
+                    message="Uso incorrecto de la orden.",
+                    hint="Consulta las órdenes y opciones con `mcc --help`.",
+                    details={"reason": exception.format_message()},
+                )
+                exit_code = EXIT_USAGE
+            else:
+                logger.exception("Error interno")
+                error, exit_code = _internal_error(), EXIT_INTERNAL
+            output = _error_text(error) if human else document(command, error=error)
+        except Exception:
+            logger.exception("Error interno")
+            error, exit_code = _internal_error(), EXIT_INTERNAL
+            output = _error_text(error) if human else document(command, error=error)
+
+        sys.stdout.write(output + "\n")
+    return exit_code
+
+
+def _take_human_flag(argv: Sequence[str]) -> tuple[list[str], bool]:
+    """`--human` is accepted anywhere before `--`, also when parsing fails."""
+    end = list(argv).index("--") if "--" in argv else len(argv)
+    options = [arg for arg in argv[:end] if arg != "--human"]
+    return options + list(argv[end:]), len(options) < end
+
+
+def _command_path(app: typer.Typer, args: Sequence[str]) -> str:
+    node: object = get_command(app)
+    path: list[str] = []
+    for arg in args:
+        if arg.startswith("-"):
+            continue
+        child = getattr(node, "commands", {}).get(arg)
+        if child is None:
+            break
+        path.append(arg)
+        node = child
+    if not path and "--version" in args:
+        return "version"
+    return " ".join(path)
+
+
+def _result_of(returned: object, printed: str) -> tuple[CommandResult, str]:
+    """Return the command result and any text printed besides it."""
+    printed = printed.strip()
+    if isinstance(returned, CommandResult):
+        return returned, printed
+    if returned == EXIT_OK and printed:
+        return CommandResult(data={"help": printed}, text=printed), ""
+    raise TypeError(f"the command returned {returned!r} instead of a CommandResult")
+
+
+def _internal_error() -> ErrorInfo:
+    return ErrorInfo(
+        code=INTERNAL_ERROR,
+        message="Error interno de mcc.",
+        hint="Es un fallo del programa; la traza está en stderr.",
+    )
+
+
+def _error_text(error: ErrorInfo) -> str:
+    lines = [f"Error [{error.code}]: {error.message}"]
+    if reason := error.details.get("reason"):
+        lines.append(str(reason))
+    lines.append(error.hint)
+    return "\n".join(lines)

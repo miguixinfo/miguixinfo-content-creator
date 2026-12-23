@@ -1,0 +1,57 @@
+[project]
+name = "miguixinfo-content-creator"
+version = "0.1.0"
+description = "Arnés para crear y editar contenido multimedia con agentes de IA"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "typer>=0.29.5",
+]
+
+[project.scripts]
+mcc = "mcc.cli.wiring:main"
+
+[build-system]
+requires = ["uv_build>=0.11,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "mcc"
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "UP", "B", "SIM", "C4", "PTH", "RUF"]
+
+[tool.mypy]
+strict = true
+python_version = "3.13"
+files = ["src", "tests", "scripts"]
+mypy_path = "src"
+explicit_package_bases = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = ["--import-mode=importlib", "--strict-markers", "--strict-config"]
+
+[tool.coverage.run]
+source = ["src", "scripts"]
+# Measures the `mcc` processes that the CLI tests launch.
+patch = ["subprocess"]
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
+
+[dependency-groups]
+dev = [
+    "mypy>=2.5.0",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "pyyaml>=6.0.5",
+    "ruff>=0.17.8",
+    "types-pyyaml>=6.0.12.20261223",
+]
