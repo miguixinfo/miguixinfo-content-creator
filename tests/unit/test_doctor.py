@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from mcc.cli.application.doctor import run_doctor
-from mcc.shared.api import CommandError, CommandResult, HealthCheck
+from mcc.shared.api import CommandError, CommandResult, HealthCheck, InstallHint, Probe
 from mcc.shared.application.health import ProcessResult
 from mcc.shared.wiring import core_health_checks
 
@@ -80,7 +80,7 @@ def test_a_complete_machine_reports_every_check_as_ok() -> None:
     [
         ("Linux", "git", "sudo apt-get install -y git"),
         ("Darwin", "git", "xcode-select --install"),
-        ("Linux", "uv", "curl -LsSf https://astral.sh/uv/install.sh | sh"),
+        ("Linux", "uv", "pipx install uv==0.11.32"),
         ("Darwin", "uv", "brew install uv"),
         ("Linux", "gitleaks", "make gitleaks"),
         ("Darwin", "gitleaks", "make gitleaks"),
@@ -189,3 +189,35 @@ def test_only_the_checks_of_the_profile_run() -> None:
 
     assert error is None and result is not None
     assert "otra" not in by_name(result.data)
+
+
+class Exploding:
+    name = "rota"
+    profile = "core"
+    install = InstallHint("arregla", "arregla")
+
+    def __init__(self, required: bool) -> None:
+        self.required = required
+
+    def probe(self) -> Probe:
+        raise PermissionError("permiso denegado")
+
+
+def test_a_check_that_raises_fails_alone_and_the_report_stays_complete() -> None:
+    _, error = doctor([Exploding(required=True), *checks(FakeRunner(missing=["uv"]))])
+
+    assert error is not None and error.data is not None
+    assert error.code == "TOOL_MISSING"
+    assert error.details["missing"] == ["rota", "uv"]
+    report = by_name(error.data)
+    assert len(report) == 7
+    assert report["rota"]["status"] == "missing"
+    assert "permiso denegado" in str(report["rota"]["detail"])
+    assert report["rota"]["install"] == "arregla"
+
+
+def test_an_optional_check_that_raises_only_warns() -> None:
+    result, error = doctor([*checks(), Exploding(required=False)])
+
+    assert error is None and result is not None
+    assert by_name(result.data)["rota"]["status"] == "warning"

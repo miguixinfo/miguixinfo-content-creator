@@ -4,7 +4,11 @@ import sys
 from pathlib import Path
 
 from mcc.shared.adapters.outbound.contracts import contract_documents, serialize_envelope
-from mcc.shared.adapters.outbound.machine import HookFolder, SubprocessRunner
+from mcc.shared.adapters.outbound.machine import (
+    HookFolder,
+    SubprocessRunner,
+    repository_root,
+)
 from mcc.shared.adapters.outbound.ndjson_logging import ndjson_logging
 from mcc.shared.adapters.outbound.schema_files import SchemaFolder
 from mcc.shared.application.health import (
@@ -21,6 +25,8 @@ from mcc.shared.domain.health import InstallHint
 
 # Where `uv sync` and `make gitleaks` leave the pinned versions, as the git hooks expect.
 LOCAL_TOOLS = Path(".venv/bin")
+# Same version as in scripts/bootstrap.sh.
+UV_VERSION = "0.11.32"
 
 __all__ = [
     "contract_documents",
@@ -38,24 +44,28 @@ def export_contracts(directory: Path) -> CommandResult:
 
 def health_checks() -> tuple[HealthCheck, ...]:
     """The checks `shared` offers to `mcc doctor`, on this machine."""
-    return core_health_checks(SubprocessRunner(), HookFolder(), sys.version_info[:2])
+    local = repository_root(Path.cwd()) / LOCAL_TOOLS
+    return core_health_checks(SubprocessRunner(), HookFolder(), sys.version_info[:2], local)
 
 
 def core_health_checks(
-    runner: ProcessRunner, hooks: HookReader, python: tuple[int, int]
+    runner: ProcessRunner,
+    hooks: HookReader,
+    python: tuple[int, int],
+    local: Path = LOCAL_TOOLS,
 ) -> tuple[HealthCheck, ...]:
     """Profile `core`: what it takes to develop."""
     make_hooks = InstallHint("make hooks", "make hooks")
     make_gitleaks = InstallHint("make gitleaks", "make gitleaks")
     uv_sync = InstallHint("uv sync --locked", "uv sync --locked")
     uv_python = InstallHint("uv python install 3.13", "uv python install 3.13")
-    uv = InstallHint("curl -LsSf https://astral.sh/uv/install.sh | sh", "brew install uv")
+    uv = InstallHint(f"pipx install uv=={UV_VERSION}", "brew install uv")
     git = InstallHint("sudo apt-get install -y git", "xcode-select --install")
     return (
         ToolCheck("uv", uv, runner),
         PythonCheck(python, (3, 13), uv_python),
         ToolCheck("git", git, runner),
-        ToolCheck("lefthook", uv_sync, runner, version_argument="version", local=LOCAL_TOOLS),
-        ToolCheck("gitleaks", make_gitleaks, runner, version_argument="version", local=LOCAL_TOOLS),
+        ToolCheck("lefthook", uv_sync, runner, version_argument="version", local=local),
+        ToolCheck("gitleaks", make_gitleaks, runner, version_argument="version", local=local),
         GitHooksCheck(runner, hooks, make_hooks, ("pre-commit", "commit-msg", "pre-push")),
     )

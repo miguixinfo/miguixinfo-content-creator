@@ -35,8 +35,8 @@ uv run mcc --version --human
 scripts/bootstrap.sh
 ```
 
-Instala lo que falte (uv, Python, dependencias, gitleaks y hooks) y termina con `mcc doctor`. Solo `git` y
-`make` deben estar ya en el sistema.
+Instala lo que falte (Python, dependencias, gitleaks y hooks) y termina con `mcc doctor`. `git`, `make` y uv
+deben estar ya en el sistema: si falta uv, el script se detiene y dice cómo instalar la versión fijada.
 
 ```bash
 uv run mcc doctor --human

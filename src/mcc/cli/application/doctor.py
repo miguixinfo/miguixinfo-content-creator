@@ -8,6 +8,7 @@ from mcc.shared.api import (
     CommandError,
     CommandResult,
     HealthCheck,
+    Probe,
 )
 
 DEFAULT_PROFILE = "core"
@@ -43,7 +44,10 @@ def run_doctor(checks: Sequence[HealthCheck], profile: str, system: str) -> Comm
 
 
 def _report(check: HealthCheck, system: str) -> dict[str, object]:
-    probe = check.probe()
+    try:
+        probe = check.probe()
+    except Exception as error:  # one broken check must not hide the others
+        probe = Probe(False, f"la comprobación ha fallado: {type(error).__name__}: {error}")
     status = "ok" if probe.ok else "missing" if check.required else "warning"
     return {
         "name": check.name,

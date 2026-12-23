@@ -121,6 +121,26 @@ def test_without_network_the_result_is_the_same(
     assert online[0] == 0
 
 
+@pytest.mark.parametrize("folder", [".", "docs/deep"])
+def test_the_pinned_tools_of_the_repository_are_found_from_any_folder(
+    tmp_path: Path, folder: str
+) -> None:
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    local = repo / ".venv" / "bin"
+    local.mkdir(parents=True)
+    for tool in ("lefthook", "gitleaks"):
+        (local / tool).write_text("#!/bin/sh\necho local 1.0\n", encoding="utf-8")
+        (local / tool).chmod(0o755)
+    cwd = repo / folder
+    cwd.mkdir(parents=True, exist_ok=True)
+
+    result = doctor(cwd, stub_path(tmp_path, "uv", "git"))
+
+    found = statuses(envelope(result))
+    assert (found["lefthook"], found["gitleaks"]) == ("ok", "ok")
+
+
 def test_a_repository_without_hooks_warns_with_make_hooks(tmp_path: Path) -> None:
     git = shutil.which("git")
     lefthook = shutil.which("lefthook")

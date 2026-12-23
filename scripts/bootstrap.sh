@@ -5,7 +5,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-# git and make come from the system; the rest is installed below.
+# git, make and uv are installed by hand; the rest is installed below.
 for tool in git make; do
   if ! command -v "$tool" >/dev/null; then
     echo "bootstrap: falta $tool. En Linux: sudo apt-get install -y $tool. En macOS: xcode-select --install." >&2
@@ -13,10 +13,17 @@ for tool in git make; do
   fi
 done
 
+# uv is never installed from here: that would run remote code nobody has checked.
+# Same version as UV_VERSION in src/mcc/shared/wiring.py.
+UV_VERSION=0.11.32
 if ! command -v uv >/dev/null; then
-  echo "bootstrap: instalando uv" >&2
-  curl -LsSf https://astral.sh/uv/install.sh | sh >&2
-  export PATH="$HOME/.local/bin:$PATH"
+  printf '%s\n' \
+    "bootstrap: falta uv. Instálalo con una de estas opciones y vuelve a ejecutar este script:" \
+    "  macOS: brew install uv" \
+    "  Linux o macOS: pipx install uv==$UV_VERSION" \
+    "  Instalador versionado: descarga https://astral.sh/uv/$UV_VERSION/install.sh," \
+    "  revísalo y ejecútalo a mano." >&2
+  exit 7
 fi
 
 # Python and the dependencies, the pinned gitleaks and the git hooks. To stderr, so that

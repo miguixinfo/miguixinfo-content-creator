@@ -1,6 +1,7 @@
 """E01-REQ-12.7 and 12.8: the bootstrap script and the weekly macOS workflow."""
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -48,6 +49,47 @@ def test_bootstrap_sets_up_the_hooks_and_ends_with_the_doctor(
     assert code == doctor_exit
 
 
+UV_VERSION = "0.11.32"
+
+
+def test_without_uv_it_stops_with_pinned_options_and_downloads_nothing(tmp_path: Path) -> None:
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    calls = tmp_path / "calls"
+    for name in ("make", "git", "curl", "wget", "sh"):
+        stub = f'#!/bin/sh\necho "{name} $*" >> "{calls}"\nexit 0\n'
+        (tools / name).write_text(stub, encoding="utf-8")
+        (tools / name).chmod(0o755)
+    dirname = shutil.which("dirname")
+    assert dirname
+    (tools / "dirname").symlink_to(dirname)
+
+    done = subprocess.run(
+        ["/bin/bash", str(SCRIPT)],
+        cwd=tmp_path,
+        env={"PATH": str(tools), "HOME": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert done.returncode == 7
+    assert done.stdout == ""
+    assert "falta uv" in done.stderr
+    assert "brew install uv" in done.stderr
+    assert f"pipx install uv=={UV_VERSION}" in done.stderr
+    assert f"https://astral.sh/uv/{UV_VERSION}/install.sh" in done.stderr
+    assert not calls.exists()
+
+
+@pytest.mark.parametrize("file", ["scripts/bootstrap.sh", "src/mcc/shared/wiring.py"])
+def test_no_remote_code_is_piped_into_a_shell(file: str) -> None:
+    text = (ROOT / file).read_text(encoding="utf-8")
+
+    assert not re.search(r"\|\s*(ba|z)?sh\b", text)
+    assert "astral.sh/uv/install.sh" not in text
+
+
 def test_bootstrap_is_executable() -> None:
     assert os.access(SCRIPT, os.X_OK)
 
@@ -68,6 +110,7 @@ def test_the_macos_suite_runs_weekly_and_by_hand() -> None:
     assert job["runs-on"].startswith("macos-")
     assert "make gitleaks" in orders
     assert any("pytest" in order for order in orders)
+    assert job["timeout-minutes"] == 20
 
 
 def test_gate_does_not_wait_for_macos() -> None:

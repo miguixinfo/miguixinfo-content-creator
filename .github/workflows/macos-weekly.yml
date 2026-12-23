@@ -14,6 +14,7 @@ permissions:
 jobs:
   python:
     runs-on: macos-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
         with:
