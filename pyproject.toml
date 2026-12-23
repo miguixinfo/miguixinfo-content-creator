@@ -39,6 +39,7 @@ addopts = ["--import-mode=importlib", "--strict-markers", "--strict-config"]
 
 [tool.coverage.run]
 source = ["src", "scripts"]
+branch = true
 # Measures the `mcc` processes that the CLI tests launch.
 patch = ["subprocess"]
 
@@ -48,6 +49,7 @@ show_missing = true
 
 [dependency-groups]
 dev = [
+    "import-linter>=2.18",
     "mypy>=2.5.0",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
@@ -55,3 +57,62 @@ dev = [
     "ruff>=0.17.8",
     "types-pyyaml>=6.0.12.20261223",
 ]
+
+# Architecture contracts (AD-2). Protected: they change only when a story asks for it.
+[tool.importlinter]
+root_packages = ["mcc"]
+include_external_packages = true
+contract_types = ["domain_purity: scripts.import_contracts.DomainPurityContract"]
+
+# One row per line, from top to bottom. Parentheses mark modules that do not exist yet.
+# A module that is not listed here breaks the contract.
+[[tool.importlinter.contracts]]
+name = "Capas entre módulos"
+type = "layers"
+containers = ["mcc"]
+exhaustive = true
+layers = [
+    "cli",
+    "(migration)",
+    "(brain) | (trends)",
+    "(metrics)",
+    "(publishing)",
+    "(studio) | (editing)",
+    "(voice)",
+    "(integrations) | (storage) | (media)",
+    "(workspace)",
+    "shared",
+]
+
+# The shape test guarantees that these folders exist.
+[[tool.importlinter.contracts]]
+name = "Capas dentro de cada módulo"
+type = "layers"
+containers = ["mcc.*"]
+layers = ["(api)", "(wiring)", "(adapters)", "(application)", "(domain)"]
+
+[[tool.importlinter.contracts]]
+name = "Dominio puro"
+type = "domain_purity"
+
+# Direct imports only: the facade of a lower module may reach its own adapters.
+[[tool.importlinter.contracts]]
+name = "Aplicación sin adaptadores"
+type = "forbidden"
+source_modules = ["mcc.*.application"]
+forbidden_modules = ["typer", "httpx", "subprocess", "mcc.*.adapters"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Adaptadores de entrada sin adaptadores de salida"
+type = "forbidden"
+source_modules = ["mcc.*.adapters.inbound"]
+forbidden_modules = ["mcc.*.adapters.outbound"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Adaptadores de salida sin adaptadores de entrada"
+type = "forbidden"
+source_modules = ["mcc.*.adapters.outbound"]
+forbidden_modules = ["mcc.*.adapters.inbound"]
+allow_indirect_imports = true
