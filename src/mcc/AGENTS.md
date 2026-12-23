@@ -16,6 +16,9 @@ mcc/<modulo>/
 
 ## Reglas
 
+- En la raíz de un módulo solo hay `domain/`, `application/`, `adapters/`, `api.py`, `wiring.py` e
+  `__init__.py`, y todos son obligatorios; `tests/architecture` lo comprueba.
+- `domain` es puro: ni terceros, ni ficheros, red o procesos.
 - Un módulo solo importa módulos de una capa inferior, y solo su `mcc.<modulo>.api`. El orden está en la
   [regla de dependencias](../../docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md#regla-de-dependencias).
 - El núcleo nunca llama a un modelo de lenguaje.

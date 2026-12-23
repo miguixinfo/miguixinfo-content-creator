@@ -688,10 +688,12 @@ El agente prepara los pasos y los textos de cada punto. Ninguna credencial se en
 
 ### Preguntas abiertas
 
+Miguel aprobó la especificación el 2026-12-23.
+
 | ID | Pregunta | Valor de trabajo hasta decidir | Quién la cierra | Cuándo |
 |---|---|---|---|---|
 | OQ-1 | ¿Son correctas las bandas de los OKR? | Las propuestas | Miguel | Aprobación del PRD |
-| OQ-2 | ¿Quién integra las PR en `main`, la PO o Miguel? | La PO, con `gate` en verde; Miguel, si cambia un invariante | Miguel | Antes de E01 |
+| OQ-2 | ¿Quién integra las PR en `main`, la PO o Miguel? | **Cerrada:** Claude fusiona cada PR con `gate` en verde y revisión de otro agente; Miguel aprueba la especificación y los cambios de reglas | Miguel | Cerrada el 2026-12-23 |
 | OQ-3 | ¿Permite su plan de GitHub exigir `gate` y bloquear archivos en un repositorio privado? | CI y hooks, sin bloqueo del servidor | Miguel, con la comprobación de E01 | E01 |
 | OQ-4 | ¿Cuántos días dura la prueba en paralelo? | 7 días | Miguel | Antes del relevo, E05 |
 | OQ-5 | ¿Está creado el canal de YouTube y con qué cuenta de Google? | E05 se cierra con Instagram y deja YouTube probado en ensayo | Miguel | Antes de E05 |
@@ -701,7 +703,7 @@ El agente prepara los pasos y los textos de cada punto. Ninguna credencial se en
 | OQ-9 | ¿Se copian los originales al almacén o se enlazan donde estén? | **Cerrada por AD-20:** la ingesta los copia; con `--reference` los registra donde están. INV-4 se cumple en ambos casos | Arquitecto | Cerrada el 2026-12-23 |
 | OQ-10 | ¿Qué modelos de GoPro, móvil y Mac usa Miguel? | Ninguno supuesto | Miguel | Antes de E07 |
 | OQ-11 | ¿Necesita Miguel el panel en el móvil? Con D9 solo se abre en el Mac. | No; en el móvil decide por el chat | Miguel | Diseño de E10 |
-| OQ-12 | ¿Puede esperar algo tras una primera versión? Candidatas: E06, E09 y E10. | Nada se recorta; E01 a E05 forman la primera versión útil | Miguel | Aprobación del PRD |
+| OQ-12 | ¿Puede esperar algo tras una primera versión? Candidatas: E06, E09 y E10. | **Cerrada:** Miguel: todo de corrido, sin recortar; después se prueba y se afina | Miguel | Cerrada el 2026-12-23 |
 | OQ-13 | ¿Se mide también a 1 y 24 horas, como propone la investigación? | No; 2, 7 y 28 días, como hoy | PO | Refinamiento de E05 |
 | OQ-14 | ¿Puede añadir Miguel `instagram_manage_insights` a la credencial de Meta? Sin él no hay visitas y no se cumple OKR-3. | Se miden me gusta y comentarios | Miguel | Antes de E05, cuanto antes |
 | OQ-15 | ¿Acepta que el modelo del agente reciba hojas de fotogramas y transcripciones de sus viajes? | No se envían hasta que lo diga, por proyecto | Miguel | Antes de E07 |
