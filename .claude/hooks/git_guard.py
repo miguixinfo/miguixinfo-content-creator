@@ -1,6 +1,7 @@
 """Claude Code PreToolUse hook: deny the git shortcuts that skip the guards (AD-24).
 
-Denies `git add -f`, `--no-verify` and forced pushes: exit code 2 with the reason on stderr.
+Denies `git add -f`, `--no-verify`, other ways of switching the hooks off and forced pushes:
+exit code 2 with the reason on stderr.
 It is a help, not the guarantee: CI is. Standard library only, so that it runs before anything
 is installed, also with an old system Python.
 """
@@ -21,6 +22,10 @@ VERIFY_REASON = (
     "`--no-verify` (`git commit -n`) se salta las guardas locales. "
     "Alternativa: ejecuta la orden sin esa opción y corrige lo que indique el hook."
 )
+HOOKS_REASON = (
+    "esa orden desactiva los hooks locales (`LEFTHOOK=0`, `core.hooksPath`). "
+    "Alternativa: ejecuta la orden sin ello y corrige lo que indique el hook."
+)
 PUSH_REASON = (
     "la subida forzada puede borrar trabajo remoto. "
     "Alternativa: integra los cambios remotos o usa `git push --force-with-lease`."
@@ -29,7 +34,11 @@ PUSH_REASON = (
 SHELLS = {"sh", "bash", "zsh", "dash"}
 # Words that may precede the real command.
 KEYWORDS = {"then", "do", "else", "elif", "if", "while", "until", "!", "{", "}", "time"}
-WRAPPERS = {"sudo", "env", "command", "exec", "nohup", "timeout", "nice", "xargs", "stdbuf"}
+WRAPPERS = {"sudo", "env", "command", "exec", "nohup", "timeout", "nice", "xargs", "stdbuf", "uv"}
+# Commands whose arguments can set an environment variable for what runs next.
+ENV_SETTERS = {"env", "export", "declare", "typeset", "readonly"}
+LEFTHOOK_OFF = re.compile(r"LEFTHOOK=(0|(?i:false))")
+HOOKS_PATH = "core.hookspath"  # git config keys ignore case.
 # git options before the subcommand that take the next word.
 GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"}
 # `git commit` long options that take the next word, which is therefore not an option.
@@ -48,6 +57,9 @@ COMMIT_VALUE_OPTIONS = {
     "--pathspec-from-file",
 }
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\+?=")
+# One backslash escape of the ANSI-C quoting `$'...'`.
+ANSI_ESCAPE = re.compile(r"\\(x[0-9A-Fa-f]{1,2}|u[0-9A-Fa-f]{1,4}|[0-7]{1,3}|.)", re.DOTALL)
+ANSI_NAMES = {"n": "\n", "t": "\t", "r": "\r"}
 
 
 class Scanner:
@@ -126,6 +138,11 @@ class Scanner:
         if char == "\\":
             word.append(text[self.position : self.position + 1])
             self.position += 1
+        elif char == "$" and text[self.position : self.position + 1] == "'":
+            self.position += 1
+            self._ansi_quoted(word)
+        elif char == "$" and text[self.position : self.position + 1] == '"':
+            pass  # `$"..."` is read as `"..."`.
         elif char == "'":
             end = text.find("'", self.position)
             end = len(text) if end < 0 else end
@@ -150,6 +167,19 @@ class Scanner:
         else:
             word.append(char)
 
+    def _ansi_quoted(self, word: list[str]) -> None:
+        """`$'...'`, where a backslash also escapes the closing quote."""
+        text = self.text
+        while self.position < len(text) and text[self.position] != "'":
+            escape = ANSI_ESCAPE.match(text, self.position)
+            if escape:
+                word.append(unescape(escape.group(1)))
+                self.position = escape.end()
+            else:
+                word.append(text[self.position])
+                self.position += 1
+        self.position += 1
+
     def _substitution(self, opening: str) -> None:
         if opening == "$":
             self.position += 1
@@ -168,6 +198,14 @@ class Scanner:
                 break
             body.append(line)
         return "\n".join(body)
+
+
+def unescape(escape: str) -> str:
+    if escape[0] in "xu" and len(escape) > 1:
+        return chr(int(escape[1:], 16))
+    if escape[0] in "01234567":
+        return chr(int(escape, 8))
+    return ANSI_NAMES.get(escape, escape)
 
 
 def name(word: str) -> str:
@@ -218,14 +256,28 @@ def commit_skips_hooks(arguments: list[str]) -> bool:
     return False
 
 
+def sets_hooks_path(option: str, value: str) -> bool:
+    """A `-c` or `--config-env` global option, in either spelling, that moves the hooks."""
+    if option.startswith("--config-env="):
+        value = option.partition("=")[2]
+    elif option not in ("-c", "--config-env"):
+        return False
+    return value.partition("=")[0].lower() == HOOKS_PATH
+
+
 def git_problem(arguments: list[str]) -> str | None:
     position = 0
     while position < len(arguments) and arguments[position].startswith("-"):
-        position += 2 if arguments[position] in GIT_VALUE_OPTIONS else 1
+        option = arguments[position]
+        if sets_hooks_path(option, "".join(arguments[position + 1 : position + 2])):
+            return HOOKS_REASON
+        position += 2 if option in GIT_VALUE_OPTIONS else 1
     if position >= len(arguments):
         return None
     subcommand, rest = arguments[position], arguments[position + 1 :]
     options = rest[: rest.index("--")] if "--" in rest else rest
+    if subcommand == "config":
+        return HOOKS_REASON if HOOKS_PATH in (word.lower() for word in rest) else None
     if subcommand == "commit":
         return VERIFY_REASON if commit_skips_hooks(rest) else None
     if subcommand in ("add", "stage"):
@@ -245,14 +297,23 @@ def git_problem(arguments: list[str]) -> str | None:
             # A `+refspec` forces that ref.
             if word.startswith("+"):
                 return PUSH_REASON
+            # `--mirror` forces every ref and deletes the ones that only the remote has.
+            if abbreviates(word, "--mirror", "--m"):
+                return PUSH_REASON
     return None
 
 
 def find_problem(command: str) -> str | None:
     scanner = Scanner(command)
     scanner.scan()
-    for words in scanner.commands:
-        words = program(words)
+    for command_words in scanner.commands:
+        words = program(command_words)
+        # Assignments and wrapper arguments before the program, and those of `export` or `env`.
+        settings = command_words[: len(command_words) - len(words)]
+        if words and name(words[0]) in ENV_SETTERS:
+            settings += words[1:]
+        if any(LEFTHOOK_OFF.fullmatch(word) for word in settings):
+            return HOOKS_REASON
         if not words:
             continue
         head, arguments = name(words[0]), words[1:]
