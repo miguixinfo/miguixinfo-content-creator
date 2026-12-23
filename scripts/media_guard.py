@@ -24,6 +24,8 @@ ALLOWED_BINARIES: frozenset[str] = frozenset()
 
 MEDIA = "medio"
 ARCHIVE = "archivo comprimido"
+# A pointer stands for a file kept in Git LFS: the media would be on GitHub all the same.
+LFS_POINTER = b"version https://git-lfs.github.com/spec/"
 
 # (kind, offset, signature). A signature that could open a text file includes the bytes that
 # follow it in the real format.
@@ -114,6 +116,8 @@ def recognise(data: bytes) -> str | None:
 
 
 def content_problem(path: str, data: bytes) -> str | None:
+    if data.startswith(LFS_POINTER):
+        return "puntero de Git LFS: los medios no van a GitHub, tampoco con Git LFS"
     kind = recognise(data)
     if kind == MEDIA:
         return None if path.startswith(FIXTURES) else f"{MEDIA} fuera de {FIXTURES}"

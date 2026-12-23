@@ -52,6 +52,9 @@ ARCHIVES = {
 }
 UNKNOWN_BINARY = b"\x00\x01\x02\x03unknown"
 MP4 = MEDIA["mp4"]
+LFS_POINTER = (
+    b"version https://git-lfs.github.com/spec/v1\noid sha256:" + b"0" * 64 + b"\nsize 123456789\n"
+)
 
 
 @pytest.fixture(autouse=True)
@@ -219,6 +222,39 @@ def test_a_copy_of_a_fixture_elsewhere_fails(
 
     assert code == 1
     assert "copy.txt" in output
+
+
+@pytest.mark.parametrize(
+    "path", ["clip.mp4", "notas.txt", "tests/fixtures/media/clip.mp4", "fonts/a.woff2"]
+)
+def test_a_git_lfs_pointer_fails_everywhere(
+    path: str,
+    repo: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(media_guard, "ALLOWED_BINARIES", frozenset({"fonts/a.woff2"}))
+    sha = commit(repo, {path: LFS_POINTER})
+
+    code, output = run(capsys)
+
+    assert code == 1
+    assert path in output
+    assert sha[:12] in output
+    assert "puntero de Git LFS" in output
+
+
+def test_a_git_lfs_pointer_added_and_later_deleted_fails(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    added = commit(repo, {"clip.mp4": LFS_POINTER})
+    commit(repo, {"clip.mp4": None})
+
+    code, output = run(capsys)
+
+    assert code == 1
+    assert added[:12] in output
+    assert "puntero de Git LFS" in output
 
 
 def test_media_added_and_later_deleted_fails(
