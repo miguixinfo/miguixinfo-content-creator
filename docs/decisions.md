@@ -34,8 +34,8 @@ Cada spike añade aquí su fecha, lo que se probó, el resultado y la decisión 
 **Alcance:** medido desde **una sola máquina** de nube; no se pudo usar una segunda. La visibilidad y los añadidos
 **entre máquinas no se han medido** y siguen pendientes.
 
-**Método.** `uv run python scripts/spikes/sp13_mount_semantics.py <carpeta vacía>`, en una subcarpeta propia del
-montaje (`/mnt/project-files/_spike-sp13/`, borrada al terminar) y, como referencia, en una carpeta de `/tmp`.
+**Método.** Un programa de usar y tirar (no se guarda en el repositorio; lo que sigue basta para repetirlo), en una
+subcarpeta propia del montaje (`/mnt/project-files/_spike-sp13/`, borrada al terminar) y, como referencia, en una carpeta de `/tmp`.
 
 - Sustitución: un proceso lee 1.000 veces un archivo de 256 KiB mientras otro lo reemplaza sin parar con
   `os.replace`, alternando dos contenidos. Una lectura es «a medias» si no coincide entera con ninguno.
