@@ -1,0 +1,121 @@
+# Épicas de la iniciativa, en el orden de construcción del mapa de épicas del PRD.
+
+[[epic]]
+id = 1
+slug = "epic-repo-foundation"
+title = "Gobierno y base del repositorio"
+description = "Cualquier agente puede abrir una PR y saber en minutos, por un único `gate`, si respeta las reglas del proyecto."
+covers = ["CAP-1"]
+okrs = ["OKR-1", "OKR-5"]
+
+[[epic]]
+id = 2
+slug = "epic-projects-and-store"
+title = "Proyectos y almacén de contenido"
+description = "El agente abre un proyecto nuevo con una orden y siempre sabe en qué estado está cada vídeo, sin tocar código."
+covers = ["CAP-2"]
+okrs = ["OKR-1", "OKR-2", "OKR-4"]
+after = [
+  { epic = 1, needs = "la CLI con su sobre, las reglas de arquitectura y `gate`" },
+]
+
+[[epic]]
+id = 3
+slug = "epic-brain"
+title = "Cerebro"
+description = "El agente trabaja con lo que ya se sabe de cada nicho, y sabe qué está probado y qué es solo una hipótesis."
+covers = ["CAP-4"]
+okrs = ["OKR-3"]
+after = [
+  { epic = 2, needs = "proyectos, manifiestos y vídeos importados" },
+]
+
+[[epic]]
+id = 4
+slug = "epic-generation-studio"
+title = "Estudio de creación de vídeo generado"
+description = "El agente convierte un guion en un vídeo listo para revisar, con un gasto que nunca pasa del tope confirmado."
+covers = ["CAP-5"]
+okrs = ["OKR-1", "OKR-2"]
+after = [
+  { epic = 2, needs = "vídeos, estados, aprobación y registro de renders" },
+  { epic = 3, needs = "el contexto del proyecto y la hipótesis de cada guion" },
+]
+
+[[epic]]
+id = 5
+slug = "epic-publishing"
+title = "Publicación, cola y medición multi-cuenta"
+description = "Cada cuenta publica a su hora una sola vez, sin la carpeta antigua, y cada vídeo vuelve con sus resultados."
+covers = ["CAP-6"]
+okrs = ["OKR-1", "OKR-2", "OKR-3"]
+after = [
+  { epic = 2, needs = "cuentas, autorizaciones, pausa y aprobación por huella" },
+  { epic = 3, needs = "la interfaz de lectura de mediciones" },
+  { epic = 4, needs = "renders finales y resolución de credenciales" },
+]
+
+[[epic]]
+id = 6
+slug = "epic-cloud-sync"
+title = "Sincronización con la nube"
+description = "Miguel tiene el mismo proyecto en el Mac y en la nube sin que ninguna copia borre o pise nada en silencio."
+covers = ["CAP-3"]
+okrs = []
+after = [
+  { epic = 2, needs = "la estructura del almacén y la configuración por proyecto" },
+]
+
+[[epic]]
+id = 7
+slug = "epic-footage-editing"
+title = "Sala de edición de material real"
+description = "Miguel obtiene un primer montaje de su viaje y pide cambios con sus palabras, sin saber editar y sin riesgo para los originales."
+covers = ["CAP-7"]
+okrs = ["OKR-4"]
+after = [
+  { epic = 2, needs = "proyectos de material real, versiones y aprobación" },
+  { epic = 4, needs = "títulos y animaciones con el motor, y perfiles de render" },
+]
+
+[[epic]]
+id = 8
+slug = "epic-creative-agents"
+title = "Suite de agentes creativos y tendencias"
+description = "El agente propone ideas que dicen de dónde salen y qué prueban, y nadie revisa su propio guion."
+covers = ["CAP-8"]
+okrs = ["OKR-3", "OKR-5"]
+after = [
+  { epic = 1, needs = "`mcc skills lint`" },
+  { epic = 3, needs = "aprendizajes y contexto de cada proyecto" },
+  { epic = 4, needs = "el guion validado y la producción" },
+  { epic = 5, needs = "la skill `mcc-daily-routine` y las cuentas en marcha" },
+]
+
+[[epic]]
+id = 9
+slug = "epic-integrations"
+title = "Integraciones y extensibilidad"
+description = "Miguel pide probar un servicio nuevo y el agente lo añade con una carpeta, sin poder gastar más de lo permitido."
+covers = ["CAP-9"]
+okrs = ["OKR-5"]
+after = [
+  { epic = 1, needs = "`mcc skills lint` y `gate`" },
+  { epic = 2, needs = "proyectos y topes" },
+  { epic = 4, needs = "credenciales y puerta de presupuesto" },
+]
+
+[[epic]]
+id = 10
+slug = "epic-dashboard"
+title = "Panel de control"
+description = "Miguel revisa, recorta y pide cambios desde el navegador de su Mac, sin abrir una terminal."
+covers = ["CAP-10"]
+okrs = ["OKR-6"]
+after = [
+  { epic = 2, needs = "vídeos, aprobación y consultas" },
+  { epic = 4, needs = "renders de vídeo generado" },
+  { epic = 5, needs = "el estado de las publicaciones" },
+  { epic = 6, needs = "`pull` de vídeos hechos en la nube" },
+  { epic = 7, needs = "`edl.json` para recortar material real" },
+]

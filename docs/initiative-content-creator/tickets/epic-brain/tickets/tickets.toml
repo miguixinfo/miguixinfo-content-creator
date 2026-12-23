@@ -1,0 +1,81 @@
+# Historias de Cerebro (E03), en orden de construcción.
+
+[[entry]]
+id = 1
+type = "story"
+title = "El conocimiento vive en dos ámbitos y avisa cuando caduca"
+description = "El agente crea y consulta fichas generales en el repositorio y fichas de cada proyecto en su almacén. Una cifra sin fuente sale como `estimación` y un dato de más de 90 días sale marcado."
+verify = "Una ficha de precios con fecha de hace 91 días aparece marcada para revisión al generar el índice."
+covers = ["E03-REQ-03", "E03-REQ-05", "E03-REQ-06"]
+okrs = []
+invariants = ["INV-9", "INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = ["2.3"]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-21, AD-22, AD-28)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "El cerebro actual entra completo y con informe"
+description = "Cada ficha del cerebro actual llega a su ámbito con su texto, fuente, fecha y estado. Un informe dice dónde fue cada archivo o por qué no entró."
+verify = "El informe de migración lista todos los archivos de `/mnt/project-files/cerebro`, sin ninguno pendiente."
+covers = ["E03-REQ-01", "E03-REQ-02"]
+okrs = ["OKR-3"]
+invariants = ["INV-9", "INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [1, "2.9"]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-21, AD-22, AD-28)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "El agente recibe el contexto de un proyecto antes de trabajar"
+description = "Una orden devuelve el conocimiento que aplica a un proyecto, con su estado y su ruta. Lo aprendido en otro nicho o red llega como hipótesis."
+verify = "Pedir contexto para un proyecto de otro nicho muestra como `hipotesis` un aprendizaje probado en el primero."
+covers = ["E03-REQ-04", "E03-REQ-11"]
+okrs = ["OKR-3"]
+invariants = ["INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [2]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-21, AD-22, AD-28)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Comparar vídeos da la misma respuesta que hoy, y avisa si hay pocos"
+description = "El agente compara vídeos de igual nicho, red, tipo y día de medición y obtiene la mediana y el número de cada opción. Con menos de 5 vídeos, la comparación sale como insuficiente."
+verify = "Con los mismos datos, `mcc brain compare` y `cerebro.py comparar` dan las mismas medianas y recuentos."
+covers = ["E03-REQ-07", "E03-REQ-08", "E03-REQ-09"]
+okrs = ["OKR-3"]
+invariants = ["INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [2]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-21, AD-22, AD-28)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Un aprendizaje solo sube de grado con datos"
+description = "`mcc brain grade` propone el cambio de estado con los vídeos que lo justifican y rechaza el que no llega al umbral."
+verify = "Con 4 vídeos por opción, pedir `indicio` se rechaza y dice cuántos faltan."
+covers = ["E03-REQ-10"]
+okrs = ["OKR-3"]
+invariants = ["INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [3, 4]
+hitl = false
+risk = "low"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-21, AD-22, AD-28)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true

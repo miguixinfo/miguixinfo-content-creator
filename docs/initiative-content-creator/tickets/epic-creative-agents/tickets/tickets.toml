@@ -1,0 +1,113 @@
+# Historias de Suite de agentes creativos y tendencias (E08), en orden de construcción.
+
+[[entry]]
+id = 1
+type = "spike"
+title = "¿Qué límites reales tiene cada fuente de tendencias?"
+description = "SP-10 comprueba límites y condiciones de YouTube, Wikipedia, GDELT, RSS y los RSS de Google Trends. Miguel crea la clave de la API de YouTube."
+verify = "`docs/decisions.md` recoge una respuesta real, el límite y las condiciones de cada fuente, y cuáles entran."
+covers = []
+okrs = []
+invariants = []
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = []
+hitl = true
+risk = "low"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-11, AD-21, AD-23, AD-24)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md", "prd — docs/initiative-content-creator/prd-content-creator/prd-content-creator.md, sección Spikes"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "El agente encuentra señales con enlace, fuente y fecha"
+description = "Una búsqueda reúne señales de Wikipedia, GDELT y RSS, y la misma consulta en el día no se repite. Si una fuente cae, las demás siguen."
+verify = "Con una fuente falsa caída, `mcc trends collect` devuelve señales de las otras y nombra la que falta."
+covers = ["E08-REQ-03", "E08-REQ-04", "E08-REQ-05"]
+okrs = ["OKR-3"]
+invariants = ["INV-9", "INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [1, "3.3"]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-11, AD-21, AD-23, AD-24)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Las tendencias de YouTube y los enlaces de Miguel también cuentan"
+description = "YouTube y Google Trends se suman como fuentes. Un enlace de TikTok o Instagram que aporta Miguel entra como señal."
+verify = "Un enlace pegado por Miguel queda como señal con su fecha y su origen, sin consultar la red social."
+covers = ["E08-REQ-03", "E08-REQ-06"]
+okrs = ["OKR-3"]
+invariants = ["INV-9", "INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [2, "4.3"]
+hitl = false
+risk = "low"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-11, AD-21, AD-23, AD-24)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Una idea sin motivo no llega a guion"
+description = "Cada idea cita su señal o aprendizaje, su hipótesis y la única variable que cambia; si no, `mcc` no la deja avanzar."
+verify = "Pasar a `script` una idea sin señal ni aprendizaje se rechaza; con una señal, avanza."
+covers = ["E08-REQ-07", "E08-REQ-08"]
+okrs = ["OKR-3"]
+invariants = ["INV-9", "INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [2, "4.4"]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-11, AD-21, AD-23, AD-24)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Cada papel creativo tiene su subagente y sus límites"
+description = "Los siete subagentes de la arquitectura y las skills de contenido declaran qué reciben, qué entregan y qué pueden usar."
+verify = "`mcc skills lint` pasa, y un test falla si a un subagente le falta la salida o las herramientas permitidas."
+covers = ["E08-REQ-01", "E08-REQ-02"]
+okrs = ["OKR-5"]
+invariants = ["INV-11"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = ["1.9", "4.7"]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-11, AD-21, AD-23, AD-24)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "Otro agente revisa cada guion antes de producirlo"
+description = "Un subagente distinto del autor comprueba las fuentes de cada dato y los temas excluidos, y rechaza lo que no cumple."
+verify = "Un guion con un dato de una sola fuente y otro con un tema excluido se rechazan con el motivo."
+covers = ["E08-REQ-09", "E08-REQ-10", "E08-REQ-11"]
+okrs = ["OKR-3"]
+invariants = ["INV-9", "INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [4, 5, "4.4"]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-11, AD-21, AD-23, AD-24)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 7
+type = "story"
+title = "La rutina diaria propone una semana de ideas con su porqué"
+description = "La rutina usa los subagentes para proponer siete ideas por nicho, con señal, hipótesis y fuentes."
+verify = "Para dos nichos, cada una de las catorce ideas enlaza su señal o aprendizaje y su hipótesis."
+covers = ["E08-REQ-02", "E08-REQ-07", "E08-REQ-08"]
+okrs = ["OKR-3"]
+invariants = ["INV-9", "INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [3, 6, "5.8"]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-11, AD-21, AD-23, AD-24)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true

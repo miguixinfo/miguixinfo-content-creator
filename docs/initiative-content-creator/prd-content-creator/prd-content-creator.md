@@ -3,7 +3,7 @@ title: "miguixinfo-content-creator"
 template: prd
 label: "Initiative PRD"
 version: 1.5.0
-status: draft
+status: final
 created: "2026-12-23"
 updated: "2026-12-23"
 sources:
@@ -698,11 +698,14 @@ El agente prepara los pasos y los textos de cada punto. Ninguna credencial se en
 | OQ-6 | ¿Qué segunda cuenta o nicho se prueba? | Un proyecto de prueba sin publicar | Miguel | Antes de cerrar E05 |
 | OQ-7 | ¿Cuánto espacio de Drive hay y qué se sube: todo, o solo proyectos y renders? | Sin originales salvo petición | Miguel | Antes de E06 |
 | OQ-8 | ¿Verá rclone todo Drive o solo lo que él cree? Lo segundo impide ver clips subidos desde el móvil. | Solo lo que él cree | Miguel | Antes de E06 |
-| OQ-9 | ¿Se copian los originales al almacén o se enlazan donde estén? | Lo decide la arquitectura, con INV-4 en ambos casos | Arquitecto | Antes de E07 |
+| OQ-9 | ¿Se copian los originales al almacén o se enlazan donde estén? | **Cerrada por AD-20:** la ingesta los copia; con `--reference` los registra donde están. INV-4 se cumple en ambos casos | Arquitecto | Cerrada el 2026-12-23 |
 | OQ-10 | ¿Qué modelos de GoPro, móvil y Mac usa Miguel? | Ninguno supuesto | Miguel | Antes de E07 |
 | OQ-11 | ¿Necesita Miguel el panel en el móvil? Con D9 solo se abre en el Mac. | No; en el móvil decide por el chat | Miguel | Diseño de E10 |
 | OQ-12 | ¿Puede esperar algo tras una primera versión? Candidatas: E06, E09 y E10. | Nada se recorta; E01 a E05 forman la primera versión útil | Miguel | Aprobación del PRD |
 | OQ-13 | ¿Se mide también a 1 y 24 horas, como propone la investigación? | No; 2, 7 y 28 días, como hoy | PO | Refinamiento de E05 |
+| OQ-14 | ¿Puede añadir Miguel `instagram_manage_insights` a la credencial de Meta? Sin él no hay visitas y no se cumple OKR-3. | Se miden me gusta y comentarios | Miguel | Antes de E05, cuanto antes |
+| OQ-15 | ¿Acepta que el modelo del agente reciba hojas de fotogramas y transcripciones de sus viajes? | No se envían hasta que lo diga, por proyecto | Miguel | Antes de E07 |
+| OQ-16 | ¿Qué licencia tiene la tipografía `estudio/assets/f.woff2`? | No se versiona; se lee del almacén | Agente | Antes de E04 |
 
 ### Spikes
 
@@ -722,6 +725,9 @@ Cada uno contesta algo que la investigación dejó sin verificar. Se hace antes 
 | SP-10 | Límites y condiciones reales de cada fuente de tendencias; los RSS de Google están sin verificar | E08 |
 | SP-11 | Coste y vía de acceso vigentes de Higgsfield | E09 |
 | SP-12 | Uso del SDK del agente con la suscripción Max en un panel personal y local | E10 |
+| SP-13 | En el montaje de la nube: si `os.replace` es atómico, cuánto tarda otra máquina en ver un cambio y si se conservan los añadidos | E02 |
+| SP-14 | httpx a través del proxy de la nube, sin clave, con una voz real corta | E04 |
+| SP-15 | Capas de HyperFrames con transparencia sobre material real | E07 |
 
 ### Riesgos
 

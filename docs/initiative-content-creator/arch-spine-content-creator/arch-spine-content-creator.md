@@ -3,7 +3,7 @@ title: "Arquitectura de miguixinfo-content-creator"
 template: arch-spine
 label: "Architecture Spine"
 version: 1.0.0
-status: draft
+status: final
 created: "2026-12-23"
 updated: "2026-12-23"
 sources:

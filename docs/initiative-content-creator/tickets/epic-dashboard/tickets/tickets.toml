@@ -1,0 +1,113 @@
+# Historias de Panel de control (E10), en orden de construcción.
+
+[[entry]]
+id = 1
+type = "spike"
+title = "¿Puede el panel usar el agente con la sesión de Miguel?"
+description = "SP-12 prueba el SDK del agente con la suscripción Max: permisos, interrupción y carga de skills. Miguel inicia sesión en Claude Code en su Mac."
+verify = "`docs/decisions.md` recoge qué funciona, qué condiciones de uso aplican y si AD-25 se mantiene."
+covers = []
+okrs = []
+invariants = []
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = []
+hitl = true
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-1, AD-9, AD-18, AD-19, AD-25, AD-26)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md", "prd — docs/initiative-content-creator/prd-content-creator/prd-content-creator.md, sección Spikes"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Miguel ve todos sus vídeos en una página que solo existe en su Mac"
+description = "La biblioteca muestra los vídeos de cada proyecto con su estado y última versión. El servidor solo atiende al navegador de Miguel. Miguel entrega antes el diseño de Claude Design."
+verify = "La biblioteca muestra dos proyectos de ejemplo; una petición sin sesión o de otro origen recibe un rechazo."
+covers = ["E10-REQ-01", "E10-REQ-09", "E10-REQ-10"]
+okrs = ["OKR-6"]
+invariants = ["INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = ["2.8"]
+hitl = true
+risk = "high"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-1, AD-9, AD-18, AD-19, AD-25, AD-26)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Miguel abre un vídeo y salta a cualquier instante"
+description = "La página de detalle reproduce la última versión y permite moverse por ella sin esperar a que cargue entera."
+verify = "Saltar al final de un vídeo de ejemplo empieza a reproducir desde ese punto."
+covers = ["E10-REQ-02"]
+okrs = ["OKR-6"]
+invariants = ["INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [2, "4.8"]
+hitl = false
+risk = "low"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-1, AD-9, AD-18, AD-19, AD-25, AD-26)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Miguel aprueba o rechaza desde la cola de revisión"
+description = "La cola muestra lo pendiente. Aprobar o rechazar pasa por `mcc`, y un cambio hecho fuera se ve sin recargar."
+verify = "Aprobar en el panel deja el mismo registro que en la CLI; un cambio hecho por la CLI aparece en la página."
+covers = ["E10-REQ-03", "E10-REQ-12"]
+okrs = ["OKR-6"]
+invariants = ["INV-6", "INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [3, "5.4", "6.3"]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-1, AD-9, AD-18, AD-19, AD-25, AD-26)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Miguel recorta un vídeo y obtiene otra versión"
+description = "Fijar una entrada y una salida crea una versión nueva, en vídeo generado y en material real. Un recorte imposible se rechaza."
+verify = "Recortar los dos últimos segundos crea otra versión en `review`; una salida anterior a la entrada se rechaza."
+covers = ["E10-REQ-03", "E10-REQ-04", "E10-REQ-05"]
+okrs = ["OKR-6"]
+invariants = ["INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [4, "7.10"]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-1, AD-9, AD-18, AD-19, AD-25, AD-26)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "Miguel pide un cambio con sus palabras sobre un tramo"
+description = "El mensaje llega al agente con el proyecto, el vídeo, la versión y el tramo, y el panel muestra su avance. Sin agente, revisar y recortar siguen funcionando."
+verify = "Pedir un cambio sobre los segundos 3 a 6 muestra el avance; con el agente parado, se puede aprobar igual."
+covers = ["E10-REQ-06", "E10-REQ-07", "E10-REQ-11"]
+okrs = ["OKR-6"]
+invariants = ["INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [1, 5]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-1, AD-9, AD-18, AD-19, AD-25, AD-26)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 7
+type = "story"
+title = "El agente pide permiso en pantalla y Miguel completa una revisión entera"
+description = "Cuando el agente necesita un permiso, el panel espera la respuesta. Miguel recorre UJ-5 completo en su Mac."
+verify = "Miguel trae un vídeo, lo recorta, pide un cambio y lo aprueba sin abrir una terminal."
+covers = ["E10-REQ-03", "E10-REQ-08"]
+okrs = ["OKR-6"]
+invariants = ["INV-6", "INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [6]
+hitl = true
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-1, AD-9, AD-18, AD-19, AD-25, AD-26)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true

@@ -1,0 +1,145 @@
+# Historias de Proyectos y almacén de contenido (E02), en orden de construcción.
+
+[[entry]]
+id = 1
+type = "spike"
+title = "¿Qué garantiza el montaje de la nube al escribir?"
+description = "SP-13 mide si `os.replace` es atómico en la carpeta compartida, cuánto tarda otra máquina en ver un cambio y si se conservan los añadidos. De la respuesta dependen AD-7 y AD-14."
+verify = "`docs/decisions.md` recoge las tres medidas, con su método, y dice si AD-7 y AD-14 siguen igual."
+covers = []
+okrs = []
+invariants = []
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = ["1.2"]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-4, AD-5, AD-6, AD-7, AD-8, AD-9, AD-28, AD-29)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "`mcc` solo trabaja con un almacén válido y fuera de git"
+description = "`mcc` se niega a trabajar si el almacén falta, no se puede escribir o está dentro de un árbol de git, y dice la causa. `mcc config show` enseña de dónde sale cada valor."
+verify = "Con `MCC_CONTENT_ROOT` apuntando a una carpeta del repositorio, la orden sale con código 3 y `CONTENT_ROOT_IN_GIT`, y no se crea ningún archivo."
+covers = ["E02-REQ-04"]
+okrs = []
+invariants = ["INV-2", "INV-3", "INV-11"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = ["1.4", "1.8"]
+hitl = false
+risk = "high"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-4, AD-5, AD-6, AD-7, AD-8, AD-9, AD-28, AD-29)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Un proyecto nuevo se crea con una orden"
+description = "El agente crea, lista, consulta y valida proyectos en el almacén. Una escritura cortada no rompe nada y un manifiesto no válido se señala sin tocarlo."
+verify = "Crear dos proyectos y listarlos los devuelve a los dos; romper un campo a mano hace que `mcc project validate` nombre el archivo y el campo."
+covers = ["E02-REQ-01", "E02-REQ-07", "E02-REQ-09"]
+okrs = ["OKR-2", "OKR-4"]
+invariants = ["INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [1, 2]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-4, AD-5, AD-6, AD-7, AD-8, AD-9, AD-28, AD-29)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "El estado de un proyecto cambia sin perder datos"
+description = "Pausar, reanudar y archivar un proyecto deja rastro de quién y cuándo, conserva sus archivos y rechaza una escritura basada en datos viejos."
+verify = "Pausar y reanudar un proyecto deja dos líneas en el historial; tras archivarlo, sus archivos tienen las mismas huellas."
+covers = ["E02-REQ-05", "E02-REQ-06", "E02-REQ-08", "E02-REQ-12"]
+okrs = ["OKR-1"]
+invariants = ["INV-8", "INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [3]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-4, AD-5, AD-6, AD-7, AD-8, AD-9, AD-28, AD-29)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Un proyecto sabe en qué cuentas publica y qué tiene permitido"
+description = "El agente asocia cuentas a un proyecto y registra autorizaciones y topes con su fecha y origen, sin guardar ninguna credencial."
+verify = "Asociar dos cuentas y registrar un tope y una autorización los muestra en `mcc project show` con fecha y origen."
+covers = ["E02-REQ-02", "E02-REQ-03"]
+okrs = ["OKR-2"]
+invariants = ["INV-2", "INV-5", "INV-6", "INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [4]
+hitl = false
+risk = "high"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-4, AD-5, AD-6, AD-7, AD-8, AD-9, AD-28, AD-29)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "Cada vídeo recorre sus estados sin saltarse ninguno"
+description = "El agente crea un vídeo y lo mueve por la máquina de estados del PRD. Un paso prohibido se rechaza con los destinos posibles."
+verify = "Pedir `idea` a `approved` sale con código 5 y lista los destinos permitidos; `video.json` no cambia."
+covers = ["E02-REQ-05", "E02-REQ-06", "E02-REQ-08"]
+okrs = ["OKR-1", "OKR-4"]
+invariants = ["INV-9", "INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [5]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-4, AD-5, AD-6, AD-7, AD-8, AD-9, AD-28, AD-29)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 7
+type = "story"
+title = "Una aprobación vale solo para la versión que se vio"
+description = "Aprobar un vídeo guarda la huella del render, quién lo aprobó y de dónde sale el permiso. Un render final nuevo devuelve el vídeo a revisión."
+verify = "Aprobar un render y registrar otro final deja el vídeo en `review`, con ambos cambios en el historial."
+covers = ["E02-REQ-05", "E02-REQ-06"]
+okrs = ["OKR-2"]
+invariants = ["INV-6", "INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [6]
+hitl = false
+risk = "high"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-4, AD-5, AD-6, AD-7, AD-8, AD-9, AD-28, AD-29)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 8
+type = "story"
+title = "Las consultas son rápidas y el índice se puede borrar"
+description = "El agente lista vídeos por proyecto, cuenta y estado. El índice se rehace entero desde los archivos y borrarlo no pierde nada."
+verify = "Borrar el archivo SQLite y repetir `mcc video list` da el mismo resultado que antes."
+covers = ["E02-REQ-10", "E02-REQ-11"]
+okrs = ["OKR-1"]
+invariants = ["INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [7]
+hitl = false
+risk = "medium"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-4, AD-5, AD-6, AD-7, AD-8, AD-9, AD-28, AD-29)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
+
+[[entry]]
+id = 9
+type = "story"
+title = "@gravedad.opcional entra en el almacén sin tocar la carpeta antigua"
+description = "El proyecto actual, su cuenta, su encargo permanente, sus topes y sus vídeos aparecen en `mcc`, con la publicación desactivada. La rutina actual no nota nada."
+verify = "Importar dos veces da `changed: false` la segunda, y las huellas de `/mnt/project-files/` son las mismas antes y después."
+covers = ["E02-REQ-01", "E02-REQ-02", "E02-REQ-03"]
+okrs = ["OKR-1"]
+invariants = ["INV-2", "INV-6", "INV-11", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md", "docs/initiative-content-creator/arch-spine-content-creator/migration-map.md"]
+after = [5, 8]
+hitl = false
+risk = "high"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-4, AD-5, AD-6, AD-7, AD-8, AD-9, AD-28, AD-29)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true
