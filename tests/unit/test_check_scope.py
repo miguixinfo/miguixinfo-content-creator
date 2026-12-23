@@ -25,10 +25,13 @@ def test_make_check_runs_every_python_check() -> None:
 
     assert makefile_check() == [
         "uv sync --locked",
+        "uv run --locked lint-imports --no-cache",
         f"uv run --locked ruff format --check {paths}",
         f"uv run --locked ruff check {paths}",
         "uv run --locked mypy",
-        "uv run --locked pytest --cov --cov-report=term-missing",
+        "uv run --locked pytest --cov --cov-report=term-missing"
+        " --cov-report=json:coverage/coverage.json",
+        "uv run --locked python scripts/check_coverage.py coverage/coverage.json",
     ]
 
 
@@ -40,3 +43,5 @@ def test_every_tool_is_limited_to_own_code() -> None:
     assert config["pytest"]["ini_options"]["testpaths"] == ["tests"]
     assert config["coverage"]["run"]["source"] == ["src", "scripts"]
     assert config["coverage"]["report"]["fail_under"] == 80
+    # Without it the JSON report has no branch figures.
+    assert config["coverage"]["run"]["branch"] is True
