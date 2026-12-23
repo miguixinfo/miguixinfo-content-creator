@@ -29,7 +29,7 @@ select = ["E", "W", "F", "I", "UP", "B", "SIM", "C4", "PTH", "RUF"]
 [tool.mypy]
 strict = true
 python_version = "3.13"
-files = ["src", "tests", "scripts"]
+files = ["src", "tests", "scripts", ".claude/hooks/git_guard.py"]
 mypy_path = "src"
 explicit_package_bases = true
 
@@ -52,6 +52,7 @@ show_missing = true
 dev = [
     "import-linter>=2.18",
     "jsonschema>=4.26.0",
+    "lefthook==2.3.3",
     "mypy>=2.5.0",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",

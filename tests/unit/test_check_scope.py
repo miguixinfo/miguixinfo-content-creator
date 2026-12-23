@@ -21,10 +21,11 @@ def test_the_python_job_runs_make_check() -> None:
 
 
 def test_make_check_runs_every_python_check() -> None:
-    paths = " ".join(OWN_CODE)
+    paths = " ".join([*OWN_CODE, ".claude/hooks"])
 
     assert makefile_check() == [
         "uv sync --locked",
+        "$(MAKE) gitleaks",
         "uv run --locked lint-imports --no-cache",
         f"uv run --locked ruff format --check {paths}",
         f"uv run --locked ruff check {paths}",
@@ -40,7 +41,7 @@ def test_make_check_runs_every_python_check() -> None:
 def test_every_tool_is_limited_to_own_code() -> None:
     config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]
 
-    assert config["mypy"]["files"] == OWN_CODE
+    assert config["mypy"]["files"] == [*OWN_CODE, ".claude/hooks/git_guard.py"]
     assert config["mypy"]["strict"] is True
     assert config["pytest"]["ini_options"]["testpaths"] == ["tests"]
     assert config["coverage"]["run"]["source"] == ["src", "scripts"]

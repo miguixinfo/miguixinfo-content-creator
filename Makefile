@@ -1,4 +1,4 @@
-.PHONY: check contracts media-guard
+.PHONY: check contracts media-guard gitleaks hooks
 .DEFAULT_GOAL := check
 
 PYTHON ?= uv run --locked python
@@ -11,13 +11,24 @@ contracts:
 media-guard:
 	$(PYTHON) scripts/media_guard.py
 
+# Pinned gitleaks in .venv/bin; downloads only if it is missing or another version.
+gitleaks:
+	$(PYTHON) -m scripts.install_gitleaks
+
+# One order to set up the local guards.
+hooks:
+	uv sync --locked
+	$(MAKE) gitleaks
+	uv run --locked lefthook install
+
 # What the `python` CI job runs; it includes the `contracts` job.
 # lint-imports goes first, so that a forbidden import is reported by its contract name.
 check:
 	uv sync --locked
+	$(MAKE) gitleaks
 	uv run --locked lint-imports --no-cache
-	uv run --locked ruff format --check src tests scripts
-	uv run --locked ruff check src tests scripts
+	uv run --locked ruff format --check src tests scripts .claude/hooks
+	uv run --locked ruff check src tests scripts .claude/hooks
 	uv run --locked mypy
 	$(MAKE) contracts
 	$(MAKE) media-guard
