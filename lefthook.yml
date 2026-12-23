@@ -1,0 +1,32 @@
+# Local git hooks (AD-24, E01-REQ-08). Install them with `make hooks`.
+min_version: 2.3.3
+# Without the lefthook binary the hook fails instead of letting the commit through.
+assert_lefthook_installed: true
+glob_matcher: doublestar
+
+pre-commit:
+  # In order: the guards check the content that the formatter leaves staged.
+  parallel: false
+  commands:
+    format:
+      priority: 1
+      glob: "{src,tests,scripts,.claude/hooks}/**/*.py"
+      run: uv run --locked ruff format --force-exclude -- {staged_files}
+      stage_fixed: true
+    media:
+      priority: 2
+      run: uv run --no-project python -m scripts.staged_media_guard
+    secrets:
+      priority: 3
+      run: uv run --no-project python -m scripts.secrets_guard
+
+commit-msg:
+  commands:
+    conventional:
+      run: uv run --no-project python -m scripts.commit_msg_guard {1}
+
+pre-push:
+  commands:
+    check:
+      # git exports GIT_DIR in worktrees, which would reach the repositories the tests create.
+      run: env -u GIT_DIR -u GIT_WORK_TREE make check

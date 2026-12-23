@@ -34,3 +34,19 @@ make check
 
 Ejecuta lo mismo que el trabajo `python` de la CI: formato, reglas, tipos y tests con un mínimo del 80 %
 de cobertura. En cada PR, el resultado `gate` falla si algún trabajo falla, se cancela o no se ejecuta.
+
+## Guardas locales
+
+```bash
+make hooks
+```
+
+Instala gitleaks (versión fijada, con su suma comprobada, en `.venv/bin`) y los hooks de git de lefthook:
+
+- `pre-commit`: formato de Python, guarda de medios (la misma de la CI) y secretos de lo preparado.
+  Sin gitleaks el commit falla.
+- `commit-msg`: Conventional Commits.
+- `pre-push`: `make check`.
+
+Claude Code tiene además un hook (`.claude/hooks/git_guard.py`) que bloquea `git add -f`,
+`--no-verify` y `git push --force`. Solo ayuda: otros agentes no lo ejecutan y la garantía está en la CI.
