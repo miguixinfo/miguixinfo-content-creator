@@ -5,6 +5,7 @@ description = "Arnés para crear y editar contenido multimedia con agentes de IA
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "pydantic>=2.14.4",
     "typer>=0.29.5",
 ]
 
@@ -50,11 +51,13 @@ show_missing = true
 [dependency-groups]
 dev = [
     "import-linter>=2.18",
+    "jsonschema>=4.26.0",
     "mypy>=2.5.0",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "pyyaml>=6.0.5",
     "ruff>=0.17.8",
+    "types-jsonschema>=4.26.0.20261223",
     "types-pyyaml>=6.0.12.20261223",
 ]
 

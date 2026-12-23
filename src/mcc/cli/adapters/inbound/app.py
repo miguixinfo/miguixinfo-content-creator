@@ -1,6 +1,7 @@
 """The root Typer application."""
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import Annotated
 
 import typer
@@ -8,7 +9,10 @@ import typer
 from mcc.shared.api import CommandResult
 
 
-def build_app(report_version: Callable[[], CommandResult]) -> typer.Typer:
+def build_app(
+    report_version: Callable[[], CommandResult],
+    export_schemas: Callable[[Path], CommandResult],
+) -> typer.Typer:
     app = typer.Typer(
         add_completion=False,
         pretty_exceptions_enable=False,
@@ -32,5 +36,21 @@ def build_app(report_version: Callable[[], CommandResult]) -> typer.Typer:
         if version or context.invoked_subcommand is None:
             raise typer.BadParameter("expected either --version or a command")
         return None
+
+    schema = typer.Typer(rich_markup_mode=None, help="Contratos versionados de la CLI.")
+    app.add_typer(schema, name="schema")
+
+    @schema.callback()
+    def schema_group() -> None:
+        """Contratos versionados de la CLI."""
+
+    @schema.command()
+    def export(
+        directory: Annotated[
+            Path, typer.Option("--dir", help="Carpeta de destino de los esquemas.")
+        ] = Path("schemas"),
+    ) -> CommandResult:
+        """Genera el esquema del sobre y el catálogo de errores."""
+        return export_schemas(directory)
 
     return app

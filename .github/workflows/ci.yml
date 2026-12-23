@@ -21,13 +21,20 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
       - run: make check
 
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: make contracts
+
   # Only required status check. Every other job must be listed in `needs` and in the script call.
   gate:
-    needs: [python]
+    needs: [python, contracts]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - run: python3 scripts/check_gate.py python
+      - run: python3 scripts/check_gate.py python contracts
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}

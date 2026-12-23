@@ -8,6 +8,8 @@ from typing import Any
 
 import pytest
 
+from tests.support.contracts import assert_contract
+
 ROOT = Path(__file__).resolve().parents[2]
 MCC = str(Path(sysconfig.get_path("scripts")) / "mcc")
 PROBE = [sys.executable, str(ROOT / "tests" / "support" / "probe_cli.py")]
@@ -27,6 +29,7 @@ def envelope(result: subprocess.CompletedProcess[str]) -> dict[str, Any]:
     assert document["ok"] is (result.returncode == 0)
     assert document["meta"]["version"] == VERSION
     assert document["meta"]["request_id"]
+    assert_contract(document, result.returncode)
     return document
 
 
@@ -83,7 +86,9 @@ def test_wrong_usage_in_human_mode_writes_text() -> None:
     assert result.stdout.startswith("Error [USAGE_ERROR]")
 
 
-@pytest.mark.parametrize("command", ["boom", "unserializable"])
+@pytest.mark.parametrize(
+    "command", ["boom", "unserializable", "unserializable-error", "quits", "exits"]
+)
 def test_unexpected_error_exits_1_without_traceback_on_stdout(command: str) -> None:
     result = run(*PROBE, command)
     document = envelope(result)
@@ -125,3 +130,21 @@ def test_help_is_also_a_single_document() -> None:
 
     assert result.returncode == 0
     assert "--version" in envelope(result)["data"]["help"]
+
+
+def test_a_catalogued_error_exits_with_its_code() -> None:
+    result = run(*PROBE, "catalogued")
+    document = envelope(result)
+
+    assert result.returncode == 3
+    assert document["error"]["code"] == "OUTPUT_PATH_INVALID"
+    assert document["error"]["details"] == {"path": "x"}
+
+
+def test_an_uncatalogued_error_is_an_internal_error() -> None:
+    result = run(*PROBE, "uncatalogued")
+    document = envelope(result)
+
+    assert result.returncode == 1
+    assert document["error"]["code"] == "INTERNAL_ERROR"
+    assert "NOT_IN_CATALOGUE" in log_lines(result)[0]["exception"]

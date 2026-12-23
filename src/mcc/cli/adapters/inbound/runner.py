@@ -1,7 +1,6 @@
 """Run one command and write exactly one document to stdout (AD-3)."""
 
 import io
-import json
 import logging
 import sys
 import time
@@ -18,10 +17,12 @@ from mcc.shared.api import (
     EXIT_USAGE,
     INTERNAL_ERROR,
     USAGE_ERROR,
+    CommandError,
     CommandResult,
     Envelope,
     ErrorInfo,
     Meta,
+    exit_code_for,
 )
 
 PROGRAM = "mcc"
@@ -34,6 +35,7 @@ def run(
     *,
     version: str,
     logging_scope: Callable[[str], AbstractContextManager[None]],
+    serialize: Callable[[Envelope], str],
 ) -> int:
     started = time.monotonic()
     request_id = uuid.uuid4().hex
@@ -45,7 +47,17 @@ def run(
         duration_ms = round((time.monotonic() - started) * 1000)
         meta = Meta(request_id, executed=False, duration_ms=duration_ms, version=version)
         envelope = Envelope(command, meta, data=result.data if result else None, error=error)
-        return json.dumps(envelope.to_dict(), ensure_ascii=False)
+        return serialize(envelope)
+
+    def failure(command: str, error: ErrorInfo, exit_code: int) -> tuple[str, int]:
+        try:
+            output = _error_text(error) if human else document(command, error=error)
+        except Exception:
+            # For instance `details` that JSON cannot hold: still answer with an envelope.
+            logger.exception("Error imposible de serializar")
+            error, exit_code = _internal_error(), EXIT_INTERNAL
+            output = _error_text(error) if human else document(command, error=error)
+        return output, exit_code
 
     with logging_scope(request_id):
         command = ""
@@ -60,6 +72,20 @@ def run(
                 logger.warning("Salida inesperada en stdout: %s", stray)
             output = result.text if human else document(command, result)
             exit_code = EXIT_OK
+        except CommandError as exception:
+            try:
+                exit_code = exit_code_for(exception.code)
+                error = ErrorInfo(
+                    code=exception.code,
+                    message=exception.message,
+                    hint=exception.hint,
+                    retryable=exception.retryable,
+                    details=exception.details,
+                )
+            except LookupError:
+                logger.exception("Error sin catalogar")
+                error, exit_code = _internal_error(), EXIT_INTERNAL
+            output, exit_code = failure(command, error, exit_code)
         except typer.TyperException as exception:
             if exception.exit_code == EXIT_USAGE:
                 error = ErrorInfo(
@@ -72,11 +98,12 @@ def run(
             else:
                 logger.exception("Error interno")
                 error, exit_code = _internal_error(), EXIT_INTERNAL
-            output = _error_text(error) if human else document(command, error=error)
-        except Exception:
+            output, exit_code = failure(command, error, exit_code)
+        except (Exception, SystemExit):
+            # Typer reports --help and usage errors without `SystemExit` in this mode, so
+            # one can only come from a command that skips the envelope.
             logger.exception("Error interno")
-            error, exit_code = _internal_error(), EXIT_INTERNAL
-            output = _error_text(error) if human else document(command, error=error)
+            output, exit_code = failure(command, _internal_error(), EXIT_INTERNAL)
 
         sys.stdout.write(output + "\n")
     return exit_code

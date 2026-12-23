@@ -7,6 +7,8 @@ from mcc.shared.domain.errors import (
     EXIT_USAGE,
     INTERNAL_ERROR,
     USAGE_ERROR,
+    CommandError,
+    exit_code_for,
 )
 
 __all__ = [
@@ -15,8 +17,10 @@ __all__ = [
     "EXIT_USAGE",
     "INTERNAL_ERROR",
     "USAGE_ERROR",
+    "CommandError",
     "CommandResult",
     "Envelope",
     "ErrorInfo",
     "Meta",
+    "exit_code_for",
 ]

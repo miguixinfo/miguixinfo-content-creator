@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "exit_codes": {
+    "0": "Correcto, también cuando no había nada que hacer",
+    "1": "Error interno",
+    "2": "Uso incorrecto",
+    "3": "Validación o configuración",
+    "4": "No existe",
+    "5": "Conflicto: revisión, transición, sincronización o ejecutor",
+    "6": "Falta autorización o presupuesto",
+    "7": "Falta una herramienta o el sitio no es el adecuado",
+    "8": "Falló un servicio externo",
+    "9": "Resultado externo desconocido"
+  },
+  "errors": {
+    "INTERNAL_ERROR": {
+      "exit_code": 1
+    },
+    "USAGE_ERROR": {
+      "exit_code": 2
+    },
+    "OUTPUT_PATH_INVALID": {
+      "exit_code": 3
+    }
+  }
+}
