@@ -1,7 +1,6 @@
 """Run one command and write exactly one document to stdout (AD-3)."""
 
 import io
-import json
 import logging
 import sys
 import time
@@ -18,10 +17,12 @@ from mcc.shared.api import (
     EXIT_USAGE,
     INTERNAL_ERROR,
     USAGE_ERROR,
+    CommandError,
     CommandResult,
     Envelope,
     ErrorInfo,
     Meta,
+    exit_code_for,
 )
 
 PROGRAM = "mcc"
@@ -34,6 +35,7 @@ def run(
     *,
     version: str,
     logging_scope: Callable[[str], AbstractContextManager[None]],
+    serialize: Callable[[Envelope], str],
 ) -> int:
     started = time.monotonic()
     request_id = uuid.uuid4().hex
@@ -45,7 +47,7 @@ def run(
         duration_ms = round((time.monotonic() - started) * 1000)
         meta = Meta(request_id, executed=False, duration_ms=duration_ms, version=version)
         envelope = Envelope(command, meta, data=result.data if result else None, error=error)
-        return json.dumps(envelope.to_dict(), ensure_ascii=False)
+        return serialize(envelope)
 
     with logging_scope(request_id):
         command = ""
@@ -60,6 +62,20 @@ def run(
                 logger.warning("Salida inesperada en stdout: %s", stray)
             output = result.text if human else document(command, result)
             exit_code = EXIT_OK
+        except CommandError as exception:
+            try:
+                exit_code = exit_code_for(exception.code)
+                error = ErrorInfo(
+                    code=exception.code,
+                    message=exception.message,
+                    hint=exception.hint,
+                    retryable=exception.retryable,
+                    details=exception.details,
+                )
+            except LookupError:
+                logger.exception("Error sin catalogar")
+                error, exit_code = _internal_error(), EXIT_INTERNAL
+            output = _error_text(error) if human else document(command, error=error)
         except typer.TyperException as exception:
             if exception.exit_code == EXIT_USAGE:
                 error = ErrorInfo(

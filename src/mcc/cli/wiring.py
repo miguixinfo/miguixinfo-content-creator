@@ -10,17 +10,23 @@ from mcc.cli.adapters.inbound.app import build_app
 from mcc.cli.adapters.inbound.runner import run
 from mcc.cli.adapters.outbound.package_version import PackageVersion
 from mcc.cli.application.version import report_version
-from mcc.shared.wiring import ndjson_logging
+from mcc.shared.wiring import export_contracts, ndjson_logging, serialize_envelope
 
 
 def create_app() -> typer.Typer:
     source = PackageVersion()
-    return build_app(lambda: report_version(source))
+    return build_app(lambda: report_version(source), export_contracts)
 
 
 def execute(app: typer.Typer, argv: Sequence[str]) -> int:
     version = PackageVersion().installed_version()
-    return run(app, argv, version=version, logging_scope=ndjson_logging)
+    return run(
+        app,
+        argv,
+        version=version,
+        logging_scope=ndjson_logging,
+        serialize=serialize_envelope,
+    )
 
 
 def main() -> None:

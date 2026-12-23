@@ -5,7 +5,7 @@ import sys
 import warnings
 
 from mcc.cli.api import create_app, execute
-from mcc.shared.api import CommandResult
+from mcc.shared.api import CommandError, CommandResult
 
 app = create_app()
 
@@ -36,6 +36,16 @@ def unserializable() -> object:
 @app.command()
 def need(name: str) -> None:
     raise AssertionError(name)
+
+
+@app.command()
+def catalogued() -> None:
+    raise CommandError("OUTPUT_PATH_INVALID", "mensaje", "pista", details={"path": "x"})
+
+
+@app.command()
+def uncatalogued() -> None:
+    raise CommandError("NOT_IN_CATALOGUE", "mensaje", "pista")
 
 
 sys.exit(execute(app, sys.argv[1:]))
