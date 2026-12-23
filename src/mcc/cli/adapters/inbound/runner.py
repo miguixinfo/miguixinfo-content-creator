@@ -5,8 +5,9 @@ import logging
 import sys
 import time
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, redirect_stdout
+from typing import Any
 
 import typer
 from typer.main import get_command
@@ -42,16 +43,25 @@ def run(
     args, human = _take_human_flag(argv)
 
     def document(
-        command: str, result: CommandResult | None = None, error: ErrorInfo | None = None
+        command: str,
+        data: Mapping[str, Any] | None = None,
+        error: ErrorInfo | None = None,
     ) -> str:
         duration_ms = round((time.monotonic() - started) * 1000)
         meta = Meta(request_id, executed=False, duration_ms=duration_ms, version=version)
-        envelope = Envelope(command, meta, data=result.data if result else None, error=error)
+        envelope = Envelope(command, meta, data=data, error=error)
         return serialize(envelope)
 
-    def failure(command: str, error: ErrorInfo, exit_code: int) -> tuple[str, int]:
+    def failure(
+        command: str, error: ErrorInfo, exit_code: int, partial: CommandError | None = None
+    ) -> tuple[str, int]:
+        data = partial.data if partial else None
         try:
-            output = _error_text(error) if human else document(command, error=error)
+            if human:
+                report = [partial.text] if partial and partial.text else []
+                output = "\n".join([*report, _error_text(error)])
+            else:
+                output = document(command, data, error)
         except Exception:
             # For instance `details` that JSON cannot hold: still answer with an envelope.
             logger.exception("Error imposible de serializar")
@@ -70,9 +80,10 @@ def run(
             result, stray = _result_of(returned, captured.getvalue())
             if stray:
                 logger.warning("Salida inesperada en stdout: %s", stray)
-            output = result.text if human else document(command, result)
+            output = result.text if human else document(command, result.data)
             exit_code = EXIT_OK
         except CommandError as exception:
+            partial: CommandError | None = exception
             try:
                 exit_code = exit_code_for(exception.code)
                 error = ErrorInfo(
@@ -84,8 +95,8 @@ def run(
                 )
             except LookupError:
                 logger.exception("Error sin catalogar")
-                error, exit_code = _internal_error(), EXIT_INTERNAL
-            output, exit_code = failure(command, error, exit_code)
+                error, exit_code, partial = _internal_error(), EXIT_INTERNAL, None
+            output, exit_code = failure(command, error, exit_code, partial)
         except typer.TyperException as exception:
             if exception.exit_code == EXIT_USAGE:
                 error = ErrorInfo(

@@ -1,0 +1,26 @@
+# E01-REQ-12.8: the Python suite on macOS. Weekly and by hand, outside `gate`: these minutes
+# cost more.
+name: macos-weekly
+
+on:
+  schedule:
+    # Mondays, 05:17 UTC.
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      # Same pinned version as ci.yml.
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --locked
+      # The hook tests use the pinned gitleaks.
+      - run: make gitleaks
+      - run: uv run --locked pytest

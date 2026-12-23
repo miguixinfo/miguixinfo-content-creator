@@ -26,6 +26,27 @@ escribe texto:
 uv run mcc --version --human
 ```
 
+## Preparar una máquina y comprobar el entorno
+
+```bash
+scripts/bootstrap.sh
+```
+
+Instala lo que falte (uv, Python, dependencias, gitleaks y hooks) y termina con `mcc doctor`. Solo `git` y
+`make` deben estar ya en el sistema.
+
+```bash
+uv run mcc doctor --human
+```
+
+`mcc doctor` no usa la red. Lista cada comprobación del perfil (`--profile`, por defecto `core`: uv,
+Python 3.13, git, lefthook, gitleaks y hooks) y, si algo falla, la orden para instalarlo en tu sistema.
+Si falta una herramienta obligatoria sale con código 7 (`TOOL_MISSING`). Los hooks sin instalar son solo un
+aviso (`make hooks`).
+
+La suite de Python se ejecuta además en macOS cada semana (flujo `macos-weekly`, también a mano), fuera de
+`gate`.
+
 ## Comprobaciones
 
 ```bash
