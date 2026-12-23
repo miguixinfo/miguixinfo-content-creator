@@ -7,7 +7,7 @@ PYTHON ?= uv run --locked python
 # skill of ours is broken.
 contracts:
 	$(PYTHON) scripts/check_contracts.py schemas
-	uv run --locked mcc --human skills lint
+	$(PYTHON) -m mcc.cli.wiring --human skills lint
 
 # The `media-guard` CI job, over origin/main..HEAD when run locally.
 media-guard:

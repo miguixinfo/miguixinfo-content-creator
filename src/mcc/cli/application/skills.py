@@ -7,6 +7,7 @@ from typing import Protocol
 from mcc.cli.domain.skills import (
     MAX_LINES,
     Skill,
+    Stray,
     cited_files,
     header_problems,
     link_order,
@@ -26,8 +27,12 @@ class SkillRepository(Protocol):
         """The own skills, sorted by name."""
         ...
 
+    def strays(self) -> Sequence[Stray]:
+        """The `mcc-*` entries that no skill accounts for."""
+        ...
+
     def has_file(self, skill: str, target: str, repository: bool) -> bool:
-        """`target` exists in the skill folder or, if `repository`, in the repository."""
+        """`target` exists, inside the repository, seen from the skill folder or its root."""
         ...
 
 
@@ -44,6 +49,8 @@ def lint_skills(
 ) -> CommandResult:
     skills = repository.skills()
     problems = [problem for skill in skills for problem in _problems(skill, repository, commands)]
+    problems += [_stray_problem(stray) for stray in repository.strays()]
+    problems.sort(key=lambda problem: problem.skill)
     data = {
         "skills": [skill.name for skill in skills],
         "problems": [asdict(problem) for problem in problems],
@@ -60,6 +67,17 @@ def lint_skills(
             text=text,
         )
     return CommandResult(data=data, text=text)
+
+
+def _stray_problem(stray: Stray) -> Problem:
+    if stray.field == "entry":
+        message = f"`{stray.path}` debe ser una carpeta real, no un archivo ni un enlace."
+    else:
+        message = (
+            f"`{stray.path}` no tiene su carpeta `.agents/skills/{stray.name}`. "
+            "Créala o borra esta entrada."
+        )
+    return Problem(stray.name, stray.field, message, stray.path)
 
 
 def _problems(

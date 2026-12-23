@@ -313,3 +313,113 @@ def test_doctor_checks_the_skill_links(tmp_path: Path, link: bool, status: str) 
     assert check["status"] == status
     assert check["required"] is False
     assert ("mcc-demo" in check["detail"]) is not link
+
+
+def agents_entry(root: Path, kind: str) -> None:
+    folder = root / ".agents" / "skills"
+    folder.mkdir(parents=True)
+    entry = folder / "mcc-demo"
+    if kind == "file":
+        entry.write_text("x\n", encoding="utf-8")
+    elif kind == "dangling":
+        entry.symlink_to("no-existe")
+    else:
+        outside = add_skill(root / "fuera", link=False)
+        entry.symlink_to(outside)
+
+
+@pytest.mark.parametrize("kind", ["file", "dangling", "outside"])
+def test_an_entry_that_is_not_a_real_folder_is_rejected(
+    tmp_path: Path, lint: Any, kind: str
+) -> None:
+    agents_entry(tmp_path, kind)
+
+    assert "carpeta" in assert_fails(lint(), "entry")
+
+
+@pytest.mark.parametrize("kind", ["folder", "dangling"])
+def test_a_claude_entry_without_its_skill_is_rejected(tmp_path: Path, lint: Any, kind: str) -> None:
+    link = tmp_path / ".claude" / "skills" / "mcc-demo"
+    link.parent.mkdir(parents=True)
+    if kind == "folder":
+        link.mkdir()
+    else:
+        link.symlink_to(Path("../../.agents/skills/mcc-demo"))
+
+    assert ".agents/skills/mcc-demo" in assert_fails(lint(), "link")
+
+
+@pytest.mark.parametrize(
+    ("body", "cited"),
+    [
+        ("- ```bash\n  mcc inventada\n  ```\n", "mcc inventada"),
+        ("1. ~~~\n   mcc inventada\n   ~~~\n", "mcc inventada"),
+        ("````md\n```\nmcc inventada\n```\n````\n", "mcc inventada"),
+        ("```bash\nmcc inventada\n", "mcc inventada"),
+        ("Usa `mcc skills borra_todo`.\n", "mcc skills borra_todo"),
+        ("Usa `mcc Inventada`.\n", "mcc Inventada"),
+        (
+            "`python .agents/skills/mcc-demo/scripts/no.py`\n",
+            ".agents/skills/mcc-demo/scripts/no.py",
+        ),
+        ("Ejecuta ./.claude/skills/mcc-demo/no.sh\n", ".claude/skills/mcc-demo/no.sh"),
+        ("Lee assets/no.png.\n", "assets/no.png"),
+        ("Genera el vídeo a partir de `assets/no.png`.\n", "assets/no.png"),
+        ("Crea una copia de assets/no.png.\n", "assets/no.png"),
+        ("Guarda el resultado. Lee assets/no.png.\n", "assets/no.png"),
+        ("Genera scripts/no.py.\n", "scripts/no.py"),
+        ("> Abre assets/no.png.\n", "assets/no.png"),
+    ],
+)
+def test_a_hidden_broken_citation_is_named(
+    tmp_path: Path, lint: Any, body: str, cited: str
+) -> None:
+    add_skill(tmp_path, body=body)
+
+    assert f"«{cited}»" in assert_fails(lint(), "reference")
+
+
+def test_a_link_out_of_the_repository_is_rejected(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    (tmp_path / "secreto.txt").touch()
+    add_skill(repo, body="[x](../../../../secreto.txt)\n")
+
+    result = command(repo, "skills", "lint")
+
+    assert result.returncode == 3, result.stdout
+    assert "«../../../../secreto.txt»" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "El script genera `assets/salida.png`.\n",
+        "Escribe la salida en assets/salida.png.\n",
+        "`ffmpeg -i x -o assets/salida.png`\n",
+        "Las carpetas scripts/assets y references/scripts son opcionales.\n",
+        "`mcc skills <orden>`, `mcc [opciones]`, `mcc ...`, `mcc $ORDEN`, `mcc skills…`\n",
+        "`mcc skills lint|tee x`, `mcc skills && ls`, `mcc doctor; echo`.\n",
+        "- ```bash\n  mcc doctor\n  ```\n",
+    ],
+)
+def test_outputs_prose_and_placeholders_pass(tmp_path: Path, lint: Any, body: str) -> None:
+    add_skill(tmp_path, body=body)
+
+    code, document = lint()
+
+    assert code == 0, document
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        VALID + "metadata: " + "[" * 5000 + "]" * 5000 + "\n",
+        VALID + "license: !!python/object/apply:os.getcwd []\n",
+        VALID + "description: otra\n",
+    ],
+    ids=["deeply nested", "python tag", "duplicate key"],
+)
+def test_a_hostile_header_is_rejected(tmp_path: Path, lint: Any, header: str) -> None:
+    add_skill(tmp_path, header=header)
+
+    assert_fails(lint(), "frontmatter")

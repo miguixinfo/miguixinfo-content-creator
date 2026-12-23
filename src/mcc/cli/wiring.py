@@ -58,3 +58,8 @@ def main() -> None:
         if isinstance(stream, io.TextIOWrapper):
             stream.reconfigure(encoding="utf-8")
     sys.exit(execute(create_app(), sys.argv[1:]))
+
+
+# `python -m mcc.cli.wiring`, for `make contracts` to use the interpreter it is given.
+if __name__ == "__main__":
+    main()

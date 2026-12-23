@@ -4,7 +4,7 @@ from pathlib import Path
 
 import yaml
 
-from mcc.cli.domain.skills import PREFIX, Skill
+from mcc.cli.domain.skills import PREFIX, Skill, Stray
 
 
 class SkillFolders:
@@ -15,19 +15,33 @@ class SkillFolders:
         self._folder = root / ".agents" / "skills"
 
     def skills(self) -> list[Skill]:
-        return [
-            self._read(folder)
-            for folder in sorted(self._folder.glob(f"{PREFIX}*"))
-            if folder.is_dir()
+        return [self._read(entry) for entry in self._entries(self._folder) if _is_folder(entry)]
+
+    def strays(self) -> list[Stray]:
+        entries = [
+            Stray(entry.name, "entry", f".agents/skills/{entry.name}")
+            for entry in self._entries(self._folder)
+            if not _is_folder(entry)
         ]
+        links = [
+            Stray(link.name, "link", f".claude/skills/{link.name}")
+            for link in self._entries(self._root / ".claude" / "skills")
+            if not _is_folder(self._folder / link.name)
+        ]
+        return entries + links
+
+    def _entries(self, folder: Path) -> list[Path]:
+        return sorted(folder.glob(f"{PREFIX}*"))
 
     def has_file(self, skill: str, target: str, repository: bool) -> bool:
         if target.startswith("/"):
             return False
         bases = [self._folder / skill, *([self._root] if repository else [])]
         try:
-            return any((base / target).exists() for base in bases)
-        except OSError:
+            root = self._root.resolve()
+            found = [(base / target).resolve() for base in bases]
+            return any(path.is_relative_to(root) and path.exists() for path in found)
+        except (OSError, RuntimeError, ValueError):
             return False
 
     def _read(self, folder: Path) -> Skill:
@@ -55,6 +69,20 @@ class SkillFolders:
             return False
 
 
+def _is_folder(entry: Path) -> bool:
+    return entry.is_dir() and not entry.is_symlink()
+
+
+def _load(text: str) -> object:
+    """`yaml.safe_load`, but refusing a repeated top-level key instead of keeping the last."""
+    node = yaml.compose(text, Loader=yaml.SafeLoader)
+    if isinstance(node, yaml.MappingNode):
+        keys = [(k.tag, k.value) for k, _ in node.value if isinstance(k, yaml.ScalarNode)]
+        if len(keys) != len(set(keys)):
+            raise ValueError("duplicate key")
+    return yaml.safe_load(text)
+
+
 def _parse(lines: list[str]) -> tuple[dict[str, object] | None, str | None, str]:
     """(header, why there is none, body) of the lines of a SKILL.md."""
     marks = [number for number, line in enumerate(lines) if line.rstrip() == "---"]
@@ -62,9 +90,9 @@ def _parse(lines: list[str]) -> tuple[dict[str, object] | None, str | None, str]
         return None, "Falta la cabecera YAML entre dos líneas `---`.", "\n".join(lines)
     body = "\n".join(lines[marks[1] + 1 :])
     try:
-        header = yaml.safe_load("\n".join(lines[1 : marks[1]]))
-    except (yaml.YAMLError, ValueError):
-        return None, "La cabecera no es YAML válido.", body
+        header = _load("\n".join(lines[1 : marks[1]]))
+    except (yaml.YAMLError, ValueError, RecursionError):
+        return None, "La cabecera no es YAML válido o repite un campo.", body
     if not isinstance(header, dict):
         return None, "La cabecera debe ser una lista de campos `clave: valor`.", body
     return {str(key): value for key, value in header.items()}, None, body

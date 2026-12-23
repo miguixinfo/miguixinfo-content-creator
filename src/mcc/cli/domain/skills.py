@@ -14,14 +14,34 @@ MAX_LINES = 500
 STANDARD_FIELDS = ("name", "description", "license", "compatibility", "metadata", "allowed-tools")
 
 _NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
-_FENCE = re.compile(r"^[ \t]*(```|~~~).*?^[ \t]*\1[ \t]*$", re.MULTILINE | re.DOTALL)
+# A fence may open on a list or quote line, as `- ```bash`.
+_FENCE = re.compile(r"[ \t]*(?:(?:[-*+]|\d+[.)]|>)[ \t]+)*(`{3,}|~{3,})(.*)")
 _INLINE = re.compile(r"`([^`\n]+)`")
 _LINK = re.compile(r"""\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)""")
-# A path of one of the standard folders, written as text or code.
-_PATH = re.compile(r"(?<![\w./-])(?:\./)?((?:references|scripts|assets)/[\w./*<>{}-]+)")
+# Which paths written outside a link are cited files (links are always checked):
+# - `references/`, `scripts/` or `assets/` paths, and the full path of a file of any skill,
+#   also after a command such as `python`;
+# - not an enumeration of the standard folders, such as `scripts/assets`;
+# - not an `assets/` path the text says the skill writes (`genera X`, `-o X`, `> X`).
+#   `references/` and `scripts/` are always inputs.
+_PATH = re.compile(
+    r"(?<![\w./-])(?:\./)?"
+    r"((?:\.(?:agents|claude)/skills/[\w-]+/|(?:references|scripts|assets)/)[\w./*<>{}-]+)"
+)
+_STANDARD_FOLDERS = frozenset({"references", "scripts", "assets"})
+_OUTPUT = re.compile(
+    r"(?:(?<!\S)(?:-o|--output|--out)|(?<=[^\s>] )>|\b(?:genera|produce|crea|escribe|guarda|exporta|renderiza"
+    r"|salida)\w*\b)",
+    re.IGNORECASE,
+)
+# Between an output word and a path, these say that the path is read after all.
+_INPUT = re.compile(r"\b(?:de|del|desde|con|usa\w*|lee\w*|partir)\b|[.;:]\s", re.IGNORECASE)
 _SCHEME = re.compile(r"[a-z][a-z0-9+.-]*:", re.IGNORECASE)
 _ORDER = re.compile(r"(?<![\w./-])mcc(?=[ \t])")
-_WORD = re.compile(r"([a-z][a-z0-9-]*)[;&|),.:]*")
+_WORD = re.compile(r"[a-z][a-z0-9-]*")
+# `<proyecto>`, `[opciones]`, `{x}`, `$VAR` and `...` stand for something else.
+_PLACEHOLDER = ("<", "[", "{", "$", "..", "…")
+_SHELL = re.compile(r"[;&|()<>]")
 
 
 @dataclass(frozen=True)
@@ -36,6 +56,16 @@ class Skill:
     body: str
     # `.claude/skills/<name>` is a relative link to the folder.
     linked: bool
+
+
+@dataclass(frozen=True)
+class Stray:
+    """An `mcc-*` entry that is not the folder of a skill, nor the link to one."""
+
+    name: str
+    # `entry` under `.agents/skills`, `link` under `.claude/skills`.
+    field: str
+    path: str
 
 
 @dataclass(frozen=True)
@@ -90,32 +120,63 @@ def _is_text_map(value: object) -> bool:
     )
 
 
+def _split_code(body: str) -> tuple[str, list[str]]:
+    """(prose, lines inside fences). An unclosed fence runs to the end, as in Markdown."""
+    prose: list[str] = []
+    code: list[str] = []
+    fence = ""
+    for line in body.splitlines():
+        if fence:
+            closing = line.strip()
+            if closing.startswith(fence) and not closing.strip(fence[0]):
+                fence = ""
+            else:
+                code.append(line)
+            continue
+        opening = _FENCE.fullmatch(line)
+        if opening and not (opening[1][0] == "`" and "`" in opening[2]):
+            fence = opening[1]
+        else:
+            prose.append(line)
+    return "\n".join(prose), code
+
+
 def cited_files(body: str) -> list[Citation]:
     """The internal files a skill points to, by link or by path."""
-    prose = _INLINE.sub("", _FENCE.sub("", body))
+    prose = _INLINE.sub("", _split_code(body)[0])
     links = [
         target.partition("#")[0]
         for target in _LINK.findall(prose)
         if not target.startswith("#") and not _SCHEME.match(target)
     ]
-    paths = [
-        path.rstrip(".")
-        for path in _PATH.findall(_LINK.sub("]", body))
-        if not set(path) & set("*<>{}")
-    ]
-    cited = {path: Citation(path, repository=True) for path in paths if not path.endswith("/")}
+    paths = [path for line in _LINK.sub("]", body).splitlines() for path in _input_paths(line)]
+    cited = {path: Citation(path, repository=True) for path in paths}
     cited |= {link: Citation(link, repository=False) for link in links}
     return list(cited.values())
 
 
+def _input_paths(line: str) -> Iterator[str]:
+    for match in _PATH.finditer(line):
+        path = match[1].rstrip(".")
+        if path.endswith("/") or set(path) & set("*<>{}"):
+            continue
+        if set(path.split("/")) <= _STANDARD_FOLDERS:
+            continue
+        if "assets" in path.split("/") and _is_output(line[: match.start()]):
+            continue
+        yield path
+
+
+def _is_output(before: str) -> bool:
+    marks = list(_OUTPUT.finditer(before))
+    return bool(marks) and not _INPUT.search(before, marks[-1].end())
+
+
 def unknown_orders(body: str, commands: Collection[tuple[str, ...]]) -> list[str]:
     """The `mcc` orders cited as code that do not exist."""
-    code = [
-        line.partition("#")[0]
-        for block in _FENCE.finditer(body)
-        for line in block.group().splitlines()[1:-1]
-    ]
-    code += _INLINE.findall(_FENCE.sub("", body))
+    prose, block = _split_code(body)
+    code = [line.partition("#")[0] for line in block]
+    code += _INLINE.findall(prose)
     unknown = [
         order
         for chunk in code
@@ -133,10 +194,16 @@ def _unknown_order(words: list[str], commands: Collection[tuple[str, ...]]) -> s
         # After a command without subcommands come its arguments.
         if path and not any(c[: len(path)] == path and len(c) > len(path) for c in commands):
             break
-        found = _WORD.fullmatch(word)
-        if found is None:
+        if word.startswith(_PLACEHOLDER):
             break
-        path = (*path, found[1])
-        if path not in commands:
+        head, *rest = _SHELL.split(word.replace("…", "..."), maxsplit=1)
+        name = head.rstrip(",.:")
+        if not name:
+            break
+        # Any other word is meant as a command, however it is written.
+        path = (*path, name)
+        if not _WORD.fullmatch(name) or path not in commands:
             return " ".join(("mcc", *path))
+        if rest:
+            break
     return None
