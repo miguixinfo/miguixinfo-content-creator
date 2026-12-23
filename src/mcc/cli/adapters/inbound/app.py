@@ -1,6 +1,6 @@
 """The root Typer application."""
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Annotated
 
@@ -16,6 +16,7 @@ def build_app(
     export_schemas: Callable[[Path], CommandResult],
     doctor: Callable[[str], CommandResult],
     lint_skills: Callable[[], CommandResult],
+    modules: Mapping[str, typer.Typer],
 ) -> typer.Typer:
     app = typer.Typer(
         add_completion=False,
@@ -61,6 +62,10 @@ def build_app(
     def lint() -> CommandResult:
         """Comprueba las skills propias: cabecera, tamaño, enlace y citas."""
         return lint_skills()
+
+    # The command groups that each module brings.
+    for name, group in modules.items():
+        app.add_typer(group, name=name)
 
     schema = typer.Typer(rich_markup_mode=None, help="Contratos versionados de la CLI.")
     app.add_typer(schema, name="schema")

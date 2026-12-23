@@ -22,6 +22,7 @@ from mcc.shared.wiring import (
     project_root,
     serialize_envelope,
 )
+from mcc.workspace import wiring as workspace
 
 
 def create_app() -> typer.Typer:
@@ -31,13 +32,23 @@ def create_app() -> typer.Typer:
         # The cited `mcc` orders are checked against this same application.
         return lint_skills(SkillFolders(project_root()), command_paths(app))
 
-    app = build_app(lambda: report_version(source), export_contracts, _doctor, lint)
+    app = build_app(
+        lambda: report_version(source),
+        export_contracts,
+        _doctor,
+        lint,
+        {"config": workspace.config_commands()},
+    )
     return app
 
 
 def _doctor(profile: str) -> CommandResult:
     # Each module adds its own checks here.
-    checks = (*health_checks(), SkillLinksCheck(SkillFolders(project_root())))
+    checks = (
+        *health_checks(),
+        SkillLinksCheck(SkillFolders(project_root())),
+        *workspace.health_checks(),
+    )
     return run_doctor(checks, profile, platform.system())
 
 

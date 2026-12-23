@@ -27,6 +27,24 @@
     },
     "SKILL_INVALID": {
       "exit_code": 3
+    },
+    "CONFIG_INVALID": {
+      "exit_code": 3
+    },
+    "CONTENT_ROOT_MISSING": {
+      "exit_code": 3
+    },
+    "CONTENT_ROOT_NOT_FOUND": {
+      "exit_code": 3
+    },
+    "CONTENT_ROOT_NOT_WRITABLE": {
+      "exit_code": 3
+    },
+    "CONTENT_ROOT_IN_GIT": {
+      "exit_code": 3
+    },
+    "WORK_DIR_NOT_USABLE": {
+      "exit_code": 3
     }
   }
 }

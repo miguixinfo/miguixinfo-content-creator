@@ -74,3 +74,31 @@ Instala gitleaks (versión fijada, con su suma comprobada, en `.venv/bin`) y los
 
 Claude Code tiene además un hook (`.claude/hooks/git_guard.py`) que bloquea `git add -f`,
 `--no-verify` y `git push --force`. Solo ayuda: otros agentes no lo ejecutan y la garantía está en la CI.
+
+## Almacén y configuración
+
+Define `MCC_CONTENT_ROOT` con una carpeta que exista, admita escritura y esté **fuera de cualquier repositorio
+git**. No tiene valor por defecto. `mcc` la rechaza con código 3 (`CONTENT_ROOT_MISSING`,
+`CONTENT_ROOT_NOT_FOUND`, `CONTENT_ROOT_NOT_WRITABLE` o `CONTENT_ROOT_IN_GIT`) antes de escribir nada, y no
+hay opción para saltarse la guarda. Las carpetas de trabajo siguen la misma regla de git, así que si guardas tu
+carpeta personal en git tendrás que sacarlas de ella.
+
+```bash
+export MCC_CONTENT_ROOT="$HOME/mcc-content"
+uv run mcc config show --human
+```
+
+`mcc config show` dice qué valor se usa y de dónde sale. Gana el primero de: opción (`--content-root`),
+variable de entorno, `~/.config/mcc/config.toml` (claves `content_root`, `host_role`…) y valor por defecto.
+
+| Variable | Uso | Por defecto |
+|---|---|---|
+| `MCC_CONTENT_ROOT` | Almacén de contenido | ninguno: obligatoria |
+| `MCC_HOST_ROLE` | `cloud` o `local` | `local` |
+| `MCC_HOST_ID` | Nombre de la máquina en eventos y gasto | se genera una vez y se guarda en `MCC_STATE_DIR` |
+| `MCC_CREDENTIALS_MODE` | `proxy` en la nube | `keychain` |
+| `MCC_STATE_DIR` | Índice y bloqueos | carpeta del sistema para la aplicación |
+| `MCC_CACHE_DIR` | Modelos y segmentos | carpeta del sistema para la aplicación |
+| `MCC_SCRATCH_DIR` | Trabajo temporal | carpeta temporal del sistema |
+| `MCC_CHROME_PATH` | Navegador para revisar fotogramas | detección automática |
+| `MCC_SECRET_<REF>` | Credencial en una máquina sin llavero; `config show` solo dice que existe | ninguno |
