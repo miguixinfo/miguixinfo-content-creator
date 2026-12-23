@@ -1,0 +1,4 @@
+[core]
+output_folder = "{project-root}/docs"
+# Fijado aquí (y no en config.user.toml, que no se versiona) para que los agentes en la nube lo vean en un clon limpio.
+active_initiative = "initiative-content-creator"
