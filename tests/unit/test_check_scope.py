@@ -30,6 +30,7 @@ def test_make_check_runs_every_python_check() -> None:
         f"uv run --locked ruff check {paths}",
         "uv run --locked mypy",
         "$(MAKE) contracts",
+        "$(MAKE) media-guard",
         "uv run --locked pytest --cov --cov-report=term-missing"
         " --cov-report=json:coverage/coverage.json",
         "uv run --locked python scripts/check_coverage.py coverage/coverage.json",
@@ -53,3 +54,32 @@ def test_the_contracts_job_runs_the_contracts_target() -> None:
     commands = [step["run"] for step in workflow["jobs"]["contracts"]["steps"] if "run" in step]
 
     assert commands == ["make contracts"]
+
+
+def test_the_media_guard_job_gets_the_range_of_the_pull_request() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+    checkout, guard = workflow["jobs"]["media-guard"]["steps"]
+
+    assert checkout["with"] == {"fetch-depth": 0}
+    assert guard["run"] == "python3 scripts/media_guard.py"
+    assert guard["env"] == {
+        "MEDIA_GUARD_EVENT": "${{ github.event_name }}",
+        "MEDIA_GUARD_BASE": "${{ github.event.pull_request.base.sha }}",
+        "MEDIA_GUARD_HEAD": "${{ github.event.pull_request.head.sha }}",
+    }
+    # A skipped job would not pass gate: on main it runs and checks nothing.
+    assert "if" not in workflow["jobs"]["media-guard"]
+
+
+def test_the_python_job_has_the_history_that_make_check_reads() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+
+    assert workflow["jobs"]["python"]["steps"][0]["with"] == {"fetch-depth": 0}
+
+
+def test_the_security_job_calls_the_factory_workflow() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+
+    assert workflow["jobs"]["security"] == {
+        "uses": "miguixinfo/miguixinfo-software-factory/.github/workflows/security.yml@v1"
+    }

@@ -16,7 +16,10 @@ jobs:
   python:
     runs-on: ubuntu-latest
     steps:
+      # `make check` includes media-guard, which reads the history.
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       # setup-uv publishes no major tag since v8, so the exact version is pinned.
       - uses: astral-sh/setup-uv@v10.4.2
       - run: make check
@@ -28,13 +31,30 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
       - run: make contracts
 
+  # On main there is no range: it succeeds without checking anything, never skipped.
+  media-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: python3 scripts/media_guard.py
+        env:
+          MEDIA_GUARD_EVENT: ${{ github.event_name }}
+          MEDIA_GUARD_BASE: ${{ github.event.pull_request.base.sha }}
+          MEDIA_GUARD_HEAD: ${{ github.event.pull_request.head.sha }}
+
+  # gitleaks, Semgrep and Trivy.
+  security:
+    uses: miguixinfo/miguixinfo-software-factory/.github/workflows/security.yml@v1
+
   # Only required status check. Every other job must be listed in `needs` and in the script call.
   gate:
-    needs: [python, contracts]
+    needs: [python, contracts, media-guard, security]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - run: python3 scripts/check_gate.py python contracts
+      - run: python3 scripts/check_gate.py python contracts media-guard security
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
