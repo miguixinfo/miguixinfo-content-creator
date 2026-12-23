@@ -27,5 +27,68 @@ posteriores están en
 
 ## Resultados de spikes
 
-Cada spike añade aquí su fecha, lo que se probó, el resultado y la decisión que sale de él. Todavía no hay
-ninguno.
+Cada spike añade aquí su fecha, lo que se probó, el resultado y la decisión que sale de él.
+
+### SP-13 — Montaje de la nube (2026-12-23)
+
+**Alcance:** medido desde **una sola máquina** de nube; no se pudo usar una segunda. La visibilidad y los añadidos
+**entre máquinas no se han medido** y siguen pendientes.
+
+**Método.** `uv run python scripts/spikes/sp13_mount_semantics.py <carpeta vacía>`, en una subcarpeta propia del
+montaje (`/mnt/project-files/_spike-sp13/`, borrada al terminar) y, como referencia, en una carpeta de `/tmp`.
+
+- Sustitución: un proceso lee 1.000 veces un archivo de 256 KiB mientras otro lo reemplaza sin parar con
+  `os.replace`, alternando dos contenidos. Una lectura es «a medias» si no coincide entera con ninguno.
+- Visibilidad: 50 veces, un proceso reemplaza un archivo y otro lo abre en bucle (con 1 ms entre intentos) hasta
+  ver el contenido nuevo. El tiempo cuenta desde que empieza la escritura.
+- Añadidos: dos procesos a la vez escriben 200 líneas cada uno, abriendo y cerrando el archivo en cada línea; a un
+  archivo común y a uno por proceso. Se cuenta al terminar y 30 s después.
+
+**Entorno.** Montaje `fuse.rclone` (`rw,nosuid,nodev,relatime,user_id=0,group_id=0,allow_other,max_read=1048576`),
+servido por `rclone-filestore multimount --config /dev/shm/rclone-boot/config.json`. Ni `mount` ni `ps` muestran
+los ajustes de caché (VFS, caché de carpetas, subida diferida); el archivo de configuración no se abrió.
+
+| Sustitución atómica (1.000 lecturas) | Montaje | `/tmp` |
+|---|---|---|
+| Completas | 1.000 | 1.000 |
+| A medias | 0 | 0 |
+| Vacías | 0 | 0 |
+| Fallidas | 0 | 0 |
+| Reemplazos durante las lecturas | 690 | 441 |
+| Cambios de contenido vistos por el lector | 689 | 316 |
+
+| Visibilidad, misma máquina (50 repeticiones) | Montaje: mediana / máximo | `/tmp`: mediana / máximo |
+|---|---|---|
+| Hasta verlo desde otro proceso | 3,48 ms / 8,56 ms | 2,96 ms / 3,50 ms |
+| Duración de la escritura | 2,16 ms / 7,35 ms | 2,12 ms / 2,76 ms |
+| **Entre dos máquinas** | **no medido** | — |
+
+Los tiempos no incluyen el arranque del proceso que escribe.
+
+| Añadidos (400 líneas, dos procesos) | Montaje: perdidas al terminar / a los 30 s | `/tmp` | Errores |
+|---|---|---|---|
+| Archivo común | 0 / 0 | 0 / 0 | 0 |
+| Un archivo por proceso | 0 / 0 | 0 / 0 | 0 |
+| **Desde dos máquinas** | **no medido** | — | — |
+
+En el archivo común del montaje las líneas de ambos procesos quedaron intercaladas (370 tramos), así que hubo
+concurrencia real.
+
+**Consecuencia para AD-7: sigue igual.** En una máquina, el temporal más `os.replace` no dejó ver ningún archivo a
+medias. Que no se perdieran líneas en el archivo común **no** permite compartirlo entre máquinas: se mantiene un
+archivo de eventos por máquina y ninguna regla depende de un bloqueo.
+
+**Consecuencia para AD-14: sigue igual, con una espera provisional de 360 s** entre escribir el intento y releerlo.
+No sale de una medida: es un margen conservador sobre los valores por defecto que documenta rclone para
+`mount` (caché de carpetas de 5 min y subida diferida de 5 s), que **no se han comprobado** en este montaje. La
+espera no da exclusión mutua: la protección principal sigue siendo un solo ejecutor por cuenta (AD-13) y la
+consulta a la red antes de `commit`. Con como mucho una publicación por orden, 6 minutos son asumibles.
+
+**Pendiente (con dos sesiones de nube):**
+
+- Mediana y máximo del tiempo que tarda la segunda máquina en ver un cambio, en 50 repeticiones.
+- Líneas perdidas al añadir desde dos máquinas, a un archivo común y a uno por máquina.
+- Si la relectura en la máquina que escribió llega a mostrar un cambio ajeno o devuelve su copia en caché.
+- Qué ve un lector de la segunda máquina durante un `os.replace`.
+
+Con esas cifras se ajusta la espera de AD-14.
