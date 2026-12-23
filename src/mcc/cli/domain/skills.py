@@ -29,9 +29,10 @@ _PATH = re.compile(
     r"((?:\.(?:agents|claude)/skills/[\w-]+/|(?:references|scripts|assets)/)[\w./*<>{}-]+)"
 )
 _STANDARD_FOLDERS = frozenset({"references", "scripts", "assets"})
+# `>` counts only as a shell redirection, not as the mark of a quote.
 _OUTPUT = re.compile(
-    r"(?:(?<!\S)(?:-o|--output|--out)|(?<=[^\s>] )>|\b(?:genera|produce|crea|escribe|guarda|exporta|renderiza"
-    r"|salida)\w*\b)",
+    r"(?:(?<!\S)(?:-o|--output|--out)|(?<=[^\s>] )>"
+    r"|\b(?:genera|produce|crea|escribe|guarda|exporta|renderiza|salida)\w*\b)",
     re.IGNORECASE,
 )
 # Between an output word and a path, these say that the path is read after all.
