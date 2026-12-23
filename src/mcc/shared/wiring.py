@@ -34,6 +34,7 @@ __all__ = [
     "export_contracts",
     "health_checks",
     "ndjson_logging",
+    "project_root",
     "serialize_envelope",
 ]
 
@@ -42,9 +43,14 @@ def export_contracts(directory: Path) -> CommandResult:
     return export_schemas(contract_documents(), SchemaFolder(directory))
 
 
+def project_root() -> Path:
+    """The repository that holds the current folder."""
+    return repository_root(Path.cwd())
+
+
 def health_checks() -> tuple[HealthCheck, ...]:
     """The checks `shared` offers to `mcc doctor`, on this machine."""
-    local = repository_root(Path.cwd()) / LOCAL_TOOLS
+    local = project_root() / LOCAL_TOOLS
     return core_health_checks(SubprocessRunner(), HookFolder(), sys.version_info[:2], local)
 
 

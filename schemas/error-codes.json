@@ -24,6 +24,9 @@
     },
     "TOOL_MISSING": {
       "exit_code": 7
+    },
+    "SKILL_INVALID": {
+      "exit_code": 3
     }
   }
 }

@@ -49,6 +49,12 @@ Las reglas de diseño están en la
 [arquitectura](docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md) y los
 requisitos en el [PRD](docs/initiative-content-creator/prd-content-creator/prd-content-creator.md).
 
+## Skills propias
+
+Una skill es la carpeta `.agents/skills/mcc-<nombre>/` con su `SKILL.md`, y su enlace:
+`ln -s ../../.agents/skills/mcc-<nombre> .claude/skills/mcc-<nombre>`. Compruébala con `uv run mcc skills lint`.
+Las de BMAD son de terceros: no se tocan.
+
 ## Idioma y pull requests
 
 - Documentación y textos para Miguel en español; identificadores, claves JSON y códigos de error en inglés.
