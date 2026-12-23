@@ -15,21 +15,39 @@ SHAPE = (
     "api.py",
     "wiring.py",
 )
+# Nothing else may hold code at the root of a module: no contract would cover it.
+ROOT_ENTRIES = ("__init__.py", "api.py", "wiring.py", "domain", "application", "adapters")
 
 
 def shape_problems(src: Path) -> list[str]:
-    """Missing pieces of every module of `mcc`, as `mcc.<module>: <piece>`."""
+    """Missing and stray pieces of every module of `mcc`, as `mcc.<module>: <problem>`."""
     modules = sorted(
         path
         for path in (src / "mcc").iterdir()
         if path.name not in ("__init__.py", "__pycache__")
         and (path.is_dir() or path.suffix == ".py")
     )
-    return [
+    missing = [
         f"mcc.{module.stem}: falta {piece}"
         for module in modules
         for piece in SHAPE
         if not (module / piece).is_file()
+    ]
+    return missing + [
+        f"mcc.{module.name}: sobra {entry}"
+        for module in modules
+        if module.is_dir()
+        for entry in _stray_entries(module)
+    ]
+
+
+def _stray_entries(module: Path) -> list[str]:
+    """Python files and packages at a module's root that the shape does not allow."""
+    return [
+        f"{entry.name}/" if entry.is_dir() else entry.name
+        for entry in sorted(module.iterdir())
+        if entry.name not in (*ROOT_ENTRIES, "__pycache__")
+        and (any(entry.rglob("*.py")) if entry.is_dir() else entry.suffix == ".py")
     ]
 
 
@@ -104,6 +122,27 @@ def test_a_loose_file_is_not_a_module(src: Path) -> None:
     (src / "mcc" / "helpers.py").touch()
 
     assert "mcc.helpers: falta api.py" in shape_problems(src)
+
+
+@pytest.mark.parametrize(
+    ("stray", "name"),
+    [
+        ("helpers.py", "helpers.py"),
+        ("helpers/__init__.py", "helpers/"),
+        ("helpers/process.py", "helpers/"),
+        ("domain.py", "domain.py"),
+    ],
+)
+def test_stray_code_at_a_module_root_is_rejected(src: Path, stray: str, name: str) -> None:
+    """The layer and purity contracts do not see these, so `application` could use them."""
+    file = src / "mcc" / "shared" / stray
+    file.parent.mkdir(exist_ok=True)
+    file.write_text("import subprocess\n", encoding="utf-8")
+    (src / "mcc/shared/application/probe.py").write_text(
+        "from mcc.shared import helpers\n", encoding="utf-8"
+    )
+
+    assert shape_problems(src) == [f"mcc.shared: sobra {name}"]
 
 
 @pytest.mark.parametrize(
