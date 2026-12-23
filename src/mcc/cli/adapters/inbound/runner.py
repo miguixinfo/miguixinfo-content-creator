@@ -49,6 +49,16 @@ def run(
         envelope = Envelope(command, meta, data=result.data if result else None, error=error)
         return serialize(envelope)
 
+    def failure(command: str, error: ErrorInfo, exit_code: int) -> tuple[str, int]:
+        try:
+            output = _error_text(error) if human else document(command, error=error)
+        except Exception:
+            # For instance `details` that JSON cannot hold: still answer with an envelope.
+            logger.exception("Error imposible de serializar")
+            error, exit_code = _internal_error(), EXIT_INTERNAL
+            output = _error_text(error) if human else document(command, error=error)
+        return output, exit_code
+
     with logging_scope(request_id):
         command = ""
         # Help and stray prints are captured so stdout only ever gets one document.
@@ -75,7 +85,7 @@ def run(
             except LookupError:
                 logger.exception("Error sin catalogar")
                 error, exit_code = _internal_error(), EXIT_INTERNAL
-            output = _error_text(error) if human else document(command, error=error)
+            output, exit_code = failure(command, error, exit_code)
         except typer.TyperException as exception:
             if exception.exit_code == EXIT_USAGE:
                 error = ErrorInfo(
@@ -88,11 +98,12 @@ def run(
             else:
                 logger.exception("Error interno")
                 error, exit_code = _internal_error(), EXIT_INTERNAL
-            output = _error_text(error) if human else document(command, error=error)
-        except Exception:
+            output, exit_code = failure(command, error, exit_code)
+        except (Exception, SystemExit):
+            # Typer reports --help and usage errors without `SystemExit` in this mode, so
+            # one can only come from a command that skips the envelope.
             logger.exception("Error interno")
-            error, exit_code = _internal_error(), EXIT_INTERNAL
-            output = _error_text(error) if human else document(command, error=error)
+            output, exit_code = failure(command, _internal_error(), EXIT_INTERNAL)
 
         sys.stdout.write(output + "\n")
     return exit_code
