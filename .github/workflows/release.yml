@@ -1,0 +1,25 @@
+# Versión semántica y changelog a partir de los Conventional Commits de main. release-please
+# mantiene abierta una PR con la próxima versión; al fusionarla crea la etiqueta vX.Y.Z y la
+# release. No se publica ningún paquete: la nube y el Mac usan el repositorio en una etiqueta.
+name: release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: googleapis/release-please-action@v5
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json

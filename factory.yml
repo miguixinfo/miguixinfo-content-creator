@@ -33,6 +33,10 @@ components:
       - scripts/
       - pyproject.toml
       - uv.lock
+      - release-please-config.json
+      - .release-please-manifest.json
+      - .github/dependabot.yml
+      - .github/pull_request_template.md
     make_targets:
       - check
 

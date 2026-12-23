@@ -53,4 +53,7 @@ requisitos en el [PRD](docs/initiative-content-creator/prd-content-creator/prd-c
 
 - Documentación y textos para Miguel en español; identificadores, claves JSON y códigos de error en inglés.
 - Ramas `<tipo>/<issue>-<slug>`, Conventional Commits, fusión con squash.
-- La PR cita la ruta de su historia y debe poder revisarse en 15 minutos.
+- La PR cita la ruta de su historia (`story-*.md`, `spike-*.md` o `bug-*.md` bajo `docs/`) y debe poder revisarse
+  en 15 minutos. Su título sigue Conventional Commits. El trabajo `pr-policy` lo comprueba; solo se libran de citar
+  historia las PR de versión y de dependencias que abren sus robots.
+- Las versiones y `CHANGELOG.md` los escribe release-please: no los edites a mano.
