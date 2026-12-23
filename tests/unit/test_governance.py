@@ -175,4 +175,23 @@ def test_contract_declares_the_human_gates() -> None:
     contract = load_contract()
 
     assert contract["human_gates"] == ["spec"]
-    assert contract["merge"]["status"] == "pending_owner"
+    assert contract["merge"] == {
+        "integrator": "po",
+        "requires": ["gate", "independent_agent_review"],
+        "owner_when": ["spec_approval", "rule_change"],
+        "status": "confirmed",
+    }
+
+
+def test_constitution_states_the_confirmed_merge_rule() -> None:
+    text = " ".join(CONSTITUTION.read_text("utf-8").split())
+
+    assert "OQ-2" not in text
+    assert "integra la PO con `gate` en verde y la revisión de otro agente" in text
+    assert "necesitan la aprobación de Miguel" in text
+
+
+def test_decisions_record_the_merge_rule() -> None:
+    text = DECISIONS.read_text("utf-8")
+
+    assert re.search(r"^- 2026-12-23 — OQ-2 .*`gate`", text, re.MULTILINE)

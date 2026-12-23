@@ -5,14 +5,18 @@
 human_gates:
   - spec
 
-# Quién integra las PR en main. Valor de trabajo del PRD (OQ-2), PENDIENTE de que Miguel lo confirme.
+# Quién integra las PR en main (OQ-2, contestada por Miguel el 2026-12-23).
+# La PO (un agente) integra con `gate` en verde y la revisión de otro agente. Miguel aprueba la especificación
+# y los cambios de reglas: constitución, invariantes, factory.yml y rutas protegidas (rule_change).
 merge:
   integrator: po
-  requires: gate
+  requires:
+    - gate
+    - independent_agent_review
   owner_when:
-    - invariant_change
-  status: pending_owner
-  open_question: OQ-2
+    - spec_approval
+    - rule_change
+  status: confirmed
 
 quality:
   coverage_min: 80

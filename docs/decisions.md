@@ -20,6 +20,11 @@ posteriores están en
 | D10 | El sistema actual sigue publicando desde la carpeta compartida hasta que el nuevo lo releve con una prueba en paralelo. | No se rompe lo que funciona. |
 | D11 | Documentación y textos para el usuario en español; identificadores de código en inglés. | Coherente con la factory y con las herramientas. |
 
+## Decisiones posteriores
+
+- 2026-12-23 — OQ-2 (Miguel): Claude integra cada PR cuando `gate` está en verde y otro agente la ha revisado;
+  Miguel aprueba la especificación y los cambios de reglas.
+
 ## Resultados de spikes
 
 Cada spike añade aquí su fecha, lo que se probó, el resultado y la decisión que sale de él. Todavía no hay

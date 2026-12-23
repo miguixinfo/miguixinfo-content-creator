@@ -42,8 +42,9 @@ para una cuenta; en un proyecto nuevo es por vídeo.
 2. Una historia = un worktree = una rama = una PR. La rama sale de `origin/main` y se llama
    `<tipo>/<issue>-<slug>` (por ejemplo `feat/12-alta-proyectos`).
 3. Controles humanos: `spec`, según [factory.yml](../factory.yml).
-4. **Integración en `main` (provisional, pendiente de que Miguel conteste OQ-2):** integra la PO con `gate` en
-   verde; si la PR cambia un invariante, integra Miguel.
+4. **Integración en `main`:** integra la PO con `gate` en verde y la revisión de otro agente, distinto del que
+   escribió el cambio. La aprobación de la especificación y los cambios de reglas (esta constitución, los
+   invariantes, `factory.yml` y sus rutas protegidas) necesitan la aprobación de Miguel.
 5. Una historia debe caber en una PR que se pueda revisar en 15 minutos. Si no cabe, se divide antes de empezar.
 6. Commits con [Conventional Commits](https://www.conventionalcommits.org/es/). La PR se fusiona con squash y su
    título es el mensaje final.
