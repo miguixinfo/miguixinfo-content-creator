@@ -6,12 +6,12 @@ any other order. Publishing is never enabled and nothing in the store is overwri
 
 from collections.abc import Callable, Mapping
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
 from mcc.shared.api import ALREADY_EXISTS, PROJECT_NOT_FOUND, Actor, CommandError, Event
 from mcc.workspace.application.history import EventLog, record
-from mcc.workspace.application.projects import Manifests, Projects
+from mcc.workspace.application.projects import Manifests, ManifestStore, Projects, Snapshot
 from mcc.workspace.domain import adoption, approval, permissions
 from mcc.workspace.domain.config import CONTENT_ROOT, HOST_ID, WORK_DIRS, Setting
 from mcc.workspace.domain.permissions import ACCOUNT_FILE, ACCOUNTS
@@ -130,12 +130,13 @@ class Adoption:
                 writes.append(("project", write))
 
             done: dict[str, bool] = {}
+            recorded: list[bool] = []
             if not dry_run:
                 for name, run in writes:
                     done[name] = run()
                 if done.get("project"):
                     for change, source in changes:
-                        self._record(
+                        noted = self._record(
                             settings,
                             store.path(""),
                             request_id,
@@ -144,6 +145,7 @@ class Adoption:
                             (change.before, change.after),
                             source,
                         )
+                        recorded.append(noted)
         publishing = account_document["publishing"]
         return adoption.AdoptedProject(
             changed=any(done.values()),
@@ -158,6 +160,7 @@ class Adoption:
             ),
             creates=tuple(creates),
             synced=all(synced),
+            history_recorded=all(recorded),
         )
 
     def video(
@@ -173,10 +176,22 @@ class Adoption:
             if not dry_run:
                 locks.enter_context(self.projects.lock(settings, project_store.path(PROJECT_FILE)))
             project = _project_for_video(seed, project_store.read(PROJECT_FILE), dry_run)
-            existing = folder.read(VIDEO_FILE)
+            existing = folder.load(VIDEO_FILE)
             document = self._document(seed, manifests, project)
             if existing is not None:
-                return _compare(seed, relative, document, existing)
+                found = _compare(seed, relative, document, existing.document)
+                if found.outcome == "conflict":
+                    return found
+                return self._note(
+                    settings,
+                    project_store,
+                    folder,
+                    existing,
+                    found,
+                    seed.legacy,
+                    request_id,
+                    dry_run,
+                )
             if project["status"] == Status.ARCHIVED:
                 return adoption.AdoptedVideo(False, "conflict", relative, "", None, ("project",))
             # Checked before the file is copied: a refusal leaves nothing behind.
@@ -207,6 +222,81 @@ class Adoption:
             document["id"],
             synced=written.synced,
             history_recorded=recorded,
+        )
+
+    def publication(
+        self,
+        project_id: str,
+        date: str,
+        slug: str,
+        facts: Mapping[str, Any],
+        request_id: str,
+        dry_run: bool,
+    ) -> adoption.AdoptedVideo | None:
+        """Record a publication on a video adopted earlier from `facts["source"]`.
+
+        For a card that can no longer be read; None if no video was adopted from it.
+        """
+        manifests, settings = self.projects.open_project(project_id, writes=not dry_run)
+        manifests.root().read(STORE_FILE)
+        project_store = manifests.project(project_id)
+        name = folder_name(date, slug)
+        folder = manifests.video(project_id, name)
+        relative = f"{PROJECTS}/{project_id}/{VIDEOS}/{name}"
+        with ExitStack() as locks:
+            if not dry_run:
+                locks.enter_context(self.projects.lock(settings, project_store.path(PROJECT_FILE)))
+            existing = folder.load(VIDEO_FILE)
+            if existing is None:
+                return None
+            video = existing.document
+            if (video.get("legacy") or {}).get("source") != facts["source"]:
+                return None
+            found = adoption.AdoptedVideo(False, "existing", relative, video["status"], video["id"])
+            return self._note(
+                settings, project_store, folder, existing, found, facts, request_id, dry_run
+            )
+
+    def _note(
+        self,
+        settings: Mapping[str, Setting],
+        project_store: ManifestStore,
+        folder: ManifestStore,
+        existing: Snapshot,
+        found: adoption.AdoptedVideo,
+        seen: Mapping[str, Any],
+        request_id: str,
+        dry_run: bool,
+    ) -> adoption.AdoptedVideo:
+        """Write down the publication facts of the source on a video that is already there.
+
+        Nothing else of the video changes, whoever changed it and whatever its state.
+        """
+        video = existing.document
+        stored = video.get("legacy") or {}
+        before = stored.get("publication")
+        found = replace(found, previous_publication=str(before))
+        updated = adoption.with_publication(stored, seen)
+        if updated is None:
+            return found
+        document = video | {"legacy": updated, "revision": video["revision"] + 1}
+        if dry_run:
+            folder.check(VIDEO_FILE, document)
+            return found
+        written = folder.replace(VIDEO_FILE, document, existing.fingerprint)
+        recorded = True
+        if written.changed:
+            recorded = self._record(
+                settings,
+                project_store.path(""),
+                request_id,
+                adoption.PUBLICATION_RECORDED,
+                video["id"],
+                (str(before), updated["publication"]),
+                str(seen["source"]),
+            )
+        return replace(
+            found, changed=written.changed, synced=written.synced, history_recorded=recorded
         )
 
     def _document(
@@ -440,13 +530,13 @@ def _project_for_video(
 def _compare(
     seed: adoption.VideoSeed, folder: str, wanted: Document, existing: Document
 ) -> adoption.AdoptedVideo:
-    """What to say about a video that is already there; it is never written."""
+    """What to say about a video that is already there, before any publication is noted."""
     status, video_id = existing["status"], existing["id"]
     legacy = existing.get("legacy") or {}
     if legacy.get("source") != seed.legacy["source"]:
         return adoption.AdoptedVideo(False, "conflict", folder, status, video_id, ("legacy",))
     differences = adoption.source_differences(wanted, existing)
-    if existing["revision"] != 1:
+    if adoption.changed_by_mcc(existing):
         outcome = "kept_changed"
     else:
         outcome = "source_changed" if differences else "existing"

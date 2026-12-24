@@ -4,7 +4,6 @@ Only the fields that the store needs are taken; captions, ids, containers and no
 where they are.
 """
 
-import math
 import re
 import unicodedata
 from collections import Counter
@@ -38,6 +37,9 @@ _ONE_A_DAY: Final = re.compile(r"Un vídeo al día")
 _EXCLUDED: Final = re.compile(r"^- Nada de ([^\n.]+)\.", re.MULTILINE)
 _CARD_NAME: Final = re.compile(r"(\d{4})-(\d{2})-(\d{2})-([a-z0-9]+(?:-[a-z0-9]+)*)\.json")
 _SLUG_LENGTH: Final = 64
+# A day of video, and caps of a thousand million: anything beyond is a broken record.
+_MAX_DURATION_S: Final = 86_400
+_MAX_DIGITS: Final = 10
 _POST_URL: Final = re.compile(r"https://www\.instagram\.com/(reel|p)/[A-Za-z0-9_-]{5,20}/?")
 _SHA256: Final = re.compile(r"[0-9a-f]{64}")
 
@@ -60,6 +62,8 @@ class Routine:
     monthly_credits: int | None
     max_per_day: int | None
     excluded_topics: tuple[str, ...]
+    # Fields left out because they look like a credential.
+    dropped: tuple[str, ...] = ()
 
     @property
     def project_id(self) -> str:
@@ -103,12 +107,13 @@ def routine(text: str) -> Routine:
         monthly_credits=monthly,
         max_per_day=1 if _ONE_A_DAY.search(text) else None,
         excluded_topics=tuple(t.strip() for t in topics if t.strip() and not looks_secret(t)),
+        dropped=("excluded_topics",) if any(map(looks_secret, topics)) else (),
     )
 
 
 def _number(written: str) -> int | None:
     digits = written.replace(".", "")
-    return int(digits) if digits.isdigit() else None
+    return int(digits) if digits.isdigit() and len(digits) <= _MAX_DIGITS else None
 
 
 @dataclass(frozen=True)
@@ -116,6 +121,7 @@ class QueueEntry:
     card: str
     video: str | None
     published: bool
+    url: str | None = None
 
 
 def queue_entry(entry: object) -> QueueEntry:
@@ -126,7 +132,12 @@ def queue_entry(entry: object) -> QueueEntry:
         card=entry["ficha"],
         video=video if isinstance(video, str) else None,
         published=bool(entry.get("enlace")),
+        url=_post_url(entry.get("enlace")),
     )
+
+
+def _post_url(value: object) -> str | None:
+    return value if isinstance(value, str) and _POST_URL.fullmatch(value) else None
 
 
 @dataclass(frozen=True)
@@ -138,6 +149,8 @@ class Publication:
     sha256: str | None
     # `publicado`; `enviado` may or may not have reached the network.
     state: str | None
+    # Its place in the register.
+    number: int = 0
 
 
 def publication(entry: object) -> Publication:
@@ -147,7 +160,7 @@ def publication(entry: object) -> Publication:
     print_, state = entry.get("huella"), entry.get("estado")
     return Publication(
         file=name if isinstance(name, str) and "/" not in name else None,
-        url=url if isinstance(url, str) else None,
+        url=_post_url(url),
         sha256=print_ if isinstance(print_, str) and _SHA256.fullmatch(print_) else None,
         state=state if state in ("publicado", "enviado") else None,
     )
@@ -167,6 +180,9 @@ class Card:
     niche: str | None
     format: str | None
     hook: str | None
+    published_on: str | None = None
+    # Fields left out because they look like a credential.
+    dropped: tuple[str, ...] = ()
 
 
 def card(name: str, data: object) -> Card:
@@ -192,13 +208,17 @@ def card(name: str, data: object) -> Card:
     if (
         not isinstance(duration, int | float)
         or isinstance(duration, bool)
-        or not math.isfinite(duration)
-        or duration < 0
+        # False for NaN too.
+        or not 0 <= duration <= _MAX_DURATION_S
     ):
         raise Excluded("invalid_field", "duracion_s")
     url = data.get("url") or None
     if url is not None and (not isinstance(url, str) or not _POST_URL.fullmatch(url)):
         raise Excluded("invalid_field", "url")
+    dropped: list[str] = []
+    niche, format_, hook = (
+        _optional(data, field, dropped) for field in ("nicho", "formato", "gancho")
+    )
     return Card(
         stem=name.removesuffix(".json"),
         date=f"{year}{month}{day}",
@@ -207,10 +227,32 @@ def card(name: str, data: object) -> Card:
         length_class=length,
         duration_s=float(duration),
         url=url,
-        niche=_text(data, "nicho"),
-        format=_text(data, "formato"),
-        hook=_text(data, "gancho"),
+        niche=niche,
+        format=format_,
+        hook=hook,
+        published_on=_day(data.get("publicado")),
+        dropped=tuple(dropped),
     )
+
+
+def _day(value: object) -> str | None:
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        return None
+    try:
+        return date.fromisoformat(value).isoformat()
+    except ValueError:
+        return None
+
+
+def _optional(data: Mapping[str, Any], field: str, dropped: list[str]) -> str | None:
+    """Like `_text`, but what looks like a credential is left out instead of the card."""
+    try:
+        return _text(data, field)
+    except Excluded as error:
+        if error.reason != "secret_like_value":
+            raise
+        dropped.append(field)
+        return None
 
 
 def _text(data: Mapping[str, Any], field: str) -> str | None:
@@ -235,24 +277,47 @@ class Trace:
     candidates: tuple[str, ...]
     # The fingerprint of what was published, if the register says.
     sha256: str | None
+    url: str | None
+    # The lines of the register that are about this card.
+    records: tuple[int, ...]
 
     @property
     def delivered(self) -> bool:
         return self.publication != "none"
 
 
-def trace(found: Card, queue: Sequence[QueueEntry], published: Sequence[Publication]) -> Trace:
-    entries = [e for e in queue if e.card == found.stem]
+def is_card_stem(stem: str) -> bool:
+    name = f"{stem}.json"
+    found = _CARD_NAME.fullmatch(name)
+    return found is not None and len(found[4]) <= _SLUG_LENGTH and not looks_secret(name)
+
+
+def card_files(stem: str, queue: Sequence[QueueEntry]) -> tuple[str, ...]:
+    """Where the video of a card may be, without asking the register."""
+    queued = [e.video for e in queue if e.card == stem and e.video is not None]
+    return tuple(dict.fromkeys([*queued, f"{DAILY}/{stem}.mp4", f"{stem}.mp4"]))
+
+
+def trace(
+    stem: str,
+    url: str | None,
+    queue: Sequence[QueueEntry],
+    published: Sequence[Publication],
+    prints: frozenset[str],
+) -> Trace:
+    """`prints` are the fingerprints of the files found where the video of the card may be."""
+    entries = [e for e in queue if e.card == stem]
     videos = [e.video for e in entries if e.video is not None]
-    names = {video.rsplit("/", 1)[-1] for video in videos}
+    names = {video.rsplit("/", 1)[-1] for video in videos} | {f"{stem}.mp4"}
     records = [
         p
         for p in published
-        if (found.url is not None and p.url == found.url)
+        if (url is not None and p.url == url)
         or (p.file is not None and p.file in names)
+        or p.sha256 in prints
     ]
     state = "none"
-    if found.url or any(e.published for e in entries) or _has(records, "publicado"):
+    if url or any(e.published for e in entries) or _has(records, "publicado"):
         state = "published"
     elif _has(records, "enviado"):
         state = "sent_unknown"
@@ -262,9 +327,16 @@ def trace(found: Card, queue: Sequence[QueueEntry], published: Sequence[Publicat
     for record_ in records:
         if record_.file is not None:
             candidates += [f"{DAILY}/{record_.file}", record_.file]
-    candidates.append(f"{DAILY}/{found.stem}.mp4")
-    prints = [p.sha256 for p in records if p.sha256 is not None and p.state is not None]
-    return Trace(state, tuple(dict.fromkeys(candidates)), prints[-1] if prints else None)
+    candidates.append(f"{DAILY}/{stem}.mp4")
+    known = [p.sha256 for p in records if p.sha256 is not None and p.state is not None]
+    links = [url, *(e.url for e in entries), *(p.url for p in records)]
+    return Trace(
+        publication=state,
+        candidates=tuple(dict.fromkeys(candidates)),
+        sha256=known[-1] if known else None,
+        url=next((link for link in links if link), None),
+        records=tuple(p.number for p in records),
+    )
 
 
 def _has(records: Sequence[Publication], state: str) -> bool:

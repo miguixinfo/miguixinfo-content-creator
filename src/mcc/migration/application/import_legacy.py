@@ -5,7 +5,7 @@ source that cannot be understood leaves nothing.
 """
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 from typing import Any, Protocol
 
@@ -18,7 +18,7 @@ from mcc.shared.api import (
     CommandResult,
     WarningInfo,
 )
-from mcc.workspace.api import (
+from mcc.workspace.adoption_api import (
     AccountSeed,
     AdoptedProject,
     AdoptedVideo,
@@ -30,6 +30,10 @@ from mcc.workspace.api import (
 )
 
 RECORD_EXCLUDED = "RECORD_EXCLUDED"
+FIELD_DROPPED = "FIELD_DROPPED"
+PUBLICATION_CHANGED = "PUBLICATION_CHANGED"
+UNMATCHED_PUBLICATION = "UNMATCHED_PUBLICATION"
+IMPORT_INCOMPLETE = "IMPORT_INCOMPLETE"
 
 
 class Unreadable(Exception):
@@ -85,11 +89,23 @@ class Store(Protocol):
 
     def video(self, seed: VideoSeed, request_id: str, dry_run: bool) -> AdoptedVideo: ...
 
+    def publication(
+        self,
+        project_id: str,
+        stem: str,
+        facts: Mapping[str, Any],
+        request_id: str,
+        dry_run: bool,
+    ) -> AdoptedVideo | None:
+        """Record a publication on the video adopted from a card; None if there is none."""
+        ...
+
 
 @dataclass(frozen=True)
 class _Prepared:
     seed: VideoSeed
     entry: dict[str, Any]
+    records: tuple[int, ...]
 
 
 @dataclass(frozen=True)
@@ -107,8 +123,11 @@ class ImportLegacy:
                 raise _invalid_source(name, "missing_folder")
         routine = _routine(source)
         excluded: list[dict[str, Any]] = []
-        queue = _register(source, legacy.QUEUE, legacy.queue_entry, excluded)
-        published = _register(source, legacy.PUBLISHED, legacy.publication, excluded)
+        queue = [e for _, e in _register(source, legacy.QUEUE, legacy.queue_entry, excluded)]
+        published = [
+            replace(p, number=number)
+            for number, p in _register(source, legacy.PUBLISHED, legacy.publication, excluded)
+        ]
         cards = _cards(source, excluded)
 
         grant = None
@@ -154,6 +173,11 @@ class ImportLegacy:
         )
         project = self.store.project(seed, request_id, dry_run)
         videos, adopted, failed = [], [], []
+        # Cards that did not come in, but whose video may be here from an earlier import.
+        stems = {e.card for e in queue} | {
+            PurePosixPath(e["source"]).stem for e in excluded if "#" not in e["source"]
+        }
+        stems = {s for s in stems - {c.stem for c in cards} if legacy.is_card_stem(s)}
         for item in prepared:
             try:
                 result = self.store.video(item.seed, request_id, dry_run)
@@ -163,7 +187,30 @@ class ImportLegacy:
                 continue
             adopted.append(result)
             videos.append(item.entry | _outcome(item, result))
+        matched = {number for item in prepared for number in item.records}
+        for stem in sorted(stems):
+            trace = legacy.trace(stem, None, queue, published, _Files(source).prints(stem, queue))
+            matched.update(trace.records)
+            if trace.publication not in ("published", "sent_unknown"):
+                continue
+            path = f"{legacy.CARDS}/{stem}.json"
+            facts = {"source": path, "publication": trace.publication, "url": trace.url}
+            try:
+                found = self.store.publication(routine.project_id, stem, facts, request_id, dry_run)
+            except CommandError as error:
+                failed.append(_excluded(path, error.code))
+                continue
+            if found is None:
+                continue
+            adopted.append(found)
+            report = next((e for e in excluded if e["source"] == path), None)
+            if report is None:
+                report = _excluded(path, "no_video_card")
+                excluded.append(report)
+            report["publication"] = trace.publication
+            report |= _previous(found, trace.publication)
         excluded += failed
+        unmatched = [_unmatched(p) for p in published if p.number not in matched]
         videos = sorted(videos + excluded, key=lambda v: v["source"])
         used = {v["mp4"]["path"] for v in videos if v.get("mp4")}
         unused = [
@@ -171,7 +218,8 @@ class ImportLegacy:
             for name in source.names(legacy.DAILY, ".mp4")
             if f"{legacy.DAILY}/{name}" not in used and not looks_secret(name)
         ]
-        return _report(source.root, project, seed, videos, adopted, excluded, unused, dry_run)
+        findings = _Findings(excluded, unused, unmatched, routine.dropped, len(failed))
+        return _report(source.root, project, seed, videos, adopted, findings, dry_run)
 
     def _require_apart(self, source: str, store: str, work: Sequence[str]) -> None:
         """Nothing that an order writes may be, hold or sit in what is read."""
@@ -206,7 +254,7 @@ def _register[T](
     name: str,
     parse: Callable[[object], T],
     excluded: list[dict[str, Any]],
-) -> list[T]:
+) -> list[tuple[int, T]]:
     """A list that says what was published. Without it, videos would be misjudged: stop."""
     try:
         data = source.data(name)
@@ -219,7 +267,7 @@ def _register[T](
     entries = []
     for number, item in enumerate(data):
         try:
-            entries.append(parse(item))
+            entries.append((number, parse(item)))
         except legacy.Excluded as error:
             excluded.append(_excluded(f"{name}#{number}", error.reason, error.field))
     return entries
@@ -239,6 +287,46 @@ def _cards(source: LegacySource, excluded: list[dict[str, Any]]) -> list[legacy.
     return cards
 
 
+class _Files:
+    """Looks each candidate up once; a video is hashed by pieces and may be large."""
+
+    def __init__(self, source: LegacySource) -> None:
+        self._source = source
+        self._seen: dict[str, tuple[FoundFile | None, str | None]] = {}
+
+    def look(self, candidate: str) -> tuple[FoundFile | None, str | None]:
+        """The file, or why it cannot be taken; both None if there is none."""
+        if candidate not in self._seen:
+            self._seen[candidate] = self._look(candidate)
+        return self._seen[candidate]
+
+    def _look(self, candidate: str) -> tuple[FoundFile | None, str | None]:
+        path = PurePosixPath(candidate)
+        if path.is_absolute() or ".." in path.parts:
+            return None, "mp4_outside_source"
+        if _secret_path(candidate):
+            return None, _SECRET_PATH
+        try:
+            found = self._source.file(candidate)
+        except Unreadable as error:
+            return None, f"mp4_{error.reason}"
+        # A link may lead into a folder whose name must not be copied either.
+        if found is not None and _secret_path(found.path):
+            return None, _SECRET_PATH
+        return found, None
+
+    def prints(self, stem: str, queue: Sequence[legacy.QueueEntry]) -> frozenset[str]:
+        looked = (self.look(c)[0] for c in legacy.card_files(stem, queue))
+        return frozenset(f.sha256 for f in looked if f is not None)
+
+
+_SECRET_PATH = "mp4_secret_like_path"
+
+
+def _secret_path(path: str) -> bool:
+    return any(looks_secret(part) for part in PurePosixPath(path).parts)
+
+
 def _prepare(
     source: LegacySource,
     routine: legacy.Routine,
@@ -247,17 +335,23 @@ def _prepare(
     published: Sequence[legacy.Publication],
     grant: GrantSeed | None,
 ) -> _Prepared:
-    trace = legacy.trace(card, queue, published)
-    found, reason = _locate(source, trace)
+    files = _Files(source)
+    trace = legacy.trace(card.stem, card.url, queue, published, files.prints(card.stem, queue))
+    found, reason = _locate(files, trace)
     path = f"{legacy.CARDS}/{card.stem}.json"
+    dropped = list(card.dropped)
+    if any(files.look(c)[1] == _SECRET_PATH for c in trace.candidates):
+        dropped.append("video")
     kept: dict[str, Any] = {
         "source": path,
         "publication": trace.publication,
-        "url": card.url,
+        "url": trace.url,
         "format": card.format,
         "hook": card.hook,
         "video": None if found is None else found.path,
     }
+    if trace.publication == "published" and card.published_on is not None:
+        kept["published_on"] = card.published_on
     file = None
     if found is not None:
         file = VideoFile(f"{source.root}/{found.path}", found.sha256, card.duration_s)
@@ -276,30 +370,45 @@ def _prepare(
     mp4 = None
     if found is not None:
         mp4 = {"path": found.path, "size_bytes": found.size_bytes, "sha256": found.sha256}
-    entry = {"source": path, "publication": trace.publication, "mp4": mp4, "reason": reason}
-    return _Prepared(seed, entry)
+    entry: dict[str, Any] = {
+        "source": path,
+        "publication": trace.publication,
+        "mp4": mp4,
+        "reason": reason,
+    }
+    if dropped:
+        entry["dropped_fields"] = dropped
+    return _Prepared(seed, entry, trace.records)
 
 
-def _locate(source: LegacySource, trace: legacy.Trace) -> tuple[FoundFile | None, str | None]:
+def _locate(files: _Files, trace: legacy.Trace) -> tuple[FoundFile | None, str | None]:
     """The first candidate that is what was published; else why there is none."""
     reason = "mp4_not_found"
     for candidate in trace.candidates:
-        path = PurePosixPath(candidate)
-        if path.is_absolute() or ".." in path.parts or looks_secret(path.name):
-            reason = "mp4_outside_source"
-            continue
-        try:
-            found = source.file(candidate)
-        except Unreadable as error:
-            reason = f"mp4_{error.reason}"
-            continue
+        found, problem = files.look(candidate)
         if found is None:
-            continue
-        if trace.sha256 is not None and found.sha256 != trace.sha256:
+            reason = problem or reason
+        elif trace.sha256 is not None and found.sha256 != trace.sha256:
             reason = "mp4_differs_from_published"
-            continue
-        return found, None
+        else:
+            return found, None
     return None, reason
+
+
+def _previous(result: AdoptedVideo, publication: str) -> dict[str, Any]:
+    """What the store said before, only if the source now says something else."""
+    before = result.previous_publication
+    return {} if before is None or before == publication else {"previous_publication": before}
+
+
+def _unmatched(record_: legacy.Publication) -> dict[str, Any]:
+    name = record_.file
+    return {
+        "source": f"{legacy.PUBLISHED}#{record_.number}",
+        "state": record_.state,
+        "file": None if name is None or looks_secret(name) else name,
+        "url": record_.url,
+    }
 
 
 def _outcome(item: _Prepared, result: AdoptedVideo) -> dict[str, Any]:
@@ -315,12 +424,24 @@ def _outcome(item: _Prepared, result: AdoptedVideo) -> dict[str, Any]:
         "folder": result.folder,
         "reason": reason,
         "differences": list(result.differences),
-    }
+    } | _previous(result, item.entry["publication"])
 
 
 def _excluded(source: str, reason: str, field: str | None = None) -> dict[str, Any]:
     entry = {"source": source, "outcome": "excluded", "reason": reason}
     return entry if field is None else entry | {"field": field}
+
+
+@dataclass(frozen=True)
+class _Findings:
+    """What the report says besides the videos that came in."""
+
+    excluded: Sequence[Mapping[str, Any]]
+    unused: list[str]
+    unmatched: list[dict[str, Any]]
+    # Fields of the routine that were left out.
+    dropped: tuple[str, ...]
+    failures: int
 
 
 def _report(
@@ -329,8 +450,7 @@ def _report(
     seed: ProjectSeed,
     videos: list[dict[str, Any]],
     adopted: Sequence[AdoptedVideo],
-    excluded: Sequence[Mapping[str, Any]],
-    unused: list[str],
+    findings: _Findings,
     dry_run: bool,
 ) -> CommandResult:
     changed = project.changed or any(v.changed for v in adopted)
@@ -353,7 +473,10 @@ def _report(
             for provider, unit, outcome in project.budgets
         ],
         "videos": videos,
-        "files_without_card": unused,
+        "files_without_card": findings.unused,
+        "unmatched_publications": findings.unmatched,
+        "dropped_fields": list(findings.dropped),
+        "failures": findings.failures,
     }
     if dry_run:
         creates = list(project.creates)
@@ -364,14 +487,43 @@ def _report(
             if video["mp4"]:
                 creates.append(f"{video['folder']}/renders/v001.mp4")
         data["plan"] = {"creates": creates}
-    warnings = [WarningInfo(RECORD_EXCLUDED, f"{e['source']}: {e['reason']}.") for e in excluded]
+    warnings = [
+        WarningInfo(RECORD_EXCLUDED, f"{e['source']}: {e['reason']}.") for e in findings.excluded
+    ]
+    if findings.failures:
+        warnings.insert(
+            0,
+            WarningInfo(
+                IMPORT_INCOMPLETE,
+                f"La importación está incompleta: {findings.failures} vídeo(s) han fallado.",
+            ),
+        )
+    warnings += [
+        WarningInfo(
+            PUBLICATION_CHANGED,
+            f"{v['source']}: la publicación en el origen ha cambiado de "
+            f"{v['previous_publication']} a {v['publication']}.",
+        )
+        for v in videos
+        if "previous_publication" in v
+    ]
+    warnings += [
+        WarningInfo(UNMATCHED_PUBLICATION, f"{u['source']}: publicación sin ficha.")
+        for u in findings.unmatched
+    ]
+    dropped = [(legacy.ROUTINE, f) for f in findings.dropped]
+    dropped += [(v["source"], f) for v in videos for f in v.get("dropped_fields", ())]
+    warnings += [
+        WarningInfo(FIELD_DROPPED, f"{where}: no se copia «{field}», parece una credencial.")
+        for where, field in dropped
+    ]
     if not project.synced or not all(v.synced for v in adopted):
         warnings.append(
             WarningInfo("WRITE_NOT_SYNCED", "Algún cambio no se ha podido asegurar en disco.")
         )
-    if not all(v.history_recorded for v in adopted):
+    if not project.history_recorded or not all(v.history_recorded for v in adopted):
         warnings.append(
-            WarningInfo("EVENT_NOT_RECORDED", "Algún vídeo no se ha anotado en el historial.")
+            WarningInfo("EVENT_NOT_RECORDED", "Algún cambio no se ha anotado en el historial.")
         )
     counts = {o: sum(v["outcome"] == o for v in videos) for o in {v["outcome"] for v in videos}}
     summary = ", ".join(f"{name}: {number}" for name, number in sorted(counts.items()))

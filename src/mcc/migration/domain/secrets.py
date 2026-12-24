@@ -5,7 +5,10 @@ from typing import Final
 
 _PREFIXED: Final = re.compile(
     r"\b(sk|pk|rk|ghp|gho|ghs|xox[a-z])[-_][A-Za-z0-9_-]{8,}"
-    r"|\bEAA[A-Za-z0-9]{16,}|\bIG[A-Za-z0-9]{32,}|\bAIza[A-Za-z0-9_-]{16,}"
+    r"|\bEAA[A-Za-z0-9]{16,}|(?-i:\bIG)[A-Za-z0-9_-]{32,}|\bAIza[A-Za-z0-9_-]{16,}"
+    # An application token is written `id|secret`.
+    r"|\b\d{5,}\|[A-Za-z0-9_-]{16,}"
+    r"|[A-Za-z0-9]{6,}\|(?=[A-Za-z_-]*\d)[A-Za-z0-9_-]{20,}"
     r"|\bbearer\s+[A-Za-z0-9._~+/=-]{8,}"
     r"|(token|api[-_ ]?key|secret|password|passwd|clave|contraseña)\s*[:=]\s*\S{6,}"
     r"|://[^/\s]*@",

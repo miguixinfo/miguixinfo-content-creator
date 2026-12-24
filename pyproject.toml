@@ -93,11 +93,18 @@ layers = [
 name = "Capas dentro de cada módulo"
 type = "layers"
 containers = ["mcc.*"]
-layers = ["(api)", "(wiring)", "(adapters)", "(application)", "(domain)"]
+layers = ["(api) | (adoption_api)", "(wiring)", "(adapters)", "(application)", "(domain)"]
 
 [[tool.importlinter.contracts]]
 name = "Dominio puro"
 type = "domain_purity"
+
+# What is behind it grants permissions and approves without review (INV-6).
+[[tool.importlinter.contracts]]
+name = "Solo la migración adopta"
+type = "protected"
+protected_modules = ["mcc.workspace.adoption_api"]
+allowed_importers = ["mcc.migration"]
 
 # Direct imports only: the facade of a lower module may reach its own adapters.
 [[tool.importlinter.contracts]]

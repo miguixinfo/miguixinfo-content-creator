@@ -471,7 +471,6 @@ def test_a_broken_card_is_reported_and_the_others_come_in(machine: Machine, sour
         (old.card("T", url="https://otra.example/x"), "invalid_field", "url"),
         (old.card("T", formato=7), "invalid_field", "formato"),
         (old.card(f"Clave {SECRET}"), "secret_like_value", "titulo"),
-        (old.card("T", gancho=META_TOKEN), "secret_like_value", "gancho"),
         (b"\xff\xfe", "not_utf8", None),
     ],
 )

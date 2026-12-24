@@ -160,7 +160,7 @@ Progreso en stderr: `{"type":"progress","stage":"render","pct":42,"request_id":"
   archivo que no es corriente o no se puede leer, `RENDER_UNREADABLE`.
 - Sin orden propia, en `mcc.workspace.api`: `register_render` (lo llamarán E04 y E07; un render final en un vídeo
   `approved` lo devuelve a `review` y retira la aprobación) y `video_approval` (lo llamará E05): `allowed`,
-  `reason` (`store_paused`, `project_paused`, `project_archived`, `not_approved`, `approval_mismatch`,
+  `reason` (`store_paused`, `project_paused`, `project_archived`, `already_published`, `not_approved`, `approval_mismatch`,
   `no_standing_authorization`, `render_missing`, `render_outside`, `render_unreadable`, `render_changed` o `state_changed`) y, solo
   si vale, `render_id`, `sha256` y `path`. Recalcula la huella en cada llamada y vuelve a leer proyecto, vídeo y `PAUSE` después; un manifiesto ilegible es un error. Quien publique debe subir los mismos bytes verificados (descriptor abierto o copia verificada), sin reabrir `path`.
 - La `url` de una fuente no lleva usuario ni parámetros, en la consulta o el fragmento, cuyo nombre contenga `auth`,
@@ -194,17 +194,24 @@ Importación del sistema antiguo (historia 2.9, `mcc.migration`; desaparece tras
 - `data`: `changed`, `source`, `project` y `account` (`outcome`: `created` o `existing`; la cuenta, además, `enabled`
   y `runner`), `authorization` (`outcome`: `created`, `existing`, `revoked_kept`, `kept_archived` o
   `not_in_source`; `source`), `budgets[]` (`provider`, `unit`, `outcome`), `videos[]`, `files_without_card[]` (MP4
-  de `diario/` que ninguna ficha usa) y, en el ensayo, `plan.creates`.
+  de `diario/` que ninguna ficha usa), `unmatched_publications[]` (`source`, `state`, `file`, `url`; las líneas del
+  registro sin ficha), `dropped_fields[]` (de `RUTINA.md`), `failures` (vídeos que han fallado al escribir) y, en el
+  ensayo, `plan.creates`.
 - `videos[]`: `source` (la ficha) y `outcome`: `imported`, `existing`, `source_changed`, `kept_changed`, `conflict`
   o `excluded`; los no excluidos llevan `status`, `publication` (`published`, `queued`, `sent_unknown` o `none`),
   `video_id` (`null` en el ensayo de un vídeo nuevo), `folder`, `mp4` (`path`, `size_bytes`, `sha256` o `null`),
-  `reason` y `differences[]`. Un excluido lleva `reason` y, a veces, `field`; nunca el valor.
-- Cada excluido añade el aviso `RECORD_EXCLUDED` y la orden sale con 0. `LEGACY_SOURCE_INVALID` (3): falta o no se
+  `reason` y `differences[]`; a veces `dropped_fields[]` y `previous_publication` (lo que constaba, si el origen dice
+  otra cosa). Un excluido lleva `reason` y, a veces, `field`, `publication` y `previous_publication`; nunca el valor.
+- Cada excluido añade el aviso `RECORD_EXCLUDED` y la orden sale con 0. Otros avisos: `IMPORT_INCOMPLETE` (hay
+  `failures`), `PUBLICATION_CHANGED`, `UNMATCHED_PUBLICATION`, `FIELD_DROPPED` y `EVENT_NOT_RECORDED`. `LEGACY_SOURCE_INVALID` (3): falta o no se
   entiende `RUTINA.md`, la cola o el registro de publicados. `SOURCE_OVERLAPS_STORE` (3): el almacén o una carpeta de
   trabajo se cruzan con la carpeta antigua. En los dos casos no se escribe nada.
-- `video.json: legacy` de un vídeo importado: `source`, `publication`, `url`, `format`, `hook` y `video` (ruta del MP4
-  en la carpeta antigua). Evento nuevo: `video.imported` (`from: none`, `source`: la ficha).
-- `mcc.workspace.api` gana `write_roots`, `adopt_project` y `adopt_video`, que solo añaden lo que falta.
+- `video.json: legacy` de un vídeo importado: `source`, `publication`, `url`, `format`, `hook`, `video` (ruta del MP4
+  en la carpeta antigua) y, a veces, `published_on` y `refreshes` (revisiones que solo anotaron lo publicado).
+  Eventos nuevos: `video.imported` (`from: none`, `source`: la ficha) y `video.publication_recorded` (`from` y `to`:
+  la publicación antigua).
+- `mcc.workspace.adoption_api`, que solo importa `mcc.migration`: `write_roots`, `adopt_project` y `adopt_video`, que
+  solo añaden lo que falta, y `record_publication`.
 
 **`renders/vNNN.json`**: `render_id`, `version`, `kind` (`preview` o `final`), `parent_render_id`, `profile`,
 `inputs[]` (`path`, `sha256`), `engine`, `tools` (nombre y versión), `width`, `height`, `fps`, `duration_s`,
