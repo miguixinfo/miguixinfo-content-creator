@@ -51,9 +51,10 @@ def run(
         data: Mapping[str, Any] | None = None,
         error: ErrorInfo | None = None,
         warnings: tuple[WarningInfo, ...] = (),
+        executed: bool = False,
     ) -> str:
         duration_ms = round((time.monotonic() - started) * 1000)
-        meta = Meta(request_id, executed=False, duration_ms=duration_ms, version=version)
+        meta = Meta(request_id, executed=executed, duration_ms=duration_ms, version=version)
         envelope = Envelope(command, meta, data=data, error=error, warnings=warnings)
         return serialize(envelope)
 
@@ -95,7 +96,9 @@ def run(
                 notes = [f"Aviso [{w.code}]: {w.message}" for w in result.warnings]
                 output = "\n".join([result.text, *notes])
             else:
-                output = document(command, result.data, warnings=result.warnings)
+                output = document(
+                    command, result.data, warnings=result.warnings, executed=result.executed
+                )
             exit_code = EXIT_OK
         except CommandError as exception:
             partial: CommandError | None = exception

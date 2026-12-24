@@ -22,6 +22,8 @@ class CommandResult:
     data: Mapping[str, Any]
     text: str
     warnings: tuple[WarningInfo, ...] = ()
+    # Whether an order that only acts with `--execute` acted (AD-4).
+    executed: bool = False
 
 
 @dataclass(frozen=True)

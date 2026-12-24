@@ -1,0 +1,1 @@
+"""Part of mcc.media."""

@@ -428,6 +428,27 @@ Los tiempos son los de `voz.py`:
   entre 44.100 más 0,3 s.
 - Única diferencia: un signo suelto anterior a la primera letra, que `voz.py` deja en negativo, sale en 0.
 
+`mcc voice take <video_id> --project <p> [--execute] [--dry-run]` (historia 4.4). Sin `--execute` (o con `--dry-run`;
+las dos juntas son `USAGE_ERROR`) no escribe ni llama a nadie. `data`: `changed`, `video_id`, `voice`, `single_take`,
+`plan` (`takes[]` con `index`, `characters`, `cached` y `credits`; `cached`, `missing` y `estimated_credits`),
+`spent_credits`, `audio` y `timings` (`null` sin `--execute`). `audio`: `path`, `sha256`, `duration_s`, `lufs` y
+`true_peak_db`; `timings`: `path`, `sha256`, `duration_s` y `phrases`. Con `--execute` y éxito, `meta.executed` es
+`true`. Si falla a medias, `data` lleva `changed`, `plan` y `spent_credits`, y `details.warnings` los avisos de lo
+ya pagado. `spent_credits` cuenta las voces recibidas; lo de una llamada fallida consta en el libro de gasto. Una voz
+recibida que la caché no admite cuenta igual, con `changed` `true`, `retryable` `false` y, si se pudo dejar la copia
+de la respuesta en `voice/`, `details.recovery_path`.
+
+- Deja `videos/<v>/voice/take-01.wav` (mono, 16 bits, 44.100 Hz) y `timings.json`. Se rehacen desde la caché; con el
+  mismo guion y el mismo ffmpeg salen los mismos bytes y `changed` es `false`.
+- Volumen: el algoritmo de `voz.py` (-14 LUFS con ganancia fija y `alimiter` a -1,5 dB de pico de muestra, hasta 4
+  pasadas). El pico real puede quedar por encima de -1,5 dBTP: `true_peak_db` lo dice. A más de 0,5 LU del objetivo,
+  aviso `LOUDNESS_OFF_TARGET`.
+- Códigos: los del gasto y la voz, `SCRIPT_INVALID`, `VOICE_CACHE_INVALID` (3; también un audio que no se
+  decodifica o que es más corto que sus tiempos), `TOOL_MISSING` (7, sin ffmpeg, antes de pagar), `AUDIO_TOOL_FAILED`
+  (7; antes de pagar si ffmpeg no iguala una señal de prueba), `CONTENT_ROOT_NOT_WRITABLE`
+  (3, caché o `voice/` sin escritura o con enlaces, antes de pagar), `INVALID_TRANSITION` (5, proyecto archivado) y
+  `WRITE_LOCKED` (5, otra orden tarda demasiado; no se ha enviado nada por esta).
+
 **`voice/review.json`**: `take`, `seed`, `verdict` (`clean` o `review`), `findings[]` (`phrase`, `kind`: `mismatch` o
 `slow_word`, `heard[]`, `at_s`), `reviewer`, `model_sha256`.
 

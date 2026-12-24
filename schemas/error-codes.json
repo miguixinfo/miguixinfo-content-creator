@@ -153,6 +153,9 @@
     },
     "VOICE_CACHE_INVALID": {
       "exit_code": 3
+    },
+    "AUDIO_TOOL_FAILED": {
+      "exit_code": 7
     }
   }
 }

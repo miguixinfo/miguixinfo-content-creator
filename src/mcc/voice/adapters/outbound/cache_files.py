@@ -29,6 +29,23 @@ class FileVoiceCache:
         except BrokenEntry as error:
             raise _invalid(path, str(error)) from error
 
+    def require_writable(self) -> None:
+        """Creates the folder and a file in it, and takes the file away."""
+        try:
+            self._require_folder(self._folder)
+            self._folder.mkdir(parents=True, exist_ok=True)
+            self._require_folder(self._folder)
+            handle, temporary = tempfile.mkstemp(dir=self._folder, prefix=".probe.")
+            os.close(handle)
+            Path(temporary).unlink()
+        except OSError as error:
+            raise CommandError(
+                CONTENT_ROOT_NOT_WRITABLE,
+                f"La caché de voz «{self._folder}» no admite escritura: no se paga nada.",
+                "Revisa los permisos y el espacio del almacén.",
+                details={"path": str(self._folder)},
+            ) from error
+
     def write(self, name: str, text: str, body: bytes) -> bool:
         """Keeps the whole answer as it arrived; False if there was one already.
 
@@ -134,7 +151,7 @@ def _invalid(path: Path, reason: str) -> CommandError:
     return CommandError(
         VOICE_CACHE_INVALID,
         f"La voz guardada «{path}» no sirve: {reason}.",
-        "No se ha pagado ni cambiado nada. Recupera una copia buena o apártala a mano antes "
-        "de volver a pagarla.",
+        # Whether something was paid is for whoever asked to say: the cache cannot know.
+        "Recupera una copia buena o apártala a mano antes de volver a pagarla.",
         details={"path": str(path)},
     )

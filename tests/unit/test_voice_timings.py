@@ -5,6 +5,7 @@ The expected numbers are worked out by hand, not with the code under test.
 
 import json
 import random
+from array import array
 from dataclasses import replace
 from itertools import pairwise
 
@@ -13,7 +14,7 @@ import pytest
 
 from mcc.voice.adapters.outbound.timings_file import timings_bytes
 from mcc.voice.domain.speech import Alignment
-from mcc.voice.domain.timings import Take, Timings, timings
+from mcc.voice.domain.timings import Take, Timings, timings, voice_track
 from tests.support.contracts import load
 
 
@@ -209,3 +210,29 @@ def test_the_same_voice_gives_the_same_bytes_and_they_meet_the_schema() -> None:
         b'    }\n  ],\n  "schema_version": 1\n}\n'
     )
     jsonschema.validate(json.loads(content), load("timings.schema.json"))
+
+
+def test_the_track_is_cut_and_spaced_as_the_times_say() -> None:
+    """`x[int(c0*r):int(c1*r)]` and `int(r*.32)` samples of silence after every take."""
+    # Each sample is its own number, so a cut one sample off is seen.
+    sounds = [array("f", range(start, start + 22_050)).tobytes() for start in (0, 100_000)]
+    takes = [
+        Take(spoken("Uno.", 0.05, 0.1), 22_050),
+        Take(spoken("Dos.", 0.2, 0.01), 22_050),
+    ]
+
+    track = array("f", voice_track(("Uno.", "Dos."), False, takes, sounds))
+
+    silence = [0.0] * 14_112
+    # «Uno.»: from 0.1 - 0.04 to 0.25 + 0.12; «Dos.»: from 0 to the end of its audio.
+    first = [*range(int(0.06 * 44_100), int((0.25 + 0.12) * 44_100))]
+    cut_to = min(22_050 / 44_100, takes[1].alignment.ends_s[2] + 0.12)
+    second = [*range(100_000, 100_000 + int(cut_to * 44_100))]
+    assert list(track) == [*first, *silence, *second, *silence]
+    result = timings(("Uno.", "Dos."), False, takes)
+    assert result.duration_s == round(len(track) / 44_100 + 0.3, 2)
+
+
+def test_the_audio_has_to_be_as_long_as_said() -> None:
+    with pytest.raises(ValueError):
+        voice_track(("Uno.",), False, [Take(spoken("Uno."), 10)], [bytes(36)])

@@ -36,6 +36,7 @@ __all__ = [
     "export_contracts",
     "health_checks",
     "ndjson_logging",
+    "process_runner",
     "project_root",
     "serialize_envelope",
 ]
@@ -49,6 +50,10 @@ def export_contracts(directory: Path, others: Sequence[SchemaDocument] = ()) -> 
 def project_root() -> Path:
     """The repository that holds the current folder."""
     return repository_root(Path.cwd())
+
+
+def process_runner() -> ProcessRunner:
+    return SubprocessRunner()
 
 
 def health_checks() -> tuple[HealthCheck, ...]:

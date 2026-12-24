@@ -43,7 +43,8 @@ uv run mcc doctor --human
 ```
 
 `mcc doctor` no usa la red. Lista cada comprobación del perfil (`--profile`, por defecto `core`: uv,
-Python 3.13, git, lefthook, gitleaks y hooks) y, si algo falla, la orden para instalarlo en tu sistema.
+Python 3.13, git, lefthook, gitleaks y hooks; `studio`: ffmpeg y sus filtros) y, si algo falla, la orden para
+instalarlo en tu sistema. Los tests de audio necesitan ffmpeg.
 Si falta una herramienta obligatoria sale con código 7 (`TOOL_MISSING`). Los hooks sin instalar son solo un
 aviso (`make hooks`).
 

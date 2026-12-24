@@ -212,12 +212,14 @@ class Videos:
             text="\n".join([*lines, f"path: {path}"]),
         )
 
-    def folder(self, project_id: str, video_id: str) -> str:
-        """The folder of a video of this project, read only (INV-13)."""
+    def folder(self, project_id: str, video_id: str, writes: bool = False) -> str:
+        """The folder of a video of this project (INV-13); to write in it, it has to take it."""
         require_video_id(video_id)
-        manifests, _ = self.projects.open_project(project_id, writes=False)
+        manifests, _ = self.projects.open_project(project_id, writes=writes)
         manifests.root().read(STORE_FILE)
         project = self.projects.snapshot(manifests.project(project_id), project_id).document
+        if writes:
+            require_not_archived(project_id, project)
         folder, _ = find(manifests, project_id, video_id, project["kind"])
         return folder.path("")
 

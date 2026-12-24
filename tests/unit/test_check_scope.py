@@ -17,7 +17,11 @@ def test_the_python_job_runs_make_check() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
     commands = [step["run"] for step in workflow["jobs"]["python"]["steps"] if "run" in step]
 
-    assert commands == ["make check"]
+    # Story 4.4: ffmpeg is installed for the tests of `mcc.media`, and nothing else is run.
+    assert commands == [
+        "sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg",
+        "make check",
+    ]
 
 
 def test_make_check_runs_every_python_check() -> None:
