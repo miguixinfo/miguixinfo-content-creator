@@ -1,0 +1,44 @@
+"""`mcc budget`."""
+
+from collections.abc import Callable
+from typing import Annotated
+
+import typer
+
+from mcc.shared.api import Actor, CommandResult
+
+ProjectId = Annotated[str, typer.Option("--project", help="Proyecto.")]
+
+
+def budget_app(
+    status: Callable[[str], CommandResult],
+    approve: Callable[[str, str, str, Actor, str, bool], CommandResult],
+) -> typer.Typer:
+    app = typer.Typer(rich_markup_mode=None, help="Gasto de los servicios de pago.")
+
+    @app.callback()
+    def group() -> None:
+        """Gasto de los servicios de pago."""
+
+    @app.command("status")
+    def status_command(project: ProjectId) -> CommandResult:
+        """Tope, gastado, reservado y lo que queda, del día y del mes."""
+        return status(project)
+
+    @app.command("approve")
+    def approve_command(
+        context: typer.Context,
+        quote_id: Annotated[str, typer.Argument(help="Presupuesto `quo_…`.")],
+        project: ProjectId,
+        source: Annotated[str, typer.Option("--source", help="Mensaje de Miguel que lo decide.")],
+        actor: Annotated[Actor, typer.Option("--actor", help="Quién lo registra.")] = Actor.AGENT,
+        dry_run: Annotated[
+            bool, typer.Option("--dry-run", help="Muestra el cambio sin escribir.")
+        ] = False,
+    ) -> CommandResult:
+        """Autoriza una sola operación de un presupuesto durante 24 horas."""
+        request_id = context.find_root().obj
+        assert isinstance(request_id, str)
+        return approve(project, quote_id, source, actor, request_id, dry_run)
+
+    return app

@@ -387,10 +387,35 @@ El ensamblador del motor v1 produce `[start_s, end_s, text, paragraph, word_offs
 **`voice/review.json`**: `take`, `seed`, `verdict` (`clean` o `review`), `findings[]` (`phrase`, `kind`: `mismatch` o
 `slow_word`, `heard[]`, `at_s`), `reviewer`, `model_sha256`.
 
-**Gasto (JSONL)**: `entry_id`, `at`, `provider`, `unit`, `kind` (`reserved`, `settled`, `released`), `amount`,
-`quote_id`, `subject_id`, `host_id`. El gasto de un día es lo liquidado más lo reservado sin cerrar. Una reserva
-sin cierre tras 24 horas cuenta como gastada. Con dos máquinas a la vez el tope puede superarse como mucho en una
-operación por máquina.
+**Gasto (JSONL)**, `projects/<p>/spend/<yyyymm>-<host_id>.jsonl` (historia 4.3): `schema_version`, `entry_id` (`spn_` y un
+ULID), `at` (UTC, con `+00:00`), `host_id`, `provider`, `unit`, `kind`, `amount`, `quote_id`, `subject_id`,
+`request_id`, `reservation_id`, `assumed`, `actor`, `authorized_by`, `source`. Están todos los campos (los que no
+aplican, `null`) y no se admite ninguno más. El mes del nombre es el de `at` en Europe/Madrid. Solo se añaden líneas.
+
+- `kind`: `quoted` (gasto rechazado, con su `quote_id`), `approved` (lleva `actor`, `authorized_by: owner` y
+  `source`), `reserved`, `settled` (`amount` es el coste real; con `assumed: true` no constó y es lo reservado) y
+  `released` (el proveedor no recibió o rechazó la petición). Un cierre nombra su reserva en `reservation_id`.
+- El gasto de un día o de un mes es lo liquidado más lo reservado sin cerrar de las reservas de ese día o mes de
+  Europe/Madrid, sumando los libros de todas las máquinas. Una reserva sin cierre a las 24 horas cuenta como gastada.
+- Con una línea ilegible, repetida o incoherente, una fecha futura en más de 5 minutos o un archivo ajeno en `spend/`,
+  no se concede nada (`MANIFEST_INVALID`, con `details.path` y `details.line`).
+- Cada reserva se relee con los libros de todas las máquinas y se retira si ya no cabe. Con dos máquinas que aún no ven
+  el archivo de la otra, el tope puede superarse como mucho en una operación por máquina.
+
+`mcc budget status --project <p>` no escribe nada: `data.date` (Madrid), `blocked` (`null`, `store_paused`,
+`project_paused` o `project_archived`), `items[]` (`provider`, `unit`, `day` y `month` con `cap`, `spent`, `reserved`
+y `remaining`; `assumed` del mes y `stale_reservations`), `quotes[]` (`quote_id`, `provider`, `unit`, `amount`,
+`subject_id`, `state`: `pending`, `approved`, `expired` o `used`) y `problems[]` (`path`, `line`, `reason`). Con
+`blocked` o `problems`, `remaining` es 0. Avisos: `LEDGER_UNREADABLE` y `SPEND_ASSUMED`.
+
+`mcc budget approve <quote_id> --project <p> --source <origen> [--actor] [--dry-run]`: `data.changed`, `data.quote`
+(`quote_id`, `provider`, `unit`, `amount`, `subject_id`, `approved_at`, `expires_at`, `source`) y, en el ensayo,
+`data.plan.changes`. Permite una sola operación de ese `subject_id`, por esa cantidad como máximo, durante 24 horas;
+no cambia ningún tope. Evento `budget.approved` con `subject_id` = `quote_id`.
+
+Códigos: `BUDGET_REQUIRED` (6; `details.quote_id`, `estimated`, `provider`, `unit` y `reason`: `no_budget`, `daily` o
+`monthly`), `SPENDING_BLOCKED` (6; `details.reason`), `GRANT_REJECTED` (6), `QUOTE_NOT_FOUND` (4), y `ALREADY_EXISTS`
+(5) para un `request_id` ya cobrado.
 
 `mcc brain compare <format|hook> --project <p> [--platform <red>] [--length-class <short|largo>] [--metric <m>]`
 (historia 3.4) no escribe nada. `--metric` es un campo numérico de la medición (`views` si falta). Lee

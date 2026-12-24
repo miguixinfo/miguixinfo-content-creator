@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One line of `spend/<yyyymm>-<host_id>.jsonl`.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "entry_id": {
+      "pattern": "^spn_[0-9A-HJKMNP-TV-Z]{26}$",
+      "title": "Entry Id",
+      "type": "string"
+    },
+    "at": {
+      "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\+00:00$",
+      "title": "At",
+      "type": "string"
+    },
+    "host_id": {
+      "minLength": 1,
+      "title": "Host Id",
+      "type": "string"
+    },
+    "provider": {
+      "minLength": 1,
+      "title": "Provider",
+      "type": "string"
+    },
+    "unit": {
+      "minLength": 1,
+      "title": "Unit",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "quoted",
+        "approved",
+        "reserved",
+        "settled",
+        "released"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "amount": {
+      "maximum": 1000000000,
+      "minimum": 0,
+      "title": "Amount",
+      "type": "number"
+    },
+    "quote_id": {
+      "anyOf": [
+        {
+          "pattern": "^quo_[0-9A-HJKMNP-TV-Z]{26}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Quote Id"
+    },
+    "subject_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Subject Id"
+    },
+    "request_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Request Id"
+    },
+    "reservation_id": {
+      "anyOf": [
+        {
+          "pattern": "^spn_[0-9A-HJKMNP-TV-Z]{26}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Reservation Id"
+    },
+    "assumed": {
+      "title": "Assumed",
+      "type": "boolean"
+    },
+    "actor": {
+      "anyOf": [
+        {
+          "enum": [
+            "agent",
+            "owner",
+            "schedule",
+            "migration"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Actor"
+    },
+    "authorized_by": {
+      "anyOf": [
+        {
+          "const": "owner",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Authorized By"
+    },
+    "source": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Source"
+    }
+  },
+  "required": [
+    "schema_version",
+    "entry_id",
+    "at",
+    "host_id",
+    "provider",
+    "unit",
+    "kind",
+    "amount",
+    "quote_id",
+    "subject_id",
+    "request_id",
+    "reservation_id",
+    "assumed",
+    "actor",
+    "authorized_by",
+    "source"
+  ],
+  "title": "SpendEntryModel",
+  "type": "object"
+}

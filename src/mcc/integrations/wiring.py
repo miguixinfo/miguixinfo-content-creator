@@ -1,0 +1,71 @@
+"""Builds the integrations adapters. Only `cli` calls this."""
+
+import os
+import time
+from datetime import UTC, datetime
+from decimal import Decimal
+
+import typer
+
+from mcc.integrations.adapters.inbound.commands import budget_app
+from mcc.integrations.adapters.outbound.ledger import project_ledger, spend_schema
+from mcc.integrations.application.gate import BudgetGrant, Gate
+from mcc.shared.api import Actor, CommandResult, SchemaDocument
+from mcc.workspace.api import note_change
+
+_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _new_id(prefix: str) -> str:
+    """A ULID: 48 bits of time and 80 random ones."""
+    number = (time.time_ns() // 1_000_000 << 80) | int.from_bytes(os.urandom(10))
+    return f"{prefix}_" + "".join(_ALPHABET[(number >> s) & 31] for s in range(125, -1, -5))
+
+
+def _gate() -> Gate:
+    return Gate(project_ledger, _now, _new_id, note_change)
+
+
+def reserve_budget(
+    project_id: str,
+    provider: str,
+    unit: str,
+    amount: float | Decimal,
+    subject_id: str,
+    request_id: str,
+) -> BudgetGrant:
+    return _gate().reserve(project_id, provider, unit, amount, subject_id, request_id)
+
+
+def use_grant(
+    grant: BudgetGrant, project_id: str, provider: str, unit: str, amount: float | Decimal
+) -> None:
+    _gate().use(grant, project_id, provider, unit, amount)
+
+
+def settle_grant(grant: BudgetGrant, cost: float | Decimal | None) -> None:
+    _gate().settle(grant, cost)
+
+
+def release_grant(grant: BudgetGrant) -> None:
+    _gate().release(grant)
+
+
+def budget_commands() -> typer.Typer:
+    def status(project_id: str) -> CommandResult:
+        return _gate().status(project_id)
+
+    def approve(
+        project_id: str, quote_id: str, source: str, actor: Actor, request_id: str, dry_run: bool
+    ) -> CommandResult:
+        return _gate().approve(project_id, quote_id, source, actor, request_id, dry_run)
+
+    return budget_app(status, approve)
+
+
+def contract_documents() -> tuple[SchemaDocument, ...]:
+    return (spend_schema(),)

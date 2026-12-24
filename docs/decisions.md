@@ -433,3 +433,23 @@ Con esas cifras se ajusta la espera de AD-14.
   - Una afirmación descartada no vuelve del revés en el mismo aprendizaje (`swapped_claim`).
   - Pregunta abierta para el arquitecto: la cabecera y la plantilla no declaran qué opciones afirma un aprendizaje, así
     que `--better` y `--than` no se pueden contrastar con ellas. ¿Deben declararse al crear la ficha?
+
+- 2026-12-24 — Historia 4.3, pasos 1 y 2: la puerta de gasto (credenciales y voz van en una segunda PR).
+  - `mcc.workspace.api.project_turn(project, "spend", writes)` toma el turno del proyecto (el mismo que
+    `project.yaml`), lee los topes y el estado y añade líneas a `spend/<yyyymm>-<host_id>.jsonl`.
+  - Fachada de `mcc.integrations`: `estimate_credits`, `reserve_budget`, `use_grant` (la llama el adaptador de pago
+    justo antes de enviar), `settle_grant` (con `None` si la respuesta no trae coste o se pierde) y `release_grant`.
+    La concesión vive solo en el proceso, no se copia y exige la misma cantidad.
+  - Ante la duda, no se gasta. Una línea cortada se tolera en `budget status` (avisa y deja 0 disponible), pero
+    deniega cualquier concesión (INV-5.7). Las líneas nunca se reescriben: la arregla una persona.
+  - Tras escribir la reserva se releen todos los libros y se retira si ya no cabe. Así, dos máquinas que ven sus
+    archivos no pasan del tope a la vez (pueden rechazar las dos). La ventana que queda es la de SP-13: un archivo
+    que aún no ha llegado. No se deja margen reservado para esa ventana.
+  - Una aprobación puntual vale aunque no haya tope (AD-11), pero no con pausa, archivo, `PAUSE` ni un libro en duda.
+    Vale para el mismo `subject_id`, hasta la cantidad del presupuesto; si el gasto cabe en el tope, no se consume.
+    Si la reserva se libera, la aprobación sigue en pie. Cada presupuesto se aprueba una sola vez.
+  - Un `request_id` con una reserva no liberada no se vuelve a reservar.
+  - El estimado cuenta unidades UTF-16 (un emoji vale 2). Falta contrastarlo con la cifra real (SP-14).
+  - Códigos que la historia no listaba: `SPENDING_BLOCKED` y `GRANT_REJECTED` (6). `mcc.workspace.api.ProjectChange`
+    admite `source`.
+

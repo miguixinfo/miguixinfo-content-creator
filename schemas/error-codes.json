@@ -126,6 +126,18 @@
     },
     "THRESHOLD_NOT_MET": {
       "exit_code": 3
+    },
+    "BUDGET_REQUIRED": {
+      "exit_code": 6
+    },
+    "SPENDING_BLOCKED": {
+      "exit_code": 6
+    },
+    "GRANT_REJECTED": {
+      "exit_code": 6
+    },
+    "QUOTE_NOT_FOUND": {
+      "exit_code": 4
     }
   }
 }

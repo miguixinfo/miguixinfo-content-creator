@@ -4,12 +4,11 @@ A machine appends only to its own files, so no rule depends on appends across ma
 """
 
 import json
-import os
-import stat
 from datetime import UTC, datetime
 from pathlib import Path
 
 from mcc.shared.api import Event
+from mcc.workspace.adapters.outbound.lines import append_line
 from mcc.workspace.adapters.outbound.manifest_models import EventModel
 from mcc.workspace.adapters.outbound.manifests import Disk, is_writable_inside
 from mcc.workspace.domain.project import EVENTS, SCHEMA_VERSION
@@ -28,23 +27,7 @@ class FileEventLog:
         target = self._folder / EVENTS / f"{day}-{event.host_id}.jsonl"
         if not is_writable_inside(self._folder, target):
             raise PermissionError(f"the history cannot be written: {target}")
-        target.parent.mkdir(exist_ok=True)
-        # Never through a link, and a pipe never blocks.
-        flags = os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
-        handle = os.open(target, flags, 0o644)
-        try:
-            status = os.fstat(handle)
-            if not stat.S_ISREG(status.st_mode):
-                raise OSError(f"not a regular file: {target}")
-            line = _line(event)
-            # A line that was cut short must not swallow this one.
-            if status.st_size and os.pread(handle, 1, status.st_size - 1) != b"\n":
-                line = b"\n" + line
-            if os.write(handle, line) != len(line):
-                raise OSError(f"the line was not written whole: {target}")
-            self._disk.sync(handle)
-        finally:
-            os.close(handle)
+        append_line(target, _line(event), self._disk)
 
 
 def _line(event: Event) -> bytes:

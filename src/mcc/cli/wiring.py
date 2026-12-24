@@ -15,6 +15,7 @@ from mcc.cli.adapters.outbound.skill_folders import SkillFolders
 from mcc.cli.application.doctor import run_doctor
 from mcc.cli.application.skills import SkillLinksCheck, lint_skills
 from mcc.cli.application.version import report_version
+from mcc.integrations import wiring as integrations
 from mcc.migration import wiring as migration
 from mcc.shared.api import CommandResult, SchemaDocument
 from mcc.shared.wiring import contract_documents as shared_documents
@@ -44,6 +45,7 @@ def create_app() -> typer.Typer:
             "account": workspace.account_commands(),
             "asset": workspace.asset_commands(),
             "brain": brain.brain_commands(project_root),
+            "budget": integrations.budget_commands(),
             "config": workspace.config_commands(),
             "index": workspace.index_commands(),
             "migrate": migration.migrate_commands(project_root),
@@ -60,7 +62,11 @@ def contract_documents() -> tuple[SchemaDocument, ...]:
 
 
 def _module_documents() -> tuple[SchemaDocument, ...]:
-    return (*workspace.contract_documents(), *brain.contract_documents())
+    return (
+        *workspace.contract_documents(),
+        *brain.contract_documents(),
+        *integrations.contract_documents(),
+    )
 
 
 def _doctor(profile: str) -> CommandResult:
