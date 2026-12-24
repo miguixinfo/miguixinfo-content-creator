@@ -1,4 +1,4 @@
-.PHONY: check contracts media-guard gitleaks hooks
+.PHONY: check contracts media-guard gitleaks hooks studio
 .DEFAULT_GOAL := check
 
 PYTHON ?= uv run --locked python
@@ -22,6 +22,11 @@ hooks:
 	uv sync --locked --inexact
 	$(MAKE) gitleaks
 	uv run --locked lefthook install
+
+# What the `studio` CI job runs: the compositions in a real Chrome, with the network blocked.
+# It needs `npm ci --prefix studio`, Node >= 22.19 and Chrome (MCC_CHROME_PATH, or the usual places).
+studio:
+	uv run --locked pytest -m chrome tests/chrome
 
 # What the `python` CI job runs; it includes the `contracts` job.
 # lint-imports goes first, so that a forbidden import is reported by its contract name.

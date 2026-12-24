@@ -487,7 +487,7 @@ une guion, tiempos, voz, piezas y escenas. Solo escribe en la carpeta de trabajo
   `data.inputs`: guion, escenas, tiempos, los cuatro archivos montados, el motor, la plantilla, las piezas,
   `package.json` y `package-lock.json`. No intervienen rutas absolutas, fechas ni idioma.
 - Códigos: `VIDEO_NOT_FOUND` (4), `SCRIPT_INVALID` (3), `COMPOSITION_INVALID` (3: motor o pieza que no existen, con los
-  disponibles; formato distinto al del vídeo; archivo que falta, con `details.path`; tiempos o audio de otro guion;
+  disponibles, o piezas que `studio/pieces.json` declara incompatibles; formato distinto al del vídeo; archivo que falta, con `details.path`; tiempos o audio de otro guion;
   escenas que cortarían la página; un enlace), `MANIFEST_INVALID` (3), `TOOL_MISSING` (7, sin `npm ci` en `studio/`) y
   `WORK_DIR_NOT_USABLE` (3). Aviso `TAKE_NOT_CLEAN` si la toma montada no pasó la revisión.
 

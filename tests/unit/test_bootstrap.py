@@ -15,12 +15,14 @@ SCRIPT = ROOT / "scripts" / "bootstrap.sh"
 WORKFLOWS = ROOT / ".github" / "workflows"
 
 
-def run_bootstrap(tmp_path: Path, doctor_exit: int) -> tuple[int, list[str]]:
+def run_bootstrap(
+    tmp_path: Path, doctor_exit: int, tools_present: tuple[str, ...] = ("uv", "make", "git", "npm")
+) -> tuple[int, list[str]]:
     """Run the script with every tool replaced by a stub that records its call."""
     tools = tmp_path / "tools"
     tools.mkdir()
     calls = tmp_path / "calls"
-    for name in ("uv", "make", "git"):
+    for name in tools_present:
         code = f'case "$*" in *doctor*) exit {doctor_exit} ;; esac\n' if name == "uv" else ""
         stub = f'#!/bin/sh\necho "{name} $*" >> "{calls}"\n{code}exit 0\n'
         (tools / name).write_text(stub, encoding="utf-8")
@@ -47,6 +49,7 @@ def test_bootstrap_sets_up_the_hooks_and_ends_with_the_doctor(
 
     assert calls == [
         "make hooks",
+        "npm ci --prefix studio",
         "uv sync --locked --extra review",
         "uv run --locked python -m scripts.review_model",
         "uv run --locked mcc doctor",
@@ -122,3 +125,10 @@ def test_gate_does_not_wait_for_macos() -> None:
     ci = workflow("ci.yml")
 
     assert "macos" not in yaml.safe_dump(ci["jobs"])
+
+
+def test_without_npm_the_bootstrap_warns_and_goes_on(tmp_path: Path) -> None:
+    code, calls = run_bootstrap(tmp_path, 0, tools_present=("uv", "make", "git"))
+
+    assert code == 0
+    assert not any(call.startswith("npm") for call in calls)

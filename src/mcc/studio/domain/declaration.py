@@ -16,6 +16,7 @@ def check_declaration(
     pieces: object,
     engines: Sequence[str],
     available: Sequence[str],
+    incompatible: Sequence[Sequence[str]] = (),
 ) -> None:
     """`engine` and `pieces` as written in the file; what is not a name or a list of names is
     left for the validation of the script."""
@@ -25,6 +26,7 @@ def check_declaration(
     if not unknown_engine and not unknown:
         repeated = sorted({name for name in names if names.count(name) > 1})
         if not repeated:
+            _check_together(path, names, incompatible, engines, available)
             return
         raise _error(path, f"declara dos veces la pieza {_listed(repeated)}", engines, available)
     wrong = []
@@ -33,6 +35,22 @@ def check_declaration(
     if unknown:
         wrong.append(f"la pieza {_listed(unknown)}")
     raise _error(path, f"declara {' y '.join(wrong)}, que no existe", engines, available)
+
+
+def _check_together(
+    path: str,
+    names: Sequence[str],
+    incompatible: Sequence[Sequence[str]],
+    engines: Sequence[str],
+    available: Sequence[str],
+) -> None:
+    """The pieces share one scope: some define the same names and the page would not run."""
+    for group in incompatible:
+        if set(group) <= set(names):
+            listed = " y ".join(f"«{name}»" for name in group)
+            raise _error(
+                path, f"declara juntas {listed}, que no pueden ir juntas", engines, available
+            )
 
 
 def _listed(names: Sequence[str]) -> str:

@@ -1,9 +1,11 @@
 """The composition folders: `<MCC_SCRATCH_DIR>/studio/<project>/<video>/<fingerprint>/`."""
 
+import fcntl
 import os
 import shutil
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 
 from mcc.shared.api import WORK_DIR_NOT_USABLE, CommandError
@@ -26,27 +28,33 @@ class ScratchCompositions:
         parent = target.parent
         try:
             self._made(parent)
-            if target.is_symlink():
-                raise _unusable(target)
-            if _holds(target, files):
-                return False
-            aside = Path(tempfile.mkdtemp(dir=parent, prefix=".new."))
-            try:
-                for name, content in files.items():
-                    file = aside / name
-                    file.parent.mkdir(exist_ok=True)
-                    file.write_bytes(content)
-                try:
-                    _swap(aside, target)
-                except OSError:
-                    # Another order put the same composition there in the meantime.
-                    if not _holds(target, files):
-                        raise
-                    return False
-            finally:
-                shutil.rmtree(aside, ignore_errors=True)
+            # One order at a time for the compositions of a video, so that the target is
+            # still what it was found to be when it is replaced.
+            with _locked(parent):
+                return self._place(target, files)
         except (OSError, RuntimeError) as error:
             raise _unusable(target) from error
+
+    def _place(self, target: Path, files: Mapping[str, bytes]) -> bool:
+        if target.is_symlink():
+            raise _unusable(target)
+        if _holds(target, files):
+            return False
+        aside = Path(tempfile.mkdtemp(dir=target.parent, prefix=".new."))
+        try:
+            for name, content in files.items():
+                file = aside / name
+                file.parent.mkdir(exist_ok=True)
+                file.write_bytes(content)
+            try:
+                _swap(aside, target)
+            except OSError:
+                # Whatever does not take the lock put the same composition there.
+                if not _holds(target, files):
+                    raise
+                return False
+        finally:
+            shutil.rmtree(aside, ignore_errors=True)
         return True
 
     def _made(self, folder: Path) -> None:
@@ -59,6 +67,17 @@ class ScratchCompositions:
             level.mkdir(exist_ok=True)
             if level.is_symlink():
                 raise _unusable(level)
+
+
+@contextmanager
+def _locked(folder: Path) -> Iterator[None]:
+    """An exclusive lock on the folder itself: no lock file is left behind."""
+    handle = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(handle)
 
 
 def _swap(new: Path, target: Path) -> None:

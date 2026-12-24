@@ -30,6 +30,14 @@ fi
 # stdout only carries the document of the doctor.
 make hooks >&2
 
+# The packages of the studio (`mcc video compose` and its tests in Chrome). Node is installed
+# by hand; without it everything else works, so it only warns.
+if command -v npm >/dev/null; then
+  npm ci --prefix studio >&2 || echo "bootstrap: no se han instalado las dependencias de studio/" >&2
+else
+  echo "bootstrap: falta Node 22.19 o más; studio/ queda sin dependencias" >&2
+fi
+
 # The model that listens to the voices (`mcc voice review`): the extra and about 430 MB, from
 # GitHub, with its SHA-256 checked. Without it everything else works, so a failure only warns.
 # `make check` keeps it; a `uv sync` without `--inexact` removes it.

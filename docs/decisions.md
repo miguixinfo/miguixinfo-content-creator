@@ -295,6 +295,25 @@ posteriores están en
   - El motor y las piezas se comprueban antes que el resto del guion, para listar los disponibles; el esquema del guion
     sigue admitiendo solo `v1`.
   - `noche` y `loteria` no pueden declararse juntas (las dos definen `mil`); hoy tampoco se unían.
+- 2026-12-24 — Historia 4.6, paso 3 (pruebas en Chrome, trabajo `studio` de la CI y `doctor`).
+  - **Las escenas (`scenes.js`) y las piezas son código de confianza:** lo escribe el agente o está en git, se ejecuta en
+    el navegador y podría cargar recursos remotos. `mcc` no lo analiza. La barrera es el bloqueo de red del navegador:
+    lo hacen las pruebas en Chrome y **debe hacerlo el render (historia 8)**. El guion, en cambio, entra como dato.
+  - El trabajo `studio` de `ci.yml`, también en `gate`, lo autorizó Miguel (2026-12-24). Usa el Chrome de la imagen del
+    ejecutor (`MCC_CHROME_PATH`), Node 22.24.0 y `uv`, porque las composiciones las monta `mcc`. No descarga navegadores.
+  - Las pruebas son `pytest` (marca `chrome`, `make studio`) con un guion de Node que usa el `puppeteer-core` que
+    HyperFrames fija en el lock. `make check` las excluye. `factory.yml` no cambia: añadir `studio` a sus `make_targets`
+    necesita a Miguel.
+  - **E04-REQ-06.1:** `mcc` solo monta voces con tiempos por palabra (`timings.json` los exige). El reparto por longitud
+    es del motor y se prueba quitando esos tiempos a una página montada.
+  - El guion no admite U+2028 (`SCRIPT_INVALID`); el texto de la página se prueba también con él.
+  - `studio/pieces.json` declara las piezas incompatibles. No entra en la huella: no cambia lo que se dibuja.
+  - Las composiciones de un mismo vídeo se escriben de una en una (`flock` sobre su carpeta).
+  - `doctor --profile studio` exige Node ≥ 22.19, Chrome y `studio/node_modules` igual al lock (código 7). Si
+    `MCC_CHROME_PATH` no sirve, no se busca otro navegador.
+  - E04-REQ-07.7, comprobación local con el vídeo 20 y la voz de la caché (sin llamadas al proveedor): `index.html` es
+    idéntico byte a byte al de `montar.sh` y los fotogramas de 1,5, 7, 13, 21 y 27 s coinciden. Los tiempos de ambas
+    páginas son los de `mcc`; `voz.py` no se ejecutó.
 
 ## Resultados de spikes
 

@@ -1,6 +1,7 @@
 """Composition root of the `mcc` command."""
 
 import io
+import os
 import platform
 import sys
 from collections.abc import Sequence
@@ -86,6 +87,7 @@ def _doctor(profile: str) -> CommandResult:
         *workspace.health_checks(),
         *media.health_checks(process_runner()),
         *voice.health_checks(),
+        *studio.health_checks(process_runner(), project_root, os.environ),
     )
     return run_doctor(checks, profile, platform.system())
 

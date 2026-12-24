@@ -35,7 +35,7 @@ uv run mcc --version --human
 scripts/bootstrap.sh
 ```
 
-Instala lo que falte (Python, dependencias, gitleaks y hooks) y termina con `mcc doctor`. `git`, `make` y uv
+Instala lo que falte (Python, dependencias, gitleaks, hooks y, si hay Node, las de `studio/`) y termina con `mcc doctor`. `git`, `make` y uv
 deben estar ya en el sistema: si falta uv, el script se detiene y dice cómo instalar la versión fijada.
 
 ```bash
@@ -43,8 +43,9 @@ uv run mcc doctor --human
 ```
 
 `mcc doctor` no usa la red. Lista cada comprobación del perfil (`--profile`, por defecto `core`: uv,
-Python 3.13, git, lefthook, gitleaks y hooks; `studio`: ffmpeg, sus filtros y, como aviso, el modelo que revisa la voz) y, si algo falla, la orden para
-instalarlo en tu sistema. Los tests de audio necesitan ffmpeg.
+Python 3.13, git, lefthook, gitleaks y hooks; `studio`: ffmpeg, sus filtros, Node ≥ 22.19, Chrome —`MCC_CHROME_PATH` o los sitios habituales—,
+`studio/node_modules` y, como aviso, el modelo que revisa la voz) y, si algo falla, la orden para instalarlo en tu
+sistema. `make studio` prueba las composiciones en Chrome. Los tests de audio necesitan ffmpeg.
 Si falta una herramienta obligatoria sale con código 7 (`TOOL_MISSING`). Los hooks sin instalar son solo un
 aviso (`make hooks`).
 

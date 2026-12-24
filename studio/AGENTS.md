@@ -8,6 +8,8 @@ en el almacén (AD-17).
 engine/v1/motor.js   motor v1: subtítulos, planetas, utilidades y `montar()`
 pieces/noche.js      luna, cielo y pueblo nevado
 pieces/loteria.js    bola, bombo, décimo y nieve
+pieces.json          piezas que no pueden ir juntas
+tests/probe.mjs      abre composiciones en Chrome sin red y dice qué dibujan
 templates/v1.html    la página que une todo
 package.json         hyperframes, gsap y la tipografía, con versiones exactas y su lock
 ```
@@ -18,7 +20,16 @@ package.json         hyperframes, gsap y la tipografía, con versiones exactas y
   corrigen. Un cambio visible es el motor `v2`; una pieza nueva es una PR. `tests/unit/test_studio.py` guarda sus huellas.
 - Nada de medios, fuentes ni binarios en git, y nada de red: ni CDN ni fuentes remotas. GSAP y la tipografía salen de npm.
 - Todo lo que cambia entre fotogramas se calcula con el tiempo: sin `Math.random`, sin reloj (SP-4).
-- Las dependencias se instalan con `npm ci --prefix studio`. `mcc` nunca las instala.
+- Las dependencias se instalan con `npm ci --prefix studio` (lo hace `scripts/bootstrap.sh`). `mcc` nunca las instala;
+  `mcc doctor --profile studio` dice si faltan Node, Chrome o las dependencias.
+- **Cuidado:** `firma()` de `pieces/loteria.js` firma como `@gravedad.opcional`. Las escenas de otra cuenta no deben
+  llamarla; una pieza con la firma como parámetro queda para más adelante.
+
+## Pruebas en Chrome
+
+`make studio` monta composiciones inventadas y las abre en Chrome con la red bloqueada (`tests/chrome/`, con
+`studio/tests/probe.mjs`). Necesita Node 22.19 o más, Chrome (`MCC_CHROME_PATH` o los sitios habituales) y las
+dependencias; si falta algo, fallan, no se saltan. `make check` no las ejecuta: en la CI las corre el trabajo `studio`.
 
 ## Montar un vídeo
 
@@ -31,5 +42,5 @@ package.json         hyperframes, gsap y la tipografía, con versiones exactas y
 
 La tipografía es `library/assets/f.woff2` del proyecto si existe; si no, la de npm.
 
-Cada pieza declarada se antepone a las escenas, en su orden, como hacía `cat`. `noche` y `loteria` definen las dos
-`mil`: se declara una u otra, no las dos.
+Cada pieza declarada se antepone a las escenas, en su orden, como hacía `cat`. Las que no caben en la misma página se
+anotan en `pieces.json` y el guion que las junta se rechaza: `noche` y `loteria` definen las dos `mil`.
