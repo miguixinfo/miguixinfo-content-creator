@@ -157,6 +157,30 @@ def test_contract_matches_the_repository() -> None:
     assert contract_errors(contract, ROOT) == []
 
 
+def test_contract_declares_the_python_component() -> None:
+    python = load_contract()["components"]["python"]
+
+    assert python["paths"] == [
+        "src/mcc/",
+        "tests/",
+        "scripts/",
+        "schemas/",
+        ".claude/hooks/",
+        "pyproject.toml",
+        "uv.lock",
+        "release-please-config.json",
+        ".release-please-manifest.json",
+        ".github/dependabot.yml",
+        ".github/pull_request_template.md",
+    ]
+    assert python["make_targets"] == ["check", "contracts", "media-guard", "hooks", "gitleaks"]
+
+
+@pytest.mark.parametrize("command", ["make hooks", "make contracts"])
+def test_agents_file_cites_the_local_commands(command: str) -> None:
+    assert command in (ROOT / "AGENTS.md").read_text("utf-8")
+
+
 def test_contract_names_missing_path_and_target(tmp_path: Path) -> None:
     (tmp_path / "Makefile").write_text("check:\n\ttrue\n", "utf-8")
     contract = {"components": {"probe": {"paths": ["absent/"], "make_targets": ["deploy"]}}}

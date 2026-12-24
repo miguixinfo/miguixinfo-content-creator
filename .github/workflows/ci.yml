@@ -2,6 +2,8 @@ name: ci
 
 on:
   pull_request:
+    # `edited`: changing the title or the body checks `pr-policy` again.
+    types: [opened, edited, synchronize, reopened]
   push:
     branches: [main]
 
@@ -48,13 +50,21 @@ jobs:
   security:
     uses: miguixinfo/miguixinfo-software-factory/.github/workflows/security.yml@v1
 
+  # A story that exists and a Conventional Commit title. On main it succeeds without checking.
+  # The script reads the event file: PR text never goes through the shell.
+  pr-policy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -m scripts.check_pr
+
   # Only required status check. Every other job must be listed in `needs` and in the script call.
   gate:
-    needs: [python, contracts, media-guard, security]
+    needs: [python, contracts, media-guard, security, pr-policy]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - run: python3 scripts/check_gate.py python contracts media-guard security
+      - run: python3 scripts/check_gate.py python contracts media-guard security pr-policy
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
