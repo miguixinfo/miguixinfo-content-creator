@@ -9,6 +9,7 @@ from mcc.shared.api import Actor, CommandResult
 from mcc.workspace.application.permissions import Order
 from mcc.workspace.application.videos import Fact
 from mcc.workspace.domain.approval import Approver
+from mcc.workspace.domain.index import DEFAULT_LIMIT, MAX_LIMIT, Query
 from mcc.workspace.domain.video import Aspect, LengthClass, NewVideo, VideoKind, VideoStatus
 
 VideoId = Annotated[str, typer.Argument(help="Identificador `vid_…` del vídeo.")]
@@ -25,6 +26,7 @@ def video_app(
     set_hypothesis: Callable[[Order, str, str, str], CommandResult],
     approve: Callable[[Order, str, str, Approver, str | None], CommandResult],
     reject: Callable[[Order, str, str], CommandResult],
+    list_videos: Callable[[Query, str | None], CommandResult],
 ) -> typer.Typer:
     app = typer.Typer(rich_markup_mode=None, help="Vídeos de un proyecto.")
 
@@ -75,6 +77,28 @@ def video_app(
             variable,
         )
         return create(Order(project_id, actor, _request_id(context), dry_run), new)
+
+    @app.command("list")
+    def list_command(
+        project_id: Annotated[
+            str | None, typer.Option("--project", help="Solo los de este proyecto.")
+        ] = None,
+        account_id: Annotated[
+            str | None, typer.Option("--account", help="Solo los que publica esta cuenta.")
+        ] = None,
+        status: Annotated[
+            VideoStatus | None, typer.Option("--status", help="Solo los de este estado.")
+        ] = None,
+        limit: Annotated[
+            int, typer.Option("--limit", min=1, max=MAX_LIMIT, help="Vídeos por página.")
+        ] = DEFAULT_LIMIT,
+        cursor: Annotated[
+            str | None, typer.Option("--cursor", help="`next_cursor` de la página anterior.")
+        ] = None,
+    ) -> CommandResult:
+        """Lista los vídeos que cumplen todos los filtros."""
+        wanted = None if status is None else status.value
+        return list_videos(Query(project_id, account_id, wanted, limit=limit), cursor)
 
     @app.command("show")
     def show_command(video_id: VideoId, project_id: ProjectId) -> CommandResult:

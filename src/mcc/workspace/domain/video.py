@@ -14,6 +14,8 @@ from mcc.workspace.domain.project import SCHEMA_VERSION, Kind
 
 VIDEOS: Final = "videos"
 VIDEO_FILE: Final = "video.json"
+# One file per account that the video is published to.
+PUBLICATIONS: Final = "publications"
 VIDEO_ID_PATTERN: Final = r"^vid_[0-9A-HJKMNP-TV-Z]{26}$"
 # RFC 3339 with its offset: a date without a zone is forbidden.
 INSTANT_PATTERN: Final = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$"

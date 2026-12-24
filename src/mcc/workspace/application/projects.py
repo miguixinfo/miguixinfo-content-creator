@@ -65,6 +65,13 @@ class ManifestStore(Protocol):
         """`read`, keeping what `replace` needs to tell whether the file changed."""
         ...
 
+    def stamp(self, name: str) -> str | None:
+        """What tells a changed file from the one seen before, without reading it.
+
+        None if there is no file; empty while it is too recent to be trusted.
+        """
+        ...
+
     def replace(self, name: str, document: Mapping[str, Any], fingerprint: str) -> Written:
         """Swap in a valid manifest, only if the file is still the one read (E02-REQ-08).
 
@@ -100,6 +107,10 @@ class Manifests(Protocol):
 
     def video_folders(self, project_id: str) -> list[str]:
         """The folders of a project that hold a video manifest; raises when it cannot tell."""
+        ...
+
+    def publication_accounts(self, project_id: str, folder: str) -> list[str]:
+        """The accounts that have a publication of the video, in order."""
         ...
 
     def paused(self) -> bool:

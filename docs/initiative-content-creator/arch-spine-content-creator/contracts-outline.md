@@ -171,6 +171,20 @@ Progreso en stderr: `{"type":"progress","stage":"render","pct":42,"request_id":"
   posición. Lo incompleto sale con `INVALID_FACT` y `details.field` (`claim`, `sources.url`, `sources.date` o
   `checked_by`).
 
+Consulta e índice (historia 2.8):
+
+- `video list [--project] [--account] [--status] [--limit] [--cursor]`: `data.items[]` (`video_id`, `project_id`,
+  `slug`, `title`, `kind`, `status`, `length_class`, `aspect`, `reserve`, `revision`, `accounts[]` y `path`, la
+  carpeta del vídeo), en orden de proyecto y carpeta, y `data.next_cursor` (texto opaco o `null`). Los filtros se
+  cumplen todos. `--limit` va de 1 a 500 (50); fuera de ese margen, código 2. Un cursor que no vale da
+  `INVALID_IDENTIFIER`; un `--project` que no existe, `PROJECT_NOT_FOUND`; una cuenta sin vídeos, una lista vacía.
+- Lo que no se puede leer no sale en la lista y va en `warnings` con su código (`MANIFEST_INVALID`,
+  `SCHEMA_TOO_NEW` o `PATH_OUTSIDE_PROJECT`) y la ruta en `message`; la orden sale con 0. Con `--project`, un
+  `project.yaml` que no se puede leer es un error.
+- `index rebuild [--dry-run]`: `data.changed`, `data.videos` (cuántos quedan indexados) y `data.path`
+  (`MCC_STATE_DIR/index-<store_id>.sqlite`, o `null` si el almacén está vacío); `data.plan.rebuilds` en el ensayo.
+- Un `MCC_STATE_DIR` dentro del almacén da `WORK_DIR_NOT_USABLE`, igual que un índice que no se puede escribir.
+
 **`renders/vNNN.json`**: `render_id`, `version`, `kind` (`preview` o `final`), `parent_render_id`, `profile`,
 `inputs[]` (`path`, `sha256`), `engine`, `tools` (nombre y versión), `width`, `height`, `fps`, `duration_s`,
 `loudness_lufs`, `size_bytes`, `sha256`, `created_at`, `host_id`.

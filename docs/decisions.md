@@ -172,6 +172,24 @@ posteriores están en
     que venir de donde se da la orden (panel o mensaje del propietario), en E10/E05.
   - (b) `publishing.enabled` hoy solo se puede poner a mano.
 
+- 2026-12-24 — Historia 2.8, índice y consultas (lo añadido a contracts-outline.md está pendiente de que el
+  arquitecto lo confirme):
+  - Cada consulta recorre el almacén y solo vuelve a leer los `video.json` cuya huella de fichero ha cambiado: fecha y
+    tamaño, como pide la historia, más la fecha de cambio y el número de fichero, que delatan una reescritura que
+    conserve los otros dos. Un archivo escrito hace menos de 2 s (o con fecha futura) se vuelve a leer siempre. Los
+    `project.yaml` y las carpetas `publications/` se miran cada vez. Límite conocido: un montaje que sirva de su
+    caché una fecha y un tamaño viejos retrasa el cambio lo que dure esa caché; SP-13 no lo midió entre máquinas.
+  - Un manifiesto que no se puede leer no se guarda en el índice: se intenta y se avisa en cada orden.
+  - Todo acceso al índice va con el bloqueo de su archivo y sin WAL; una versión nueva se construye aparte y se
+    sustituye entera. Se rehace si falta, si no pasa `PRAGMA quick_check`, si cambian sus tablas o su versión, o si
+    una fila no tiene sentido. `INDEX_VERSION` sube cuando cambie lo que guarda o qué hace válido un manifiesto.
+    No se detecta una fila alterada a mano que siga teniendo sentido: `index rebuild` la corrige.
+  - El índice solo lo leen `video list` e `index rebuild`: aprobar, publicar, pausar y gastar leen los archivos.
+  - La cuenta de un vídeo es el nombre de cada `publications/<account_id>.json`; no se abre ni se comprueba que la
+    cuenta exista. Si la carpeta `publications/` es un enlace, el vídeo sale sin cuentas y con aviso.
+  - Un `store_id` que no sirva como nombre de archivo, o un almacén con proyectos y sin `store.json`, dan
+    `MANIFEST_INVALID`.
+
 ## Resultados de spikes
 
 Cada spike añade aquí su fecha, lo que se probó, el resultado y la decisión que sale de él.
