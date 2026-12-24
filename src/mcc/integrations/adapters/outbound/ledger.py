@@ -35,7 +35,7 @@ class SpendEntryModel(BaseModel):
     host_id: str = Field(min_length=1)
     provider: str = Field(min_length=1)
     unit: str = Field(min_length=1)
-    kind: Literal["quoted", "approved", "reserved", "settled", "released"]
+    kind: Literal["quoted", "approved", "reserved", "used", "settled", "released"]
     amount: float = Field(ge=0, le=spend.MAX_AMOUNT, allow_inf_nan=False)
     quote_id: str | None = Field(pattern="^quo" + _ID)
     subject_id: str | None
@@ -49,8 +49,8 @@ class SpendEntryModel(BaseModel):
     @model_validator(mode="after")
     def has_what_its_kind_needs(self) -> Self:
         closes = self.kind in ("settled", "released")
-        if closes is (self.reservation_id is None):
-            raise ValueError("solo un cierre lleva `reservation_id`, y lo necesita")
+        if (closes or self.kind == "used") is (self.reservation_id is None):
+            raise ValueError("solo un uso o un cierre lleva `reservation_id`, y lo necesita")
         if not closes and self.amount <= 0:
             raise ValueError("la cantidad debe ser mayor que cero")
         if self.kind in ("quoted", "approved") and self.quote_id is None:

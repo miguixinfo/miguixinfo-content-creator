@@ -38,6 +38,7 @@
         "quoted",
         "approved",
         "reserved",
+        "used",
         "settled",
         "released"
       ],

@@ -439,16 +439,35 @@ Con esas cifras se ajusta la espera de AD-14.
     `project.yaml`), lee los topes y el estado y añade líneas a `spend/<yyyymm>-<host_id>.jsonl`.
   - Fachada de `mcc.integrations`: `estimate_credits`, `reserve_budget`, `use_grant` (la llama el adaptador de pago
     justo antes de enviar), `settle_grant` (con `None` si la respuesta no trae coste o se pierde) y `release_grant`.
-    La concesión vive solo en el proceso, no se copia y exige la misma cantidad.
+    La concesión vive solo en el proceso, no se cambia ni se copia y exige la misma cantidad.
   - Ante la duda, no se gasta. Una línea cortada se tolera en `budget status` (avisa y deja 0 disponible), pero
     deniega cualquier concesión (INV-5.7). Las líneas nunca se reescriben: la arregla una persona.
   - Tras escribir la reserva se releen todos los libros y se retira si ya no cabe. Así, dos máquinas que ven sus
-    archivos no pasan del tope a la vez (pueden rechazar las dos). La ventana que queda es la de SP-13: un archivo
-    que aún no ha llegado. No se deja margen reservado para esa ventana.
+    archivos no pasan del tope a la vez (pueden rechazar las dos).
+  - **Límite conocido, pendiente de que Miguel lo acepte:** mientras dos máquinas no sincronicen (SP-13), cada una
+    dispone del tope entero; con tope 1.000, dos copias sin sincronizar gastaron 2.000. La cota es un tope completo por
+    máquina, no una operación de más (sustituye a lo que dicen las notas de la historia). No se deja margen
+    reservado. Posible trabajo futuro: una cuota del tope por máquina.
   - Una aprobación puntual vale aunque no haya tope (AD-11), pero no con pausa, archivo, `PAUSE` ni un libro en duda.
     Vale para el mismo `subject_id`, hasta la cantidad del presupuesto; si el gasto cabe en el tope, no se consume.
     Si la reserva se libera, la aprobación sigue en pie. Cada presupuesto se aprueba una sola vez.
   - Un `request_id` con una reserva no liberada no se vuelve a reservar.
+  - La concesión se ata a su reserva: cada paso relee la línea de esta máquina y la compara. El uso único lo da la
+    línea `used` del libro (`kind` nuevo), no el objeto. Sin ella no se ha podido enviar nada, y por eso la puerta
+    libera sola la reserva al usar la concesión con pausa, otro día de Madrid o la aprobación caducada (y, al
+    reservar, si la relectura la rechaza). Son las únicas liberaciones automáticas.
+  - Un presupuesto sin aprobar caduca a las 24 horas (ni la historia ni la arquitectura fijaban plazo).
+  - Si liquidar o liberar falla, la pista dice que la llamada puede haber salido y que no se repita.
+  - Un coste real mayor que lo reservado se anota entero, cuenta contra los topes y avisa (`SPEND_OVERRUN`). Una
+    cifra sin sentido o por encima del máximo admitido sigue contando como lo reservado (`assumed`).
+  - `budget approve` se fía de `--source` y de `--actor`: un agente puede aprobarse a sí mismo y queda escrito como
+    `authorized_by: owner`. Es la misma salvedad que `--by owner` en `video approve`: el control real tiene que venir
+    de donde se da la orden (E10/E05).
+  - El libro es un archivo local de la máquina del propietario. Borrar a mano una reserva junto con su uso y su cierre
+    no se detecta. Una línea válida inventada de gasto solo puede negar; una inventada de `released`, `settled` menor
+    o `approved` sí daría más margen: nada autentica las líneas.
+  - `project_turn` añade líneas sin mirar su esquema: un test de arquitectura deja que solo lo use el libro de gasto, y
+    añadir una vez terminado el turno lanza un error.
   - El estimado cuenta unidades UTF-16 (un emoji vale 2). Falta contrastarlo con la cifra real (SP-14).
   - Códigos que la historia no listaba: `SPENDING_BLOCKED` y `GRANT_REJECTED` (6). `mcc.workspace.api.ProjectChange`
     admite `source`.

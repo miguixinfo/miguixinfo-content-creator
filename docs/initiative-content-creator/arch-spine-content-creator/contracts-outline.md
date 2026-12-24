@@ -393,20 +393,30 @@ ULID), `at` (UTC, con `+00:00`), `host_id`, `provider`, `unit`, `kind`, `amount`
 aplican, `null`) y no se admite ninguno más. El mes del nombre es el de `at` en Europe/Madrid. Solo se añaden líneas.
 
 - `kind`: `quoted` (gasto rechazado, con su `quote_id`), `approved` (lleva `actor`, `authorized_by: owner` y
-  `source`), `reserved`, `settled` (`amount` es el coste real; con `assumed: true` no constó y es lo reservado) y
-  `released` (el proveedor no recibió o rechazó la petición). Un cierre nombra su reserva en `reservation_id`.
+  `source`), `reserved`, `used` (la concesión se gastó: la llamada puede haber salido), `settled` (`amount` es el coste
+  real, aunque pase de lo reservado; con `assumed: true` no constó y es lo reservado) y `released` (el proveedor no
+  recibió o rechazó la petición, o la puerta retira una reserva sin línea `used`). Un uso y un cierre nombran su
+  reserva en `reservation_id`; cada reserva admite uno de cada.
+- La concesión se ata a su reserva: usarla, liquidarla o liberarla relee esa línea, que debe ser de esta máquina y
+  coincidir en proyecto, servicio, unidad, cantidad y `subject_id`. Solo vale el día (Europe/Madrid) de su reserva y
+  mientras su aprobación, si la lleva, no tenga 24 horas; si no, se libera y se rechaza (`GRANT_REJECTED`).
+- Un presupuesto sin aprobar caduca a las 24 horas de `quoted`.
 - El gasto de un día o de un mes es lo liquidado más lo reservado sin cerrar de las reservas de ese día o mes de
   Europe/Madrid, sumando los libros de todas las máquinas. Una reserva sin cierre a las 24 horas cuenta como gastada.
 - Con una línea ilegible, repetida o incoherente, una fecha futura en más de 5 minutos o un archivo ajeno en `spend/`,
   no se concede nada (`MANIFEST_INVALID`, con `details.path` y `details.line`).
-- Cada reserva se relee con los libros de todas las máquinas y se retira si ya no cabe. Con dos máquinas que aún no ven
-  el archivo de la otra, el tope puede superarse como mucho en una operación por máquina.
+- Cada reserva se relee con los libros de todas las máquinas y se retira si ya no cabe.
+- **Límite conocido, pendiente de que Miguel lo acepte:** mientras dos máquinas no sincronicen sus libros, cada una
+  dispone del tope entero. El exceso no se limita a una operación: con tope 1.000, dos copias sin sincronizar gastaron
+  2.000 (10 × 100 cada una). La cota es un tope completo por máquina. Posible trabajo futuro, sin diseñar ni construir:
+  repartir el tope en una cuota por máquina.
 
 `mcc budget status --project <p>` no escribe nada: `data.date` (Madrid), `blocked` (`null`, `store_paused`,
 `project_paused` o `project_archived`), `items[]` (`provider`, `unit`, `day` y `month` con `cap`, `spent`, `reserved`
-y `remaining`; `assumed` del mes y `stale_reservations`), `quotes[]` (`quote_id`, `provider`, `unit`, `amount`,
+y `remaining`; `assumed` y `overrun` del mes y `stale_reservations`), `quotes[]` (`quote_id`, `provider`, `unit`, `amount`,
 `subject_id`, `state`: `pending`, `approved`, `expired` o `used`) y `problems[]` (`path`, `line`, `reason`). Con
-`blocked` o `problems`, `remaining` es 0. Avisos: `LEDGER_UNREADABLE` y `SPEND_ASSUMED`.
+`blocked` o `problems`, `remaining` es 0. Avisos: `LEDGER_UNREADABLE`, `SPEND_ASSUMED` y `SPEND_OVERRUN`
+(lo que el coste real pasó de lo reservado; liquidar la concesión devuelve el mismo aviso).
 
 `mcc budget approve <quote_id> --project <p> --source <origen> [--actor] [--dry-run]`: `data.changed`, `data.quote`
 (`quote_id`, `provider`, `unit`, `amount`, `subject_id`, `approved_at`, `expires_at`, `source`) y, en el ensayo,

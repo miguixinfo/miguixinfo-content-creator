@@ -1,15 +1,16 @@
 """No paid call without a grant, and a grant only for what fits (E04-REQ-03, INV-5).
 
-The order is reserve, call, settle. A reservation is written before the grant exists, and only
-an explicit release, for a request the provider never got or refused, takes it back.
+The order is reserve, use, call, settle. A reservation is written before the grant exists, and
+the grant is only as good as that line: every step reads it again. A release takes it back: the
+one asked for a request the provider never got or refused, or one of the gate itself while no
+`used` line exists, so that nothing can have been sent.
 
 The turn only holds back this machine. So after writing a reservation every ledger is read
 again and it is taken back if, with the others, it does not fit: of two machines that see each
-other's files, at most one keeps its grant. Lines that have not arrived yet are the one window
-left (SP-13).
+other's files, at most one keeps its grant. Machines that do not see each other's files yet
+each have the whole cap to themselves (SP-13).
 """
 
-import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -37,6 +38,7 @@ from mcc.workspace.api import ProjectChange, is_service_name
 
 LEDGER_UNREADABLE = "LEDGER_UNREADABLE"
 SPEND_ASSUMED = "SPEND_ASSUMED"
+SPEND_OVERRUN = "SPEND_OVERRUN"
 # Only Miguel approves; `--source` refers to the message where he decided.
 OWNER = "owner"
 _REASONS = {
@@ -45,34 +47,25 @@ _REASONS = {
     "project_archived": "El proyecto está archivado",
     "clock": "El reloj de esta máquina no da la zona horaria",
 }
+_MAYBE_SENT = (
+    "Puede que la llamada al proveedor ya se haya hecho: lo reservado sigue contando. "
+    "No la repitas; revisa el libro de gasto y la cuenta del proveedor."
+)
 
 
+@dataclass(frozen=True, slots=True)
 class BudgetGrant:
-    """Permission for one paid call. It lives only in this process and cannot be copied."""
+    """Permission for one paid call, not to be changed or copied.
 
-    def __init__(
-        self,
-        reservation_id: str,
-        project_id: str,
-        provider: str,
-        unit: str,
-        amount: Decimal,
-        subject_id: str,
-    ) -> None:
-        self.reservation_id = reservation_id
-        self.project_id = project_id
-        self.provider = provider
-        self.unit = unit
-        self.amount = amount
-        self.subject_id = subject_id
-        self._lock = threading.Lock()
-        self._used = False
+    What it says is checked against its reservation, and whether it was used is in the ledger.
+    """
 
-    def claim(self) -> bool:
-        """True only the first time."""
-        with self._lock:
-            first, self._used = not self._used, True
-            return first
+    reservation_id: str
+    project_id: str
+    provider: str
+    unit: str
+    amount: Decimal
+    subject_id: str
 
     def __reduce__(self) -> NoReturn:
         raise TypeError("a budget grant is neither copied nor stored")
@@ -135,10 +128,10 @@ class Gate:
                 book, reason = self._confirm(ledger, entry)
             except CommandError:
                 # Nothing was sent: the grant never existed.
-                ledger.append(self._close(ledger, entry, Kind.RELEASED, entry.amount))
+                ledger.append(self._follow(ledger, entry, Kind.RELEASED, entry.amount))
                 raise
             if reason is not None:
-                ledger.append(self._close(ledger, entry, Kind.RELEASED, entry.amount))
+                ledger.append(self._follow(ledger, entry, Kind.RELEASED, entry.amount))
                 self._require_budget(
                     ledger, book, project_id, provider, unit, value, subject_id, reason
                 )
@@ -157,7 +150,8 @@ class Gate:
         assert mine.request_id is not None
         _require_new(book, mine.request_id, mine.entry_id)
         if mine.quote_id is None:
-            return book, _over(ledger, book, mine.provider, mine.unit, Decimal(0), now)
+            # The day of the reservation, even if midnight passed since.
+            return book, _over(ledger, book, mine.provider, mine.unit, Decimal(0), mine.at)
         if any(e.quote_id == mine.quote_id and e != mine for e in book.live()):
             raise _grant_rejected("la aprobación ya se ha usado")
         return book, None
@@ -227,47 +221,75 @@ class Gate:
     ) -> None:
         """What the paid adapter calls right before sending (INV-5.3, INV-5.4).
 
-        Returns only for a grant of that very project, service and amount, not used before,
-        whose reservation still stands.
+        Returns only for a grant of that very project, service and amount, whose reservation in
+        the ledger of this machine says the same, is of today, is still approved and was never
+        used. The `used` line is on disk before it returns.
         """
         asked = (project_id, provider, unit, spend.as_amount(amount))
         if asked != (grant.project_id, grant.provider, grant.unit, grant.amount):
             raise _grant_rejected("es de otro proyecto, servicio o cantidad")
-        if not grant.claim():
-            raise _grant_rejected("ya se ha usado")
-        with self.ledgers(grant.project_id, True) as ledger:
-            book = _clean(ledger, self._now())
-            reserved = book.reservations.get(grant.reservation_id)
-            if reserved is None or grant.reservation_id in book.closes:
-                raise _grant_rejected("su reserva ya no está abierta")
+        with self.ledgers(project_id, True) as ledger:
+            now = self._now()
+            book = _clean(ledger, now)
+            reserved = _reservation(ledger, book, grant)
+            if reserved is None:
+                raise _grant_rejected("no corresponde a una reserva de esta máquina")
+            if reserved.entry_id in book.uses:
+                raise _grant_spent("ya se ha usado")
+            if reserved.entry_id in book.closes:
+                raise _grant_spent("su reserva ya está cerrada")
+            # No `used` line: nothing was sent with this grant, so releasing it is safe.
             if (reason := ledger.blocked()) is not None:
-                ledger.append(self._close(ledger, reserved, Kind.RELEASED, reserved.amount))
+                ledger.append(self._follow(ledger, reserved, Kind.RELEASED, reserved.amount))
                 raise _blocked(reason)
+            if (why := _lapsed(book, reserved, now)) is not None:
+                ledger.append(self._follow(ledger, reserved, Kind.RELEASED, reserved.amount))
+                raise CommandError(
+                    GRANT_REJECTED,
+                    f"La concesión de gasto no vale: {why}.",
+                    "No se ha llamado al proveedor y la reserva se ha liberado; "
+                    "pide una concesión nueva.",
+                )
+            ledger.append(self._follow(ledger, reserved, Kind.USED, reserved.amount))
 
-    def settle(self, grant: BudgetGrant, cost: float | Decimal | None) -> None:
-        """The real cost; None, or a figure that means nothing, counts the reserved one."""
+    def settle(self, grant: BudgetGrant, cost: float | Decimal | None) -> tuple[WarningInfo, ...]:
+        """The real cost; None, or a figure that means nothing, counts the reserved one.
+
+        A cost over the reserved one is recorded whole, and warned about.
+        """
         value = spend.as_amount(cost)
         amount = grant.amount if value is None else value
         self._finish(grant, Kind.SETTLED, amount, value is None)
+        if amount <= grant.amount:
+            return ()
+        return (_overrun(amount - grant.amount, grant.provider, grant.unit),)
 
     def release(self, grant: BudgetGrant) -> None:
         """Only when it is known that the provider did not get the request or refused it."""
         self._finish(grant, Kind.RELEASED, grant.amount, False)
 
     def _finish(self, grant: BudgetGrant, kind: Kind, amount: Decimal, assumed: bool) -> None:
-        with self.ledgers(grant.project_id, True) as ledger:
-            # Recording what happened does not need a clean ledger.
-            book = spend.open_book(*ledger.read(), self._now())
-            reserved = book.reservations.get(grant.reservation_id)
-            if reserved is None:
-                raise _grant_rejected("su reserva no está en el libro")
-            done = book.closes.get(grant.reservation_id)
-            if done is not None:
-                if (done.kind, done.amount) != (kind, amount):
-                    raise _grant_rejected("su reserva ya está cerrada de otra forma")
-                return
-            ledger.append(self._close(ledger, reserved, kind, amount, assumed))
-            grant.claim()
+        try:
+            with self.ledgers(grant.project_id, True) as ledger:
+                # Recording what happened does not need a clean ledger.
+                book = spend.open_book(*ledger.read(), self._now())
+                reserved = _reservation(ledger, book, grant)
+                if reserved is None:
+                    raise _grant_rejected("no corresponde a una reserva de esta máquina")
+                done = book.closes.get(reserved.entry_id)
+                if done is not None:
+                    if (done.kind, done.amount) != (kind, amount):
+                        raise _grant_rejected("su reserva ya está cerrada de otra forma")
+                    return
+                ledger.append(self._follow(ledger, reserved, kind, amount, assumed))
+        except CommandError as error:
+            # Whatever failed, the call may be out: no hint may lead to paying it twice.
+            raise CommandError(
+                error.code,
+                f"No se ha podido cerrar la reserva. {error.message}",
+                _MAYBE_SENT,
+                details=error.details,
+            ) from error
 
     def approve(
         self,
@@ -298,7 +320,7 @@ class Gate:
             if state == QuoteState.USED:
                 raise _not_approvable("Ese presupuesto ya se ha usado.")
             if state == QuoteState.EXPIRED:
-                raise _not_approvable("La aprobación de ese presupuesto ha caducado.")
+                raise _not_approvable("Ese presupuesto ha caducado.")
             approval = book.approvals.get(quote_id)
             changes = approval is None
             if approval is None:
@@ -387,6 +409,7 @@ class Gate:
                 "day": _period(used.day, daily, day_left),
                 "month": _period(used.month, monthly, month_left),
                 "assumed": spend.plain(used.assumed),
+                "overrun": spend.plain(used.overrun),
                 "stale_reservations": used.stale,
             }
             items.append(item)
@@ -398,6 +421,8 @@ class Gate:
                         "como gastados sin que conste su coste real.",
                     )
                 )
+            if used.overrun:
+                warnings.append(_overrun(used.overrun, provider, unit))
             lines.append(
                 f"{provider} ({unit}): quedan {spend.plain(day_left)} hoy y "
                 f"{spend.plain(month_left)} este mes."
@@ -448,7 +473,7 @@ class Gate:
         host_id = ledger.host_id or "dry-run"
         return Entry(self.new_id("spn"), now, host_id, provider, unit, kind, amount, **fields)
 
-    def _close(
+    def _follow(
         self,
         ledger: Ledger,
         reserved: Entry,
@@ -456,6 +481,7 @@ class Gate:
         amount: Decimal,
         assumed: bool = False,
     ) -> Entry:
+        """The use or the close of a reservation."""
         return self._entry(
             ledger,
             self._now(),
@@ -483,6 +509,37 @@ def _clean(ledger: Ledger, now: datetime) -> Book:
             details={"path": first.path, "line": first.line},
         )
     return book
+
+
+def _reservation(ledger: Ledger, book: Book, grant: BudgetGrant) -> Entry | None:
+    """The line behind a grant, if it was written by this machine and says the same."""
+    entry = book.reservations.get(grant.reservation_id)
+    if entry is None or entry.host_id != ledger.host_id:
+        return None
+    written = (entry.provider, entry.unit, entry.amount, entry.subject_id)
+    if written != (grant.provider, grant.unit, grant.amount, grant.subject_id):
+        return None
+    return entry
+
+
+def _lapsed(book: Book, reserved: Entry, now: datetime) -> str | None:
+    """A grant is for the day of its reservation and no longer than its approval (INV-5.5)."""
+    today = now.astimezone(spend.MADRID).date()
+    if reserved.at.astimezone(spend.MADRID).date() != today:
+        return "su reserva es de otro día"
+    if reserved.quote_id is not None:
+        approval = book.approvals.get(reserved.quote_id)
+        if approval is None or now - approval.at >= spend.APPROVAL_TTL:
+            return "la aprobación ha caducado"
+    return None
+
+
+def _overrun(amount: Decimal, provider: str, unit: str) -> WarningInfo:
+    return WarningInfo(
+        SPEND_OVERRUN,
+        f"El coste real de {provider} pasa en {spend.plain(amount)} {unit} de lo reservado; "
+        "cuenta entero contra los topes.",
+    )
 
 
 def _require_open(ledger: Ledger) -> None:
@@ -563,6 +620,11 @@ def _grant_rejected(why: str) -> CommandError:
         f"La concesión de gasto no vale: {why}.",
         "No se ha llamado al proveedor; pide una concesión nueva.",
     )
+
+
+def _grant_spent(why: str) -> CommandError:
+    """The grant already went its way, so a call may have been made with it."""
+    return CommandError(GRANT_REJECTED, f"La concesión de gasto no vale: {why}.", _MAYBE_SENT)
 
 
 def _not_approvable(message: str) -> CommandError:

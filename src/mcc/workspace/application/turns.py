@@ -55,12 +55,15 @@ class ProjectTurn:
     blocked: Callable[[], SendBlock | None]
     _group: str
     _lines: LineStore
+    _open: Callable[[], bool]
 
     def files(self) -> list[LineFile]:
         return self._lines.files(self._group)
 
     def append(self, month: str, line: bytes) -> None:
         """Adds `line` to the file of this machine for that `yyyymm`."""
+        if not self._open():
+            raise RuntimeError("the turn is over")
         if self.host_id is None:
             raise RuntimeError("a turn that only reads adds nothing")
         if len(month) != 6 or not (month.isascii() and month.isdigit()):
@@ -92,14 +95,20 @@ class Turns:
                 )
                 for entry in project["budgets"]
             }
-            yield ProjectTurn(
+            held = [True]
+            turn = ProjectTurn(
                 settings[HOST_ID].value if writes else None,
                 project["status"] == Status.ARCHIVED,
                 budgets,
                 _blocked(manifests, project["status"]),
                 group,
                 self.lines(store.path("")),
+                lambda: held[0],
             )
+            try:
+                yield turn
+            finally:
+                held[0] = False
 
 
 def _blocked(manifests: Manifests, status: str) -> Callable[[], SendBlock | None]:

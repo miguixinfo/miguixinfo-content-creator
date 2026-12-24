@@ -10,7 +10,7 @@ import typer
 from mcc.integrations.adapters.inbound.commands import budget_app
 from mcc.integrations.adapters.outbound.ledger import project_ledger, spend_schema
 from mcc.integrations.application.gate import BudgetGrant, Gate
-from mcc.shared.api import Actor, CommandResult, SchemaDocument
+from mcc.shared.api import Actor, CommandResult, SchemaDocument, WarningInfo
 from mcc.workspace.api import note_change
 
 _ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
@@ -47,8 +47,8 @@ def use_grant(
     _gate().use(grant, project_id, provider, unit, amount)
 
 
-def settle_grant(grant: BudgetGrant, cost: float | Decimal | None) -> None:
-    _gate().settle(grant, cost)
+def settle_grant(grant: BudgetGrant, cost: float | Decimal | None) -> tuple[WarningInfo, ...]:
+    return _gate().settle(grant, cost)
 
 
 def release_grant(grant: BudgetGrant) -> None:

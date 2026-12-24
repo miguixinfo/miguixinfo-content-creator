@@ -23,6 +23,8 @@ MAX_AMOUNT: Final = 1_000_000_000
 STEP: Final = Decimal("0.000001")
 CLOCK_SKEW: Final = timedelta(minutes=5)
 APPROVAL_TTL: Final = timedelta(hours=24)
+# A quote nobody approved in this time is no longer what Miguel was asked about.
+QUOTE_TTL: Final = timedelta(hours=24)
 # A reservation with no close after this long counts as spent.
 STALE_AFTER: Final = timedelta(hours=24)
 REFERENCE_PATTERN: Final = r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"
@@ -33,6 +35,8 @@ class Kind(StrEnum):
     QUOTED = "quoted"
     APPROVED = "approved"
     RESERVED = "reserved"
+    # The grant was spent: the call may be on its way. A reservation has one at most.
+    USED = "used"
     SETTLED = "settled"
     RELEASED = "released"
 
@@ -56,7 +60,7 @@ class Entry:
     subject_id: str | None = None
     # The key of the caller: the same one is never charged twice.
     request_id: str | None = None
-    # In a close, the `entry_id` of its reservation.
+    # In a use or a close, the `entry_id` of its reservation.
     reservation_id: str | None = None
     # A close whose cost nobody told: the reserved amount counts.
     assumed: bool = False
@@ -84,6 +88,7 @@ class Book:
     """The lines of every machine, told apart by what they are."""
 
     reservations: Mapping[str, Entry]
+    uses: Mapping[str, Entry]
     closes: Mapping[str, Entry]
     quotes: Mapping[str, Entry]
     approvals: Mapping[str, Entry]
@@ -102,6 +107,7 @@ def open_book(located: Iterable[Located], problems: Iterable[Problem], now: date
     found = list(problems)
     ordered = sorted(located, key=lambda item: (item.entry.at, item.entry.entry_id))
     reservations: dict[str, Entry] = {}
+    uses: dict[str, Entry] = {}
     closes: dict[str, Entry] = {}
     quotes: dict[str, Entry] = {}
     approvals: dict[str, Entry] = {}
@@ -131,7 +137,19 @@ def open_book(located: Iterable[Located], problems: Iterable[Problem], now: date
             later.append(item)
     for item in later:
         entry = item.entry
-        if entry.kind in CLOSES:
+        if entry.kind == Kind.USED:
+            key = entry.reservation_id or ""
+            reserved = reservations.get(key)
+            if reserved is None or (_service(reserved), reserved.amount) != (
+                _service(entry),
+                entry.amount,
+            ):
+                wrong(item, "usa una reserva que no está en el libro")
+            elif key in uses:
+                wrong(item, "la reserva ya estaba usada")
+            else:
+                uses[key] = entry
+        elif entry.kind in CLOSES:
             key = entry.reservation_id or ""
             reserved = reservations.get(key)
             if reserved is None or _service(reserved) != _service(entry):
@@ -148,7 +166,7 @@ def open_book(located: Iterable[Located], problems: Iterable[Problem], now: date
             else:
                 # Two machines may both record it; the first one counts.
                 approvals.setdefault(key, entry)
-    return Book(reservations, closes, quotes, approvals, tuple(found))
+    return Book(reservations, uses, closes, quotes, approvals, tuple(found))
 
 
 def _service(entry: Entry) -> tuple[str, str]:
@@ -177,13 +195,15 @@ class Usage:
     # Of the month: what counts because nobody told the real cost.
     assumed: Decimal = Decimal(0)
     stale: int = 0
+    # Of the month: what the real costs went over what was reserved.
+    overrun: Decimal = Decimal(0)
 
 
 def usage(book: Book, provider: str, unit: str, now: datetime) -> Usage:
     """A cost belongs to the day it was reserved. A later day than today counts as today."""
     today = now.astimezone(MADRID).date()
     day, month = Period(), Period()
-    assumed, stale = Decimal(0), 0
+    assumed, overrun, stale = Decimal(0), Decimal(0), 0
     for entry in book.live():
         if _service(entry) != (provider, unit):
             continue
@@ -198,9 +218,10 @@ def usage(book: Book, provider: str, unit: str, now: datetime) -> Usage:
         if reserved_on >= today:
             day = day.add(amount, is_spent)
         stale += old
+        overrun += max(amount - entry.amount, Decimal(0))
         if old or (close is not None and close.assumed):
             assumed += amount
-    return Usage(day, month, assumed, stale)
+    return Usage(day, month, assumed, stale, overrun)
 
 
 def over_cap(used: Usage, daily: Decimal, monthly: Decimal, amount: Decimal) -> str | None:
@@ -222,12 +243,18 @@ class QuoteState(StrEnum):
 
 
 def quote_state(book: Book, quote_id: str, now: datetime) -> QuoteState:
-    """An approval allows one operation during 24 hours; a released one was not made."""
+    """A quote waits 24 hours for an approval, which allows one operation during 24 hours.
+
+    An operation that was released was not made.
+    """
     if any(entry.quote_id == quote_id for entry in book.live()):
         return QuoteState.USED
+    quoted_at = book.quotes[quote_id].at
     approval = book.approvals.get(quote_id)
     if approval is None:
-        return QuoteState.PENDING
+        return QuoteState.PENDING if now - quoted_at < QUOTE_TTL else QuoteState.EXPIRED
+    if approval.at - quoted_at >= QUOTE_TTL:
+        return QuoteState.EXPIRED
     in_time = now - approval.at < APPROVAL_TTL
     return QuoteState.APPROVED if in_time else QuoteState.EXPIRED
 

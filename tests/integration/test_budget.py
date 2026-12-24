@@ -5,6 +5,7 @@ No test calls the network: there is no paid adapter yet.
 """
 
 import copy
+import dataclasses
 import json
 import multiprocessing
 import pickle
@@ -12,6 +13,7 @@ import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from multiprocessing.queues import Queue
 from pathlib import Path
 from typing import Any
@@ -159,7 +161,9 @@ def test_the_reservation_is_on_disk_before_the_grant_and_settles_at_the_real_cos
     use(grant)
     settle_grant(grant, 52)
 
-    _, settled = lines(uno)
+    _, used, settled = lines(uno)
+    assert (used["kind"], used["amount"]) == ("used", 100)
+    assert used["reservation_id"] == reserved["entry_id"]
     assert (settled["kind"], settled["amount"], settled["assumed"]) == ("settled", 52, False)
     assert settled["reservation_id"] == reserved["entry_id"] == grant.reservation_id
     assert (uno / "spend" / "202612-nube.jsonl").is_file()
@@ -213,7 +217,7 @@ def test_a_request_the_provider_refused_spends_nothing(machine: Machine, uno: Pa
     release_grant(grant)
     release_grant(grant)  # the same answer twice is one line
 
-    assert [line["kind"] for line in lines(uno)] == ["reserved", "released"]
+    assert [line["kind"] for line in lines(uno)] == ["reserved", "used", "released"]
     assert figures(machine)["day"] == (0, 0, 1000)
     denied("GRANT_REJECTED", lambda: settle_grant(grant, 5))
     reserve(100, request="take-1")  # nothing was charged, so it may be tried again
@@ -708,6 +712,10 @@ CORRUPT = {
     "approval of another amount": _quote(OTHER)
     + _quote(THIRD, kind="approved", amount=9, actor="owner", authorized_by="owner", source="m"),
     "repeated quote": _quote(OTHER) + _quote(THIRD),
+    "orphan use": _close(OTHER, kind="used"),
+    "use of another amount": _line() + _close(OTHER, kind="used", amount=2),
+    "used twice": _line() + _close(OTHER, kind="used") + _close(THIRD, kind="used"),
+    "use without reservation": _line(kind="used"),
 }
 
 
@@ -978,3 +986,243 @@ def test_a_budget_changed_by_hand_into_the_future_grants_nothing(uno: Path) -> N
     path.write_text(yaml.safe_dump(content))
 
     denied("MANIFEST_INVALID", lambda: reserve(1))
+
+
+# A grant is only as good as its reservation in the ledger (INV-5.3, 5.4).
+
+
+def _forged(grant: BudgetGrant, **changes: Any) -> BudgetGrant:
+    """Past the freeze, as a careless or hostile caller could."""
+    for field, value in changes.items():
+        object.__setattr__(grant, field, value)
+    return grant
+
+
+def test_a_grant_cannot_be_changed(uno: Path) -> None:
+    grant = reserve(1)
+
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        grant.amount = Decimal(900000)  # type: ignore[misc]
+    assert not hasattr(grant, "__dict__")
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [{"amount": Decimal(900000)}, {"provider": "higgsfield"}, {"unit": "usd"}, {"subject_id": "x"}],
+)
+def test_a_grant_that_differs_from_its_reservation_is_refused(
+    uno: Path, changes: dict[str, Any]
+) -> None:
+    grant = _forged(reserve(1), **changes)
+
+    denied("GRANT_REJECTED", lambda: use(grant))
+    denied("GRANT_REJECTED", lambda: settle_grant(grant, 1))
+    denied("GRANT_REJECTED", lambda: release_grant(grant))
+    assert [line["kind"] for line in lines(uno)] == ["reserved"]
+
+
+def test_single_use_is_of_the_reservation_not_of_the_object(uno: Path) -> None:
+    grant = reserve(1)
+    twin = BudgetGrant(
+        grant.reservation_id, "uno", "elevenlabs", "credits", grant.amount, grant.subject_id
+    )
+    use(grant)
+
+    error = denied("GRANT_REJECTED", lambda: use(twin))
+
+    assert "pide una concesión nueva" not in error.hint
+    assert [line["kind"] for line in lines(uno)] == ["reserved", "used"]
+
+
+def test_a_grant_without_a_reservation_here_is_refused(
+    uno: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unknown = BudgetGrant("spn_" + "9" * 26, "uno", "elevenlabs", "credits", Decimal(1), "v")
+    denied("GRANT_REJECTED", lambda: use(unknown))
+    grant = reserve(1)
+    monkeypatch.setenv("MCC_HOST_ID", "mac")  # the reservation is of the other machine
+
+    denied("GRANT_REJECTED", lambda: use(grant))
+
+
+@pytest.mark.parametrize("finish", [lambda g: settle_grant(g, 5), release_grant])
+def test_a_close_that_fails_never_says_the_provider_was_not_called(
+    uno: Path, finish: Callable[[BudgetGrant], object]
+) -> None:
+    grant = reserve(100)
+    use(grant)
+    path = uno / "spend" / "202612-nube.jsonl"
+    path.write_text("roto\n" + path.read_text().splitlines()[1] + "\n")
+
+    error = denied("GRANT_REJECTED", lambda: finish(grant))
+
+    assert "No se ha llamado" not in error.hint and "concesión nueva" not in error.hint
+    assert "Puede que la llamada" in error.hint and "sigue contando" in error.hint
+
+
+def test_a_close_that_cannot_be_written_keeps_the_same_warning(
+    uno: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    grant = reserve(100)
+    use(grant)
+
+    def full(ledger: TurnLedger, entry: Entry) -> None:
+        raise CommandError("MANIFEST_INVALID", "No se puede escribir.", "Pide otra y repite.")
+
+    monkeypatch.setattr(TurnLedger, "append", full)
+
+    error = denied("MANIFEST_INVALID", lambda: settle_grant(grant, 5))
+
+    assert "Puede que la llamada" in error.hint and "repite" not in error.hint
+
+
+# A grant expires (INV-5.5).
+
+
+@pytest.mark.parametrize(
+    ("wait", "stands"), [({}, True), ({"seconds": 1}, False), ({"days": 40}, False)]
+)
+def test_a_grant_is_for_the_day_of_its_reservation(
+    machine: Machine, uno: Path, clock: Clock, wait: dict[str, int], stands: bool
+) -> None:
+    clock.now = datetime(2026, 12, 24, 22, 59, 59, tzinfo=UTC)  # 23:59:59 in Madrid
+    grant = reserve(1000)
+    clock.forward(**wait)
+
+    if stands:
+        use(grant)
+        assert lines(uno)[-1]["kind"] == "used"
+        return
+    error = denied("GRANT_REJECTED", lambda: use(grant))
+
+    assert "liberado" in error.hint
+    assert [line["kind"] for line in lines(uno)] == ["reserved", "released"]
+    release_grant(grant)  # the same close is not written twice
+    assert len(lines(uno)) == 2
+
+
+@pytest.mark.parametrize(("seconds", "stands"), [(-1, True), (0, False)])
+def test_a_grant_does_not_outlive_its_approval(
+    machine: Machine, uno: Path, clock: Clock, seconds: int, stands: bool
+) -> None:
+    budget(machine, 10, 10)
+    approve(machine, quoted())
+    clock.forward(hours=23, minutes=59)
+    grant = reserve(100)
+    clock.forward(minutes=1, seconds=seconds)
+
+    if stands:
+        use(grant)
+        return
+    denied("GRANT_REJECTED", lambda: use(grant))
+    assert lines(uno)[-1]["kind"] == "released"
+
+
+# A quote expires too.
+
+
+@pytest.mark.parametrize(("seconds", "state"), [(-1, "pending"), (0, "expired")])
+def test_a_quote_lasts_24_hours(
+    machine: Machine, uno: Path, clock: Clock, seconds: int, state: str
+) -> None:
+    budget(machine, 10, 10)
+    quote_id = quoted()
+    clock.forward(hours=24, seconds=seconds)
+
+    assert [q["state"] for q in status(machine)["quotes"]] == [state]
+    code, _ = machine.run("budget", "approve", quote_id, "--project", "uno", "--source", "m")
+    assert code == (0 if state == "pending" else 5)
+    if state == "expired":
+        assert quoted() != quote_id
+
+
+def test_an_old_quote_cannot_be_approved(machine: Machine, uno: Path, clock: Clock) -> None:
+    budget(machine, 10, 10)
+    quote_id = quoted()
+    clock.forward(days=400)
+
+    code, document = machine.run("budget", "approve", quote_id, "--project", "uno", "--source", "m")
+
+    assert (code, document["error"]["code"]) == (5, "INVALID_TRANSITION")
+
+
+# A cost above what was reserved.
+
+
+def test_an_overrun_is_recorded_flagged_and_counted(machine: Machine, uno: Path) -> None:
+    budget(machine, 150, 15000)
+    grant = reserve(100)
+    use(grant)
+
+    warnings = settle_grant(grant, 130.5)
+
+    assert [w.code for w in warnings] == ["SPEND_OVERRUN"]
+    assert lines(uno)[-1]["amount"] == 130.5
+    data = status(machine)
+    assert data["warnings"] == ["SPEND_OVERRUN"]
+    assert data["items"][0]["overrun"] == 30.5
+    denied("BUDGET_REQUIRED", lambda: reserve(20))
+    assert settle_grant(reserve(10), 10) == ()
+
+
+# Midnight, rounding and the second look.
+
+
+def test_the_second_look_is_at_the_day_of_the_reservation(
+    machine: Machine, uno: Path, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    budget(machine, 100, 15000)
+    clock.now = datetime(2026, 12, 24, 22, 59, 59, tzinfo=UTC)
+    interleaved = _foreign(amount=100, at="2026-12-24T22:59:59+00:00")
+
+    def across_midnight(ledger: TurnLedger, entry: Entry) -> None:
+        interleaved(ledger, entry)
+        if entry.kind == Kind.RESERVED:
+            clock.forward(seconds=1)
+
+    monkeypatch.setattr(TurnLedger, "append", across_midnight)
+
+    denied("BUDGET_REQUIRED", lambda: reserve(100))
+
+
+def test_a_line_of_a_later_day_than_today_counts_today(
+    machine: Machine, uno: Path, clock: Clock
+) -> None:
+    budget(machine, 100, 15000)
+    clock.now = datetime(2026, 12, 24, 22, 59, tzinfo=UTC)
+    ledger_file(uno, "202612-mac.jsonl").write_text(
+        _line(amount=100, at="2026-12-24T23:01:00+00:00")
+    )
+
+    assert figures(machine)["day"] == (0, 100, 0)
+    assert denied("BUDGET_REQUIRED", lambda: reserve(1)).details["reason"] == "daily"
+
+
+def test_an_amount_is_never_rounded_down(uno: Path) -> None:
+    reserve(100.0000001)
+
+    assert lines(uno)[-1]["amount"] == 100.000001
+
+
+def test_a_pause_that_appears_while_reserving_takes_the_reservation_back(
+    machine: Machine, uno: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def paused(ledger: TurnLedger, entry: Entry, real=TurnLedger.append) -> None:  # type: ignore[no-untyped-def]
+        real(ledger, entry)
+        if entry.kind == Kind.RESERVED:
+            _stop_store(machine)
+
+    monkeypatch.setattr(TurnLedger, "append", paused)
+
+    denied("SPENDING_BLOCKED", lambda: reserve(100))
+
+    assert [line["kind"] for line in lines(uno)] == ["reserved", "released"]
+
+
+def test_a_turn_adds_nothing_once_it_is_over(machine: Machine, uno: Path) -> None:
+    with project_turn("uno", "spend", writes=True) as turn:
+        pass
+
+    with pytest.raises(RuntimeError):
+        turn.append("202612", b"a\n")
+    assert not (uno / "spend").exists()
