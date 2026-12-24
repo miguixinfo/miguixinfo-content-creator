@@ -45,8 +45,12 @@ explicit_package_bases = true
 testpaths = ["tests"]
 pythonpath = ["."]
 # `live` tests need the real review model: CI leaves them out; `pytest -m live` runs them.
-addopts = ["--import-mode=importlib", "--strict-markers", "--strict-config", "-m", "not live"]
-markers = ["live: uses the real speech model in MCC_CACHE_DIR (extra `review`)"]
+# `chrome` tests need Node and Chrome: the `studio` job of the CI runs them (`make studio`).
+addopts = ["--import-mode=importlib", "--strict-markers", "--strict-config", "-m", "not live and not chrome"]
+markers = [
+    "live: uses the real speech model in MCC_CACHE_DIR (extra `review`)",
+    "chrome: draws compositions in a real Chrome (Node, studio/node_modules)",
+]
 
 [tool.coverage.run]
 source = ["src", "scripts"]

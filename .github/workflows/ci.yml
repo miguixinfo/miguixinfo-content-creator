@@ -35,6 +35,22 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
       - run: make contracts
 
+  # The compositions of the studio in a real Chrome, with the network blocked.
+  studio:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v10.4.2
+      # The same Node 22 that SP-4 measured.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22.24.0"
+      - run: npm ci --prefix studio
+      # The Chrome of the runner's image: nothing is downloaded.
+      - run: make studio
+        env:
+          MCC_CHROME_PATH: /usr/bin/google-chrome
+
   # On main there is no range: it succeeds without checking anything, never skipped.
   media-guard:
     runs-on: ubuntu-latest
@@ -62,11 +78,11 @@ jobs:
 
   # Only required status check. Every other job must be listed in `needs` and in the script call.
   gate:
-    needs: [python, contracts, media-guard, security, pr-policy]
+    needs: [python, studio, contracts, media-guard, security, pr-policy]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - run: python3 scripts/check_gate.py python contracts media-guard security pr-policy
+      - run: python3 scripts/check_gate.py python studio contracts media-guard security pr-policy
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}

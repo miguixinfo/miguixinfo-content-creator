@@ -1,5 +1,6 @@
 """`studio/` of the repository: engines, pieces, templates and the npm packages."""
 
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Final
@@ -11,6 +12,7 @@ from mcc.studio.domain.composition import invalid
 
 _LIMIT: Final = 4 * 1024 * 1024
 ENGINE_FILE: Final = "motor.js"
+PIECES_FILE: Final = "pieces.json"
 GSAP_FILE: Final = "node_modules/gsap/dist/gsap.min.js"
 # The latin file of the variable typeface: the very bytes the current system uses.
 FONT_FILE: Final = (
@@ -34,6 +36,14 @@ class StudioFolder:
 
     def pieces(self) -> tuple[str, ...]:
         return tuple(sorted(f.stem for f in (self._root() / "pieces").glob("*.js") if _plain(f)))
+
+    def incompatible(self) -> tuple[tuple[str, ...], ...]:
+        source = self._own(PIECES_FILE)
+        try:
+            groups = json.loads(source.content)["incompatible"]
+            return tuple(tuple(str(name) for name in group) for group in groups)
+        except (ValueError, KeyError, TypeError, RecursionError) as error:
+            raise invalid(source.path, "no es válido", "Recupéralo del repositorio.") from error
 
     def engine(self, version: str) -> Source:
         return self._own(f"engine/{version}/{ENGINE_FILE}")

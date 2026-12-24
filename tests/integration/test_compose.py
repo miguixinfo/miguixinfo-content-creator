@@ -680,3 +680,11 @@ def test_a_link_inside_a_composition_is_replaced_not_followed(made: Studio, tmp_
 
     assert not index.is_symlink()
     assert outside.read_bytes() == index.read_bytes()
+
+
+def test_pieces_that_cannot_share_a_page_are_refused(made: Studio) -> None:
+    video_id, _ = made.video(pieces=["noche", "loteria"])
+
+    error = made.refused("COMPOSITION_INVALID", video_id)
+
+    assert "«loteria» y «noche»" in error["message"]

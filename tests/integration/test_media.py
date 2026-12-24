@@ -11,6 +11,7 @@ from mcc.cli.api import create_app, execute
 from mcc.media.adapters.outbound import ffmpeg as adapter
 from mcc.media.api import AudioError, AudioTool, audio_tool
 from mcc.shared.api import CommandError, exit_code_for
+from mcc.studio import wiring as studio
 from tests.support.audio import ffmpeg, tone
 
 
@@ -162,6 +163,12 @@ def test_without_ffmpeg_the_error_says_how_to_get_it(
 
     assert raised.value.code == "TOOL_MISSING"
     assert "doctor --profile studio" in raised.value.hint
+
+
+@pytest.fixture(autouse=True)
+def without_the_browser_checks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These are about ffmpeg; those of Node and Chrome have their own tests."""
+    monkeypatch.setattr(studio, "health_checks", lambda *args: ())
 
 
 def doctor(capsys: pytest.CaptureFixture[str]) -> tuple[int, dict[str, Any]]:

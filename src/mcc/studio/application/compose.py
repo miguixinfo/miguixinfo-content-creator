@@ -83,6 +83,10 @@ class Studio(Protocol):
 
     def pieces(self) -> Sequence[str]: ...
 
+    def incompatible(self) -> Sequence[Sequence[str]]:
+        """The groups of pieces that cannot go in one composition."""
+        ...
+
     def engine(self, version: str) -> Source: ...
 
     def template(self, version: str) -> Source: ...
@@ -213,6 +217,7 @@ class Composer:
                 declared.get("pieces"),
                 self.studio.engines(),
                 self.studio.pieces(),
+                self.studio.incompatible(),
             )
         script = script_sheet(path, content)
         if script.aspect != sheet.aspect:
