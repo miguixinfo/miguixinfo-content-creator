@@ -315,6 +315,44 @@ posteriores están en
     idéntico byte a byte al de `montar.sh` y los fotogramas de 1,5, 7, 13, 21 y 27 s coinciden. Los tiempos de ambas
     páginas son los de `mcc`; `voz.py` no se ejecutó.
 
+- 2026-12-24 — Historia 4.7: hoja de fotogramas y revisión (`mcc video frames`).
+  - **Pendiente del arquitecto y de Miguel:** `--sheet` obligatorio al anotar, los códigos nuevos y
+    `qa/sheet-vNNN.json`, una ficha junto a cada hoja (huella, SHA-256 de la hoja y segundos) que la historia no nombraba.
+    Sin ella no se sabe de qué composición es una hoja.
+  - La orden monta la composición en una carpeta temporal de la carpeta de trabajo, con los mismos bytes que
+    `video compose`, y la borra al acabar. No depende de que se haya ejecutado `compose`.
+  - **E04-REQ-08.4:** cada segundo se dibuja en orden y, en otra página, en orden inverso. Detecta el azar, el reloj y
+    también el estado del lienzo que una escena hereda de la anterior (`lineCap`, `setLineDash`), que en un render por
+    tramos saldría distinto. **Consecuencia:** con la voz guardada, los vídeos 21 y 23 pasan; el 20 (18,32 s) y el 22
+    (32,97 s) se rechazan. En el 20 basta fijar `g.lineCap` en una escena. Miguel decide si se corrigen al rehacerlos.
+  - El motor dibuja los subtítulos encima de cada escena, así que `EMPTY_FRAME` solo salta si no se ve nada en absoluto.
+    Una escena que no dibuja lo suyo la ve quien mira la hoja.
+  - La hoja se une en una página de Chrome aparte, sin ffmpeg, y los segundos se dibujan con rectángulos: ninguna fuente
+    de la máquina interviene (SP-4). Con la misma composición, máquina y Chrome salen los mismos bytes; entre máquinas
+    no se promete.
+  - La red se corta en tres sitios, iguales para el muestreo y las pruebas (`studio/scripts/offline.mjs`):
+    - Se interceptan las peticiones de la página y se anotan los WebSocket y las ventanas que pide abrir. Todo ello sale
+      como `NETWORK_REQUEST`.
+    - Proxy muerto, sin DNS y `--webrtc-ip-handling-policy=disable_non_proxied_udp` (WebRTC manda UDP por fuera del
+      proxy; la grafía `--force-…` no lo paraba). Esto para también lo que la página no ve, como un *worker*, que se
+      bloquea pero no se señala.
+    - Antes del código de las escenas, `RTCPeerConnection`, `webkitRTCPeerConnection` y `WebTransport` lanzan y
+      `window.open` devuelve `null`; el intento sale como `NETWORK_REQUEST` aunque la escena capture el error.
+    - Probado en Chrome: `sendBeacon`, `EventSource`, navegación, enlaces con `target=_blank` o `ping`, `preconnect`,
+      `dns-prefetch` y el registro de un *service worker* no llegan a un socket local (los tres últimos no se señalan).
+  - Más de 200 frases dan varias hojas de rangos contiguos; la nota las nombra todas con su SHA-256.
+  - De disco solo se lee la carpeta de la composición. Chrome va con `--no-sandbox`
+    porque en la nube se ejecuta como root; las escenas son código de confianza (historia 4.6).
+  - La nota y la hoja van ligadas al proyecto, al vídeo, a la huella y a los bytes de la hoja. **Límite conocido:** quien
+    escriba a mano en `qa/` puede fingir la nota, como en la historia 2.7.
+- 2026-12-24 — Dependencias de `studio/`: `scripts/bootstrap.sh` usa `npm ci --ignore-scripts`. El único guion de
+  instalación del lock es el de `esbuild`, que no hace falta: el muestreo y un render corto de HyperFrames funcionan sin
+  él. **El trabajo `studio` de `ci.yml` sigue con `npm ci` a secas**: es ruta protegida y alinearlo necesita a Miguel.
+- 2026-12-24 — `doctor --profile studio`: un paquete opcional solo puede faltar si el lock dice que es de otra
+  plataforma (`os`, `cpu`, `libc`), y comprueba que estén `gsap.min.js` y la tipografía.
+- 2026-12-24 — La arquitectura pone en el trabajo `studio` de la CI `lint` y un render corto, y hoy no hay ninguno. El
+  render corto es de la historia 8. El `lint` queda **pendiente de decidir**.
+
 ## Resultados de spikes
 
 Cada spike añade aquí su fecha, lo que se probó, el resultado y la decisión que sale de él.

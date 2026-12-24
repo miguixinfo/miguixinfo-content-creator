@@ -49,7 +49,7 @@ def test_bootstrap_sets_up_the_hooks_and_ends_with_the_doctor(
 
     assert calls == [
         "make hooks",
-        "npm ci --prefix studio",
+        "npm ci --ignore-scripts --prefix studio",
         "uv sync --locked --extra review",
         "uv run --locked python -m scripts.review_model",
         "uv run --locked mcc doctor",

@@ -491,6 +491,29 @@ une guion, tiempos, voz, piezas y escenas. Solo escribe en la carpeta de trabajo
   escenas que cortarían la página; un enlace), `MANIFEST_INVALID` (3), `TOOL_MISSING` (7, sin `npm ci` en `studio/`) y
   `WORK_DIR_NOT_USABLE` (3). Aviso `TAKE_NOT_CLEAN` si la toma montada no pasó la revisión.
 
+`mcc video frames <video_id> --project <p> [--at <s>]… [--dry-run]` (historia 4.7) dibuja la composición actual, con la
+red bloqueada, y añade `qa/sheet-vNNN.jpg` y `qa/sheet-vNNN.json` (`schemas/frames-sheet.schema.json`). Actúa sin
+`--execute`. `data`: `changed`, `video_id`, `fingerprint`, `seconds[]`, `sheet` (`qa/sheet-vNNN.jpg`), `path`,
+`sheet_sha256`, `width` y `height` de la primera hoja, y `sheets[]` con esos cinco y `seconds[]` de cada una; con
+`--dry-run`, `plan.creates` en lugar de todo lo que va tras `seconds`. Sin `--at`, un fotograma a dos tercios de cada
+frase. Una hoja tiene como mucho 200; con más, salen varias de rangos contiguos (hasta 50).
+
+`mcc video frames <video_id> --project <p> --reviewed-by agent|owner --sheet <hoja>… [--dry-run]` escribe
+`qa/frames-review.json` (`schemas/frames-review.schema.json`). `--sheet` es obligatorio (**lo añade la historia 4.7:
+pendiente de que el arquitecto lo confirme**), es `qa/sheet-vNNN.jpg` o su ruta completa y se repite con cada hoja:
+juntas tienen que cubrir todas las frases. La nota guarda `sheets[]` con `sheet` y `sheet_sha256` y se lee estricta
+(sin claves repetidas ni de más, `reviewed_at` en UTC y no futuro). `data`: `changed`, `video_id`, `review` o, con
+`--dry-run`, `plan.creates`.
+
+- `video transition … render` desde `production` pide una nota cuya huella, hojas y bytes de cada hoja sean los de la
+  composición de ese momento; si no, `EVIDENCE_MISSING` (`details.evidence` = `reviewed_frames`), o `TOOL_MISSING` (7)
+  si faltan las dependencias para calcular la huella.
+- Códigos: `FRAMES_FAILED` (3; `details.failures[]` con `code`, `second` —`null` al cargar— y `message`; los códigos son
+  `PAGE_ERROR`, `CONSOLE_ERROR`, `NETWORK_REQUEST`, `FONT_NOT_LOADED`, `NO_TIMELINE`, `FRAME_SIZE`, `EMPTY_FRAME` y
+  `NOT_REPEATABLE`), `SAMPLER_FAILED` (7), `TOOL_MISSING` (7, sin Node, Chrome o dependencias), `SHEET_NOT_FOUND` (4),
+  `SHEET_CHANGED` (5, la hoja o su ficha no son las generadas), `SHEET_STALE` (5, la composición cambió),
+  `SHEET_INCOMPLETE` (3, falta alguna frase), `USAGE_ERROR` (2) y los de `video compose`.
+
 **Gasto (JSONL)**, `projects/<p>/spend/<yyyymm>-<host_id>.jsonl` (historia 4.3): `schema_version`, `entry_id` (`spn_` y un
 ULID), `at` (UTC, con `+00:00`), `host_id`, `provider`, `unit`, `kind`, `amount`, `quote_id`, `subject_id`,
 `request_id`, `reservation_id`, `assumed`, `actor`, `authorized_by`, `source`. Están todos los campos (los que no

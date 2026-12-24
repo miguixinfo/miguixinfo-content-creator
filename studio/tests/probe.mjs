@@ -4,6 +4,7 @@
 import { pathToFileURL } from "node:url";
 import { text } from "node:stream/consumers";
 import puppeteer from "puppeteer-core";
+import { closeOpened, OFFLINE_ARGS, watch } from "../scripts/offline.mjs";
 
 const LOCAL = ["file:", "data:", "blob:"];
 // The subtitles are the only text the engine strokes before filling it.
@@ -35,6 +36,7 @@ async function read(browser, { path, times }) {
     remote.push(request.url());
     return request.abort();
   });
+  await watch(page, (url) => remote.push(url));
   await page.evaluateOnNewDocument(WATCH);
   await page.goto(pathToFileURL(path).href, { waitUntil: "load" });
   const found = await page.evaluate(async () => {
@@ -73,16 +75,10 @@ const request = JSON.parse(await text(process.stdin));
 const browser = await puppeteer.launch({
   executablePath: request.chrome,
   headless: true,
-  args: [
-    "--no-sandbox",
-    // Nothing leaves the machine, whatever asks: also what interception does not see.
-    "--proxy-server=127.0.0.1:9",
-    "--host-resolver-rules=MAP * ~NOTFOUND",
-    // A page opened from disk may load the font that is beside it.
-    "--allow-file-access-from-files",
-  ],
+  args: OFFLINE_ARGS,
 });
 try {
+  closeOpened(browser);
   const pages = [];
   for (const page of request.pages) pages.push(await read(browser, page));
   process.stdout.write(JSON.stringify({ pages }));

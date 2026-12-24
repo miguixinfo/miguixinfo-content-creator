@@ -9,6 +9,8 @@ engine/v1/motor.js   motor v1: subtítulos, planetas, utilidades y `montar()`
 pieces/noche.js      luna, cielo y pueblo nevado
 pieces/loteria.js    bola, bombo, décimo y nieve
 pieces.json          piezas que no pueden ir juntas
+scripts/sample-frames.mjs  fotogramas y hoja de `mcc video frames`, en Chrome sin red
+scripts/offline.mjs        cómo se corta la red en todo Chrome que abre una composición
 tests/probe.mjs      abre composiciones en Chrome sin red y dice qué dibujan
 templates/v1.html    la página que une todo
 package.json         hyperframes, gsap y la tipografía, con versiones exactas y su lock
@@ -20,7 +22,7 @@ package.json         hyperframes, gsap y la tipografía, con versiones exactas y
   corrigen. Un cambio visible es el motor `v2`; una pieza nueva es una PR. `tests/unit/test_studio.py` guarda sus huellas.
 - Nada de medios, fuentes ni binarios en git, y nada de red: ni CDN ni fuentes remotas. GSAP y la tipografía salen de npm.
 - Todo lo que cambia entre fotogramas se calcula con el tiempo: sin `Math.random`, sin reloj (SP-4).
-- Las dependencias se instalan con `npm ci --prefix studio` (lo hace `scripts/bootstrap.sh`). `mcc` nunca las instala;
+- Las dependencias se instalan con `npm ci --ignore-scripts --prefix studio` (lo hace `scripts/bootstrap.sh`). `mcc` nunca las instala;
   `mcc doctor --profile studio` dice si faltan Node, Chrome o las dependencias.
 - **Cuidado:** `firma()` de `pieces/loteria.js` firma como `@gravedad.opcional`. Las escenas de otra cuenta no deben
   llamarla; una pieza con la firma como parámetro queda para más adelante.
@@ -44,3 +46,13 @@ La tipografía es `library/assets/f.woff2` del proyecto si existe; si no, la de 
 
 Cada pieza declarada se antepone a las escenas, en su orden, como hacía `cat`. Las que no caben en la misma página se
 anotan en `pieces.json` y el guion que las junta se rechaza: `noche` y `loteria` definen las dos `mil`.
+
+## Mirar un vídeo antes de renderizarlo
+
+1. `mcc video frames <video_id> --project <p>` deja `qa/sheet-vNNN.jpg`: un fotograma por frase con su segundo
+   (`--at <s>`, repetible, para otros segundos). Falla con código 3 si la página da errores, pide algo a la red, no carga
+   la tipografía o un segundo sale vacío o distinto cada vez.
+2. Mira la hoja. `--reviewed-by agent|owner --sheet qa/sheet-vNNN.jpg` anota que se ha visto. Con más de 200 frases
+   salen varias hojas: míralas todas y repite `--sheet` con cada una.
+3. Sin esa nota, `video transition … render` se rechaza. Cualquier cambio en el guion, la voz, las escenas, las piezas,
+   el motor o la tipografía la deja sin valor.

@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`qa/sheet-vNNN.json`.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "project_id": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Project Id",
+      "type": "string"
+    },
+    "video_id": {
+      "pattern": "^vid_[0-9A-HJKMNP-TV-Z]{26}$",
+      "title": "Video Id",
+      "type": "string"
+    },
+    "fingerprint": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Fingerprint",
+      "type": "string"
+    },
+    "sheet_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Sheet Sha256",
+      "type": "string"
+    },
+    "seconds": {
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 200,
+      "minItems": 1,
+      "title": "Seconds",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "project_id",
+    "video_id",
+    "fingerprint",
+    "sheet_sha256",
+    "seconds"
+  ],
+  "title": "SheetModel",
+  "type": "object"
+}

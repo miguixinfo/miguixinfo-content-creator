@@ -58,6 +58,21 @@ class Source:
 
 
 @dataclass(frozen=True)
+class Built:
+    """A composition in memory: its files, its fingerprint and what it was made from."""
+
+    engine: str
+    pieces: tuple[str, ...]
+    aspect: str
+    fps: int
+    timings: Timings
+    files: Mapping[str, bytes]
+    inputs: Mapping[str, str]
+    fingerprint: str
+    warnings: tuple[WarningInfo, ...]
+
+
+@dataclass(frozen=True)
 class Voice:
     timings: Timings
     # The bytes of `timings.json` and of the take.
@@ -125,8 +140,8 @@ class Composer:
     studio: Studio
     compositions: Callable[[str], Compositions]
 
-    def compose(self, project_id: str, video_id: str, *, dry_run: bool) -> CommandResult:
-        sheet = self.locate(project_id, video_id)
+    def build(self, sheet: VideoSheet) -> Built:
+        """Reads everything the composition is made of; writes nothing."""
         folder = sheet.folder.rstrip("/")
         script_bytes = self._required(folder, SCRIPT_FILE, _JSON_LIMIT, "Escribe el guion.")
         script = self._script(f"{folder}/{SCRIPT_FILE}", script_bytes, sheet)
@@ -170,22 +185,37 @@ class Composer:
             **files,
         }
         inputs = {name: sha256(content) for name, content in used.items()}
-        mark = fingerprint(script.engine, script.pieces, script.aspect, script.fps, inputs)
+        return Built(
+            engine=script.engine,
+            pieces=tuple(script.pieces),
+            aspect=script.aspect,
+            fps=script.fps,
+            timings=timings,
+            files=files,
+            inputs=inputs,
+            fingerprint=fingerprint(
+                script.engine, script.pieces, script.aspect, script.fps, inputs
+            ),
+            warnings=voice.warnings,
+        )
 
+    def compose(self, project_id: str, video_id: str, *, dry_run: bool) -> CommandResult:
+        built = self.build(self.locate(project_id, video_id))
+        mark, files, inputs = built.fingerprint, built.files, built.inputs
         store = self.compositions(project_id)
         path = store.path(project_id, video_id, mark)
         changed = False if dry_run else store.write(project_id, video_id, mark, files)
-        width, height, _ = SIZES[script.aspect]
+        width, height, _ = SIZES[built.aspect]
         data: dict[str, Any] = {
             "changed": changed,
             "video_id": video_id,
-            "engine": script.engine,
-            "pieces": list(script.pieces),
-            "aspect": script.aspect,
+            "engine": built.engine,
+            "pieces": list(built.pieces),
+            "aspect": built.aspect,
             "width": width,
             "height": height,
-            "fps": script.fps,
-            "duration_s": timings.duration_s,
+            "fps": built.fps,
+            "duration_s": built.timings.duration_s,
             "fingerprint": mark,
             "path": path,
             "inputs": [{"path": name, "sha256": inputs[name]} for name in sorted(inputs)],
@@ -194,7 +224,7 @@ class Composer:
             data["plan"] = {"creates": [f"{path}/{name}" for name in sorted(files)]}
         return CommandResult(
             data=data,
-            warnings=voice.warnings,
+            warnings=built.warnings,
             text=f"Composición {'prevista' if dry_run else 'montada'} en {path}\nHuella: {mark}",
         )
 

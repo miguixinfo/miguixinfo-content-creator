@@ -1,4 +1,5 @@
-"""The composition folders: `<MCC_SCRATCH_DIR>/studio/<project>/<video>/<fingerprint>/`."""
+"""The composition folders: `<MCC_SCRATCH_DIR>/studio/<project>/<video>/<fingerprint>/`,
+and the folders thrown away after sampling frames."""
 
 import fcntl
 import os
@@ -34,6 +35,20 @@ class ScratchCompositions:
                 return self._place(target, files)
         except (OSError, RuntimeError) as error:
             raise _unusable(target) from error
+
+    @contextmanager
+    def temporary(self, project_id: str) -> Iterator[Path]:
+        """A new folder under that of the project, removed on the way out."""
+        parent = self._scratch / "studio" / project_id
+        try:
+            self._made(parent)
+            folder = Path(tempfile.mkdtemp(dir=parent, prefix=".frames."))
+        except (OSError, RuntimeError) as error:
+            raise _unusable(parent) from error
+        try:
+            yield folder
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
 
     def _place(self, target: Path, files: Mapping[str, bytes]) -> bool:
         if target.is_symlink():

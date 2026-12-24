@@ -24,7 +24,7 @@ hooks:
 	uv run --locked lefthook install
 
 # What the `studio` CI job runs: the compositions in a real Chrome, with the network blocked.
-# It needs `npm ci --prefix studio`, Node >= 22.19 and Chrome (MCC_CHROME_PATH, or the usual places).
+# It needs `npm ci --ignore-scripts --prefix studio`, Node >= 22.19 and Chrome (MCC_CHROME_PATH, or the usual places).
 studio:
 	uv run --locked pytest -m chrome tests/chrome
 
