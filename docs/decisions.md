@@ -710,3 +710,26 @@ salen de la prueba, para las historias 6 y 8:
 **No probado.** La igualdad entre máquinas (NFR-4 no la pide), WebGL, vídeo o imágenes como fuente, composiciones
 largas y contenedores distintos (otra versión de Chrome puede dar otros fotogramas).
 
+- 2026-12-24 — Historia 4.5: revisión de la voz y tope de tomas (lo añadido a contracts-outline.md está pendiente de que
+  lo apruebe Miguel).
+  - **El comparador es el de `revisar_voz.py`, sin cambiar márgenes ni umbrales** (AD-28). No compara palabras con
+    tiempos: pide al reconocedor cortes del audio, como el actual. Con 1.500 casos sintéticos al azar, `mcc` y el
+    script dan los mismos hallazgos y los mismos cortes. El volumen de las ventanas se calcula en doble precisión y
+    no en 32 bits como `numpy`: solo cambiaría en un empate exacto. Única regla nueva: no oír nada no vale por una
+    frase que tiene letras o números, aunque al normalizarlas no quede ninguna.
+  - **Límites heredados, para otra PR:** una repetición o una palabra añadida al principio o al final de una frase
+    pasa por la segunda opinión, porque las palabras de la frase siguen juntas (visto con el modelo real: «eran de
+    madera, de madera» solo sale como `slow_word`). Una pausa en silencio no se marca: se descuenta, como hoy, aunque
+    E04-REQ-04 habla de pausas.
+  - Modelo `sherpa-onnx-nemo-fast-conformer-ctc-es-1424`, de las versiones de GitHub de `k2-fsa/sherpa-onnx`, con
+    estas huellas SHA-256: archivo `33e5aeb6387684e6484b889e8f165ab86094c78a159d4719e2e48109ebc4fbc9`, `model.onnx`
+    `f88f0212b461da87deee80e5e8525eaa540fd45dbc9eb0c34966581afd780147` y `tokens.txt`
+    `6191b4853e3654f053c42f6fd184ca53b402987aefdd6ff6baa68034d803ee85`. Se comprueban al descargar y cada vez que se
+    carga. Lo descarga `scripts/review_model.py`, llamado por `bootstrap.sh`; `mcc` no descarga nada.
+  - Extra `review`: solo `sherpa-onnx`. No hace falta `numpy`.
+  - Cada toma es la voz entera con otra semilla, como `toma_limpia.sh`: también se vuelven a pagar los párrafos que
+    estaban bien. La estimación antes de `--execute` es el peor caso (tres tomas) y puede sobrar.
+  - Todas las voces guardadas de las tres tomas se leen antes de pagar: una dañada para la orden.
+  - `timings.json` y `review.json` se escriben con cada toma revisada, para que `voice/` cuadre en todo momento. Los
+    `take-0n.wav` de un guion anterior no se borran: el que vale es el de `review.json`.
+  - `doctor --profile studio` avisa (no falla) si falta el modelo.

@@ -12,6 +12,11 @@ dependencies = [
     "typer>=0.29.5",
 ]
 
+[project.optional-dependencies]
+# The speech recogniser of `mcc voice review` (story 4.5). Without it `mcc` works, and only
+# reviewing says that it is missing (code 7).
+review = ["sherpa-onnx>=2.0"]
+
 [project.scripts]
 mcc = "mcc.cli.wiring:main"
 
@@ -39,7 +44,9 @@ explicit_package_bases = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-addopts = ["--import-mode=importlib", "--strict-markers", "--strict-config"]
+# `live` tests need the real review model: CI leaves them out; `pytest -m live` runs them.
+addopts = ["--import-mode=importlib", "--strict-markers", "--strict-config", "-m", "not live"]
+markers = ["live: uses the real speech model in MCC_CACHE_DIR (extra `review`)"]
 
 [tool.coverage.run]
 source = ["src", "scripts"]

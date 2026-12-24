@@ -449,8 +449,27 @@ de la respuesta en `voice/`, `details.recovery_path`.
   (3, caché o `voice/` sin escritura o con enlaces, antes de pagar), `INVALID_TRANSITION` (5, proyecto archivado) y
   `WRITE_LOCKED` (5, otra orden tarda demasiado; no se ha enviado nada por esta).
 
-**`voice/review.json`**: `take`, `seed`, `verdict` (`clean` o `review`), `findings[]` (`phrase`, `kind`: `mismatch` o
-`slow_word`, `heard[]`, `at_s`), `reviewer`, `model_sha256`.
+**`voice/review.json`** (`schemas/take-review.schema.json`): `schema_version`, `take` (1 a 3), `seed`, `verdict`
+(`clean` o `review`), `findings[]` (`phrase`, el índice en `timings.json`; `text`; `kind`: `mismatch` o `slow_word`;
+`at_s`; `heard[]`; `word`, solo en `slow_word`), `reviewer`, `model_sha256` (la de `model.onnx`). Sin fechas: la misma
+toma da los mismos bytes.
+
+**Tomas** (historia 4.5). `voice take --execute` admite `--max-takes` de 1 a 3 (3 sin ella; otro valor, `USAGE_ERROR`).
+La toma 1 usa la semilla del guion, o ninguna; la toma n, esa semilla (o 0) más n-1. Cada una es la voz entera:
+deja `voice/take-0n.wav`, y `timings.json` y `review.json` son de la última revisada, que es la que vale
+(`review.take`). `plan` añade `max_takes`; `takes[]`, `cached` y `missing` son de la primera toma y
+`estimated_credits` es el peor caso, con todas. `data` añade `takes[]` (`take`, `seed`, `verdict`, `findings`) y
+`review` (`path`, `take`, `seed`, `verdict`, `reviewer`, `model_sha256`; `null` sin `--execute`). Si ninguna pasa:
+`TAKE_REJECTED` (3), con `details.phrases` (lo que falla en la última) y `data.takes`. Sin el extra `review`, sin el
+modelo o con otra huella: `REVIEW_UNAVAILABLE` (7) antes de pagar, aunque todo esté en la caché; si el
+reconocedor falla después, el mismo código y no se pide otra toma.
+
+`mcc voice review <video_id> --project <p> [--dry-run]` escucha la toma que nombra `review.json` (sin él, la 1) con las
+frases de `timings.json` y escribe solo `review.json`; sale con 0 sea cual sea el veredicto. `data`: `changed`,
+`video_id`, `take`, `seed`, `verdict`, `findings`, `reviewer`, `model_sha256`, `path` (`null` en el ensayo, que no
+escribe). Códigos: `TAKE_NOT_FOUND` (4, sin toma), `MANIFEST_INVALID` (3, `review.json` o `timings.json` no válidos,
+un enlace o un audio que no dura lo que sus tiempos), `REVIEW_UNAVAILABLE` (7) e `INVALID_TRANSITION` (5, proyecto
+archivado, salvo en el ensayo).
 
 **Gasto (JSONL)**, `projects/<p>/spend/<yyyymm>-<host_id>.jsonl` (historia 4.3): `schema_version`, `entry_id` (`spn_` y un
 ULID), `at` (UTC, con `+00:00`), `host_id`, `provider`, `unit`, `kind`, `amount`, `quote_id`, `subject_id`,

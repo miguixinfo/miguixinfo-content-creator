@@ -156,6 +156,15 @@
     },
     "AUDIO_TOOL_FAILED": {
       "exit_code": 7
+    },
+    "REVIEW_UNAVAILABLE": {
+      "exit_code": 7
+    },
+    "TAKE_REJECTED": {
+      "exit_code": 3
+    },
+    "TAKE_NOT_FOUND": {
+      "exit_code": 4
     }
   }
 }

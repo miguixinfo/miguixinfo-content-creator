@@ -21,6 +21,7 @@ FILES = [
     "script.schema.json",
     "spend-entry.schema.json",
     "store.schema.json",
+    "take-review.schema.json",
     "timings.schema.json",
     "video.schema.json",
 ]

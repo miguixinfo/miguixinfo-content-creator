@@ -82,6 +82,7 @@ def _doctor(profile: str) -> CommandResult:
         SkillLinksCheck(SkillFolders(project_root())),
         *workspace.health_checks(),
         *media.health_checks(process_runner()),
+        *voice.health_checks(),
     )
     return run_doctor(checks, profile, platform.system())
 

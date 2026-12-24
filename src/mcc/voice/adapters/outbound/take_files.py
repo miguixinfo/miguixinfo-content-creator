@@ -7,9 +7,11 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
 
-from mcc.shared.api import CONTENT_ROOT_NOT_WRITABLE, CommandError
+from mcc.shared.api import CONTENT_ROOT_NOT_WRITABLE, MANIFEST_INVALID, CommandError
 
 VOICE_FOLDER: Final = "voice"
+# Far above the longest voice (30 minutes of 16-bit audio).
+MAX_BYTES: Final = 200 * 1024 * 1024
 
 
 class VoiceFolder:
@@ -49,6 +51,27 @@ class VoiceFolder:
                 temporary_path.unlink(missing_ok=True)
         return bool(aside)
 
+    def read(self, folder: str, name: str) -> bytes | None:
+        """None if it is not there; a link or anything but a plain file is refused."""
+        video = Path(folder)
+        path = video / VOICE_FOLDER / name
+        try:
+            if path.parent.resolve() != path.parent:
+                raise _unreadable(path)
+            handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except FileNotFoundError:
+            return None
+        except (OSError, RuntimeError) as error:
+            raise _unreadable(path) from error
+        if not stat.S_ISREG(os.fstat(handle).st_mode):
+            os.close(handle)
+            raise _unreadable(path)
+        with os.fdopen(handle, "rb") as file:
+            content = file.read(MAX_BYTES + 1)
+        if len(content) > MAX_BYTES:
+            raise _unreadable(path)
+        return content
+
     def _made(self, folder: str) -> Path:
         video = Path(folder)
         path = video / VOICE_FOLDER
@@ -72,6 +95,15 @@ def _same(target: Path, content: bytes) -> bool:
     if not stat.S_ISREG(found.st_mode):
         raise _unwritable(target)
     return found.st_size == len(content) and target.read_bytes() == content
+
+
+def _unreadable(path: Path) -> CommandError:
+    return CommandError(
+        MANIFEST_INVALID,
+        f"No se puede leer «{path}»: hay un enlace, no es un archivo o faltan permisos.",
+        "Revisa la carpeta del vídeo.",
+        details={"path": str(path)},
+    )
 
 
 def _unwritable(path: Path) -> CommandError:

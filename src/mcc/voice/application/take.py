@@ -1,8 +1,11 @@
-"""`mcc voice take` (E04-REQ-02 and 12): the voice of a video, paying only for what is new.
+"""`mcc voice take` (E04-REQ-02, 05 and 12): the voice of a video, paying only for what is new.
 
-With `--execute` the order is: the script, the tools, every stored voice (a broken one stops
-here), room to store, and then one paid call per missing text, each stored before anything
-else. Only when all of them are there are the audio and the times written.
+With `--execute` the order is: the tools and the reviewer (nothing is paid that cannot be
+listened to), the script, every stored voice of every take that may be needed (a broken one
+stops here), and then take by take: room to store, one paid call per missing text, each stored
+before anything else, the audio, and its review. The first clean take is the voice. A take
+that does not pass is kept and another is asked for with the next seed, at most `MAX_TAKES`
+in all (E04-REQ-05); since each is in the cache, repeating the order pays nothing.
 
 Two orders of one machine take turns for the same video and for the same text, so a text
 is paid once.
@@ -15,31 +18,38 @@ import hashlib
 import logging
 from collections.abc import Callable
 from contextlib import AbstractContextManager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Any
 
 from mcc.integrations.api import estimate_credits
-from mcc.media.api import SAMPLE_RATE, AudioError
+from mcc.media.api import SAMPLE_RATE, AudioError, Levelled
 from mcc.shared.api import (
     INTERNAL_ERROR,
+    TAKE_REJECTED,
     VOICE_CACHE_INVALID,
     CommandError,
     CommandResult,
     WarningInfo,
 )
 from mcc.voice.application.ports import AudioEngine, TakeFolder, VoiceCache
+from mcc.voice.application.review import (
+    REVIEW_NAME,
+    TIMINGS_NAME,
+    Reviewers,
+    audio_name,
+    finding_data,
+    said,
+)
 from mcc.voice.application.scripts import ScriptSource
 from mcc.voice.application.speak import SpeechOrder, Spoken
 from mcc.voice.domain.cache import CachedVoice, cache_key, entry_name
+from mcc.voice.domain.review import CLEAN, MAX_TAKES, Review, seed_of
 from mcc.voice.domain.script import VOICE_IDS, Script, speech_requests
 from mcc.voice.domain.speech import Speech, SpeechRequest
 from mcc.voice.domain.timings import Take, Timings, timings, voice_track
 
 LOUDNESS_OFF_TARGET = "LOUDNESS_OFF_TARGET"
-# Story 5 adds the takes with other seeds; until then there is one.
-AUDIO_NAME = "take-01.wav"
-TIMINGS_NAME = "timings.json"
 # Before the name of a paid answer that could not be stored in the cache.
 RECOVERY_PREFIX = "unstored"
 
@@ -51,6 +61,18 @@ class TakeOrder:
     # The one of this run: each paid call is asked for under it and its text.
     request_id: str
     execute: bool
+    max_takes: int = MAX_TAKES
+
+
+@dataclass(frozen=True)
+class _Made:
+    """A take put together: its audio, its times and what the review said of it."""
+
+    wav: bytes
+    times: Timings
+    written: bytes
+    levelled: Levelled
+    review: Review
 
 
 @dataclass(frozen=True)
@@ -65,9 +87,25 @@ class _Run:
 
     spent: Decimal = Decimal(0)
     paid: bool = False
+    # Whether an audio written is not the one that was there, and the times and review that
+    # were there before this run and the ones it left.
+    new_audio: bool = False
+    before: dict[str, bytes | None] = field(default_factory=dict)
+    after: dict[str, bytes] = field(default_factory=dict)
+    takes: list[_Made] = field(default_factory=list)
     warnings: list[WarningInfo] = field(default_factory=list)
     # The entry and the answer of a paid voice that the cache did not take.
     unstored: tuple[str, Speech] | None = None
+
+    @property
+    def changed(self) -> bool:
+        """Whether something of the video or paid is not as before: a rejected order that is
+        repeated writes each take again and leaves the same."""
+        return (
+            self.paid
+            or self.new_audio
+            or any(self.before[name] != content for name, content in self.after.items())
+        )
 
 
 @dataclass(frozen=True)
@@ -83,34 +121,41 @@ class TakeVoice:
     audio: AudioEngine
     folder: TakeFolder
     timings_bytes: Callable[[Timings], bytes]
+    reviewers: Reviewers
+    review_bytes: Callable[[Review], bytes]
 
     def take(self, order: TakeOrder) -> CommandResult:
         folder = self.locate(order.project_id, order.video_id, order.execute)
         if not order.execute:
             return self._plan_only(order, folder)
         self.audio.require()
+        # Before anything is paid (E04-REQ-04.5).
+        self.reviewers.reviewer.require()
         with self.lock(order.project_id, f"video/{order.video_id}"):
             return self._execute(order, folder)
 
     def _plan_only(self, order: TakeOrder, folder: str) -> CommandResult:
         script = self.source.read(folder)
-        asked = _asked(script)
+        takes = _takes(script, order.max_takes)
         cache = self.cache(order.project_id, False)
-        stored = {name for name, r in asked if cache.read(name, r.text) is not None}
-        plan = _plan(asked, stored)
+        stored = {
+            name for asked in takes for name, r in asked if cache.read(name, r.text) is not None
+        }
+        plan = _plan(takes, stored)
         data = _data(order, script, plan, changed=False, spent=Decimal(0))
         text = (
-            f"{plan['cached']} guardados y {plan['missing']} por pedir: "
-            f"{plan['estimated_credits']} créditos como mucho. Para hacerlo, `--execute`."
+            f"Primera toma: {plan['cached']} guardados y {plan['missing']} por pedir. Peor caso, "
+            f"si hacen falta {order.max_takes} tomas: {plan['estimated_credits']} créditos como "
+            "mucho. Para hacerlo, `--execute`."
         )
         return CommandResult(data=data, text=text)
 
     def _execute(self, order: TakeOrder, folder: str) -> CommandResult:
         script = self.source.read(folder)
-        asked = _asked(script)
+        takes = _takes(script, order.max_takes)
         cache = self.cache(order.project_id, True)
-        # One entry per text: a repeated paragraph is one voice.
-        texts = dict(asked)
+        # One entry per text and seed: a repeated paragraph is one voice.
+        texts = {name: request for asked in takes for name, request in asked}
         voices: dict[str, _Voice] = {}
         # Every stored voice first: a broken one stops the order before anything is paid.
         try:
@@ -119,27 +164,73 @@ class TakeVoice:
                     voices[name] = self._decoded(name, found, paid=False)
         except CommandError as error:
             raise _nothing_paid(error) from error
-        plan = _plan(asked, set(voices))
-        missing = {name: request for name, request in texts.items() if name not in voices}
+        plan = _plan(takes, set(voices))
         run = _Run()
         try:
-            if missing:
-                cache.require_writable()
-                self.folder.require_writable(folder)
-            for name, request in missing.items():
-                with self.lock(order.project_id, f"voice-cache/{name}"):
-                    found = cache.read(name, request.text)
-                    bought = found is None
-                    if found is None:
-                        self._pay(order, cache, name, request, run)
-                        found = _read_back(cache, name, request.text)
-                voices[name] = self._decoded(name, found, paid=bought)
-            return self._deliver(order, folder, script, asked, voices, plan, run)
+            for number, asked in enumerate(takes, start=1):
+                missing = {name: request for name, request in asked if name not in voices}
+                if missing:
+                    cache.require_writable()
+                    self.folder.require_writable(folder)
+                for name, request in missing.items():
+                    with self.lock(order.project_id, f"voice-cache/{name}"):
+                        found = cache.read(name, request.text)
+                        bought = found is None
+                        if found is None:
+                            self._pay(order, cache, name, request, run)
+                            found = _read_back(cache, name, request.text)
+                    voices[name] = self._decoded(name, found, paid=bought)
+                seed = seed_of(script.seed, number)
+                made = self._assembled(script, number, seed, asked, voices)
+                self._keep(folder, made, run)
+                if made.review.verdict == CLEAN:
+                    return self._deliver(order, folder, script, plan, run)
+            raise _rejected(run.takes, order.max_takes)
         except Exception as error:
-            if not run.paid and not isinstance(error, CommandError):
+            if not run.paid and not run.takes and not isinstance(error, CommandError):
                 raise
             # What was done before the failure is said: it stays.
             raise self._failed(order, folder, plan, run, error) from error
+
+    def _keep(self, folder: str, made: _Made, run: _Run) -> None:
+        """A take that was heard is left with its times and review, which name it, so that
+        what is in `voice/` agrees at every moment."""
+        audio = audio_name(made.review.take)
+        record = {TIMINGS_NAME: made.written, REVIEW_NAME: self.review_bytes(made.review)}
+        if not run.takes:
+            run.before = {name: self._there(folder, name) for name in record}
+        run.new_audio |= self._there(folder, audio) != made.wav
+        # The review last.
+        self.folder.write(folder, {audio: made.wav} | record)
+        run.after = record
+        run.takes.append(made)
+
+    def _there(self, folder: str, name: str) -> bytes | None:
+        try:
+            return self.folder.read(folder, name)
+        except CommandError:
+            # Writing over it says why it cannot be.
+            return None
+
+    def _assembled(
+        self,
+        script: Script,
+        number: int,
+        seed: int | None,
+        asked: list[tuple[str, SpeechRequest]],
+        voices: dict[str, _Voice],
+    ) -> _Made:
+        takes = [
+            Take(voices[name].cached.alignment, len(voices[name].samples) // 4) for name, _ in asked
+        ]
+        times = timings(script.paragraphs, script.single_take, takes)
+        track = voice_track(
+            script.paragraphs, script.single_take, takes, [voices[n].samples for n, _ in asked]
+        )
+        levelled = self.audio.level(track)
+        wav = self.audio.wav(levelled.samples)
+        review = self.reviewers.review(number, seed, times.phrases, wav)
+        return _Made(wav, times, self.timings_bytes(times), levelled, review)
 
     def _pay(
         self, order: TakeOrder, cache: VoiceCache, name: str, request: SpeechRequest, run: _Run
@@ -206,7 +297,12 @@ class TakeVoice:
             hint,
             retryable=retryable,
             details=details,
-            data={"changed": run.paid, "plan": plan, "spent_credits": _number(run.spent)},
+            data={
+                "changed": run.changed,
+                "plan": plan,
+                "spent_credits": _number(run.spent),
+                "takes": [_summary(made.review) for made in run.takes],
+            },
         )
 
     def _save_aside(self, order: TakeOrder, folder: str, name: str, speech: Speech) -> str | None:
@@ -233,48 +329,69 @@ class TakeVoice:
         order: TakeOrder,
         folder: str,
         script: Script,
-        asked: list[tuple[str, SpeechRequest]],
-        voices: dict[str, _Voice],
         plan: dict[str, Any],
         run: _Run,
     ) -> CommandResult:
-        takes = [
-            Take(voices[name].cached.alignment, len(voices[name].samples) // 4) for name, _ in asked
-        ]
-        times = timings(script.paragraphs, script.single_take, takes)
-        track = voice_track(
-            script.paragraphs, script.single_take, takes, [voices[n].samples for n, _ in asked]
-        )
-        levelled = self.audio.level(track)
-        wav = self.audio.wav(levelled.samples)
-        written = self.timings_bytes(times)
-        changed = self.folder.write(folder, {AUDIO_NAME: wav, TIMINGS_NAME: written}) or run.paid
+        made = run.takes[-1]
+        levelled, times, number = made.levelled, made.times, made.review.take
         if not levelled.on_target:
             found = levelled.loudness.integrated_lufs
-            said = "no se puede medir" if found is None else f"queda en {found} LUFS"
+            what = "no se puede medir" if found is None else f"queda en {found} LUFS"
             run.warnings.append(
-                WarningInfo(LOUDNESS_OFF_TARGET, f"El volumen de la voz {said}; escúchala.")
+                WarningInfo(LOUDNESS_OFF_TARGET, f"El volumen de la voz {what}; escúchala.")
             )
         base = f"{folder.rstrip('/')}/voice"
-        data = _data(order, script, plan, changed=changed, spent=run.spent)
+        data = _data(order, script, plan, changed=run.changed, spent=run.spent)
         data["audio"] = {
-            "path": f"{base}/{AUDIO_NAME}",
-            "sha256": hashlib.sha256(wav).hexdigest(),
+            "path": f"{base}/{audio_name(number)}",
+            "sha256": hashlib.sha256(made.wav).hexdigest(),
             "duration_s": round(len(levelled.samples) / 4 / SAMPLE_RATE, 3),
             "lufs": levelled.loudness.integrated_lufs,
             "true_peak_db": levelled.loudness.true_peak_db,
         }
         data["timings"] = {
             "path": f"{base}/{TIMINGS_NAME}",
-            "sha256": hashlib.sha256(written).hexdigest(),
+            "sha256": hashlib.sha256(made.written).hexdigest(),
             "duration_s": times.duration_s,
             "phrases": len(times.phrases),
         }
+        data["takes"] = [_summary(taken.review) for taken in run.takes]
+        data["review"] = {
+            "path": f"{base}/{REVIEW_NAME}",
+            "take": number,
+            "seed": made.review.seed,
+            "verdict": made.review.verdict,
+            "reviewer": made.review.reviewer,
+            "model_sha256": made.review.model_sha256,
+        }
         text = (
-            f"Voz lista en «{base}»: {times.duration_s} s y {len(times.phrases)} frases; "
-            f"{_number(run.spent)} créditos gastados ahora."
+            f"Voz lista en «{base}», toma {number}: {times.duration_s} s y {len(times.phrases)} "
+            f"frases; {_number(run.spent)} créditos gastados ahora."
         )
         return CommandResult(data=data, text=text, warnings=_once(run.warnings), executed=True)
+
+
+def _summary(review: Review) -> dict[str, Any]:
+    return {
+        "take": review.take,
+        "seed": review.seed,
+        "verdict": review.verdict,
+        "findings": [finding_data(finding) for finding in review.findings],
+    }
+
+
+def _rejected(takes: list[_Made], max_takes: int) -> CommandError:
+    """After the last take allowed: what fails, for the phrase to be changed (E04-REQ-05)."""
+    findings = takes[-1].review.findings
+    count = "La toma no pasa" if len(takes) == 1 else f"Ninguna de las {len(takes)} tomas pasa"
+    more = "" if max_takes >= MAX_TAKES else f" o permite más tomas (hasta {MAX_TAKES})"
+    return CommandError(
+        TAKE_REJECTED,
+        f"{count} la revisión. En la última fallan: {'; '.join(map(said, findings))}.",
+        f"Cambia esas frases o la `seed` del guion{more}. Las tomas pagadas están guardadas: "
+        "repetir la orden tal cual no gasta y da lo mismo.",
+        details={"phrases": [finding_data(finding) for finding in findings]},
+    )
 
 
 def _once(warnings: list[WarningInfo]) -> tuple[WarningInfo, ...]:
@@ -295,35 +412,46 @@ def _nothing_paid(error: CommandError) -> CommandError:
     )
 
 
-def _asked(script: Script) -> list[tuple[str, SpeechRequest]]:
-    requests = speech_requests(script, VOICE_IDS[script.voice])
-    return [(entry_name(script.voice, request), request) for request in requests]
+def _takes(script: Script, max_takes: int) -> list[list[tuple[str, SpeechRequest]]]:
+    """What each take that may be needed asks for: the whole voice with its seed."""
+    takes = []
+    for number in range(1, max_takes + 1):
+        seeded = replace(script, seed=seed_of(script.seed, number))
+        requests = speech_requests(seeded, VOICE_IDS[script.voice])
+        takes.append([(entry_name(script.voice, request), request) for request in requests])
+    return takes
 
 
-def _plan(asked: list[tuple[str, SpeechRequest]], stored: set[str]) -> dict[str, Any]:
-    """What is stored and what would be paid; a repeated text counts once."""
-    takes: list[dict[str, Any]] = []
+def _plan(takes: list[list[tuple[str, SpeechRequest]]], stored: set[str]) -> dict[str, Any]:
+    """What is stored and what would be paid; a repeated text counts once.
+
+    `takes` lists the first one; the estimate is of the worst case, with all of them.
+    """
+    first: list[dict[str, Any]] = []
     counted: set[str] = set()
     total = missing = 0
-    for index, (name, request) in enumerate(asked):
-        credits = 0
-        if name not in stored and name not in counted:
-            credits = estimate_credits(request.text)
-            counted.add(name)
-            missing += 1
-            total += credits
-        takes.append(
-            {
-                "index": index,
-                "characters": len(request.text),
-                "cached": name in stored,
-                "credits": credits,
-            }
-        )
+    for number, asked in enumerate(takes):
+        for index, (name, request) in enumerate(asked):
+            credits = 0
+            if name not in stored and name not in counted:
+                credits = estimate_credits(request.text)
+                counted.add(name)
+                missing += number == 0
+                total += credits
+            if number == 0:
+                first.append(
+                    {
+                        "index": index,
+                        "characters": len(request.text),
+                        "cached": name in stored,
+                        "credits": credits,
+                    }
+                )
     return {
-        "takes": takes,
-        "cached": sum(take["cached"] for take in takes),
+        "takes": first,
+        "cached": sum(take["cached"] for take in first),
         "missing": missing,
+        "max_takes": len(takes),
         "estimated_credits": total,
     }
 
@@ -345,6 +473,8 @@ def _data(
         "spent_credits": _number(spent),
         "audio": None,
         "timings": None,
+        "takes": [],
+        "review": None,
     }
 
 

@@ -24,6 +24,9 @@ class AudioTool:
     def wav(self, samples: bytes) -> bytes:
         return wav_bytes(samples)
 
+    def listen(self, wav: bytes) -> bytes:
+        return self._ffmpeg.listen(wav)
+
 
 def audio_tool() -> AudioTool:
     return AudioTool()

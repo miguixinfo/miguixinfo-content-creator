@@ -21,7 +21,7 @@ def run_bootstrap(tmp_path: Path, doctor_exit: int) -> tuple[int, list[str]]:
     tools.mkdir()
     calls = tmp_path / "calls"
     for name in ("uv", "make", "git"):
-        code = f'[ "$2" = --locked ] && exit {doctor_exit}\n' if name == "uv" else ""
+        code = f'case "$*" in *doctor*) exit {doctor_exit} ;; esac\n' if name == "uv" else ""
         stub = f'#!/bin/sh\necho "{name} $*" >> "{calls}"\n{code}exit 0\n'
         (tools / name).write_text(stub, encoding="utf-8")
         (tools / name).chmod(0o755)
@@ -45,7 +45,12 @@ def test_bootstrap_sets_up_the_hooks_and_ends_with_the_doctor(
 ) -> None:
     code, calls = run_bootstrap(tmp_path, doctor_exit)
 
-    assert calls == ["make hooks", "uv run --locked mcc doctor"]
+    assert calls == [
+        "make hooks",
+        "uv sync --locked --extra review",
+        "uv run --locked python -m scripts.review_model",
+        "uv run --locked mcc doctor",
+    ]
     assert code == doctor_exit
 
 
