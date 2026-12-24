@@ -1,0 +1,16 @@
+// Piezas comunes de los vídeos de Lotería: se antepone a 10, 11 y 12
+const RO="#ff6b5e",MAD="#e3b878",mil=n=>Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g,".");
+function noche(t,a="#1a0f2b",b="#3a1420"){let q=g.createLinearGradient(0,0,0,H);q.addColorStop(0,a);q.addColorStop(1,b);g.fillStyle=q;g.fillRect(0,0,W,H);nieve(t)}
+function nieve(t,n=70){g.fillStyle="#fff";for(let i=0;i<n;i++){const v=60+h2(i,41)*90,y=(h2(i,42)*H+t*v)%(H+40)-20,x=h2(i,43)*W+Math.sin(t*.8+i)*22;g.globalAlpha=.18+h2(i,44)*.4;g.beginPath();g.arc(x,y,2+h2(i,45)*5,0,7);g.fill()}g.globalAlpha=1}
+function bola(x,y,r,s,rot=0,c){g.save();g.translate(x,y);g.rotate(rot);let q=g.createRadialGradient(-r*.35,-r*.4,r*.1,0,0,r);q.addColorStop(0,c?"#fff3c4":"#f8dfb0");q.addColorStop(.6,c||MAD);q.addColorStop(1,c?"#a86a10":"#94602c");g.fillStyle=q;g.beginPath();g.arc(0,0,r,0,7);g.fill();
+ if(s!=null){s=""+s;g.save();g.beginPath();g.arc(0,0,r,0,7);g.clip();g.strokeStyle="#7a4a1e30";g.lineWidth=r*.025;for(let i=-3;i<4;i++){g.beginPath();g.ellipse(0,i*r*.3-r*.2,r*1.1,r*.35,0,.3,2.8);g.stroke()}g.restore();const z=r*(s.length>4?.52:s.length>2?.7:1.15);txt(s,0,z*.35,z,"#3a1d0a",800)}g.restore()}
+function decimo(x,y,k,num,rot=0){g.save();g.translate(x,y);g.rotate(rot);g.scale(k,k);g.shadowColor="#0008";g.shadowBlur=30;g.shadowOffsetY=14;g.fillStyle="#fff3dc";g.beginPath();g.roundRect(-330,-190,660,380,18);g.fill();g.shadowColor="transparent";g.fillStyle="#c8453c";g.beginPath();g.roundRect(-330,-190,660,84,[18,18,0,0]);g.fill();txt("DÉCIMO DE NAVIDAD",0,-133,44,"#fff3dc",800);txt(num,0,55,150,"#2a1420",800);txt("20 €",275,160,50,"#c8453c",800,"right");
+ g.fillStyle="#2f7a54";for(const s of[0,1,2]){g.beginPath();g.moveTo(-270+s*62,95);g.lineTo(-296+s*62,160);g.lineTo(-244+s*62,160);g.fill()}g.restore()}
+function bombo(x,y,R,t,n=60){const w=t*1.5;g.strokeStyle="#8c5a1c";g.lineCap="round";g.lineWidth=R*.09;g.beginPath();g.moveTo(x-R*1.18,y);g.lineTo(x-R*.85,y+R*1.45);g.moveTo(x+R*1.18,y);g.lineTo(x+R*.85,y+R*1.45);g.stroke();g.beginPath();g.moveTo(x-R*1.1,y+R*1.45);g.lineTo(x+R*1.1,y+R*1.45);g.stroke();
+ let q=g.createRadialGradient(x-R*.3,y-R*.3,R*.1,x,y,R);q.addColorStop(0,"#ffe6a838");q.addColorStop(1,"#ffb84018");g.fillStyle=q;g.beginPath();g.arc(x,y,R,0,7);g.fill();
+ for(let i=0;i<n;i++){const a=h2(i,51)*6.28+t*(1.2+h2(i,52)*1.8),d=R*(.25+.62*h2(i,53)),bx=x+Math.cos(a)*d*.95,by=y+R*.12+Math.sin(a)*d*.78;bola(bx,by,R*.075)}
+ g.strokeStyle="#ffcf6b";g.lineWidth=R*.022;for(let i=0;i<7;i++){const c=Math.cos(w+i*Math.PI/7);g.beginPath();g.ellipse(x,y,Math.abs(c)*R,R,0,0,7);g.stroke()}for(const f of[-.6,0,.6]){const r=R*Math.sqrt(1-f*f);g.beginPath();g.ellipse(x,y+f*R,r,r*.1,0,0,7);g.stroke()}
+ g.lineWidth=R*.05;g.beginPath();g.arc(x,y,R,0,7);g.stroke();g.fillStyle="#ffcf6b";for(const s of[-1,1]){g.beginPath();g.arc(x+s*R*1.1,y,R*.1,0,7);g.fill()}}
+function cruz(x,y,r,k,w=36){g.strokeStyle=RO;g.lineWidth=w;g.lineCap="round";const a=cl(k*2),b=cl(k*2-1);g.beginPath();g.moveTo(x-r,y-r);g.lineTo(x-r+2*r*a,y-r+2*r*a);if(b>0){g.moveTo(x+r,y-r);g.lineTo(x+r-2*r*b,y-r+2*r*b)}g.stroke()}
+function pop(k){k=cl(k);return k<=0?0:1+2.2*Math.pow(k-1,3)+1.2*Math.pow(k-1,2)}
+function firma(a){alfa(a,()=>txt("@gravedad.opcional",540,1330,46,"#fff6e6b0",600))}

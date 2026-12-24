@@ -279,6 +279,22 @@ posteriores están en
   - Solo las fichas de proyecto dejan evento (`knowledge.imported`); las generales las revisa y guarda git.
   - El origen se distingue por `legacy.sha256`. Si cambia, `source_changed`; si solo cambió el destino,
     `kept_changed`; en ningún caso se escribe.
+- 2026-12-24 — Historia 4.6, pasos 1 y 2 (`studio/` y `mcc video compose`). El paso 3 (Chrome, trabajo `studio` de CI y
+  `doctor`) va en otra PR.
+  - `mcc video compose` es nueva en el contrato: **pendiente de que el arquitecto y Miguel confirmen el nombre**.
+  - `factory.yml` gana el componente `studio`, con permiso de Miguel (2026-12-24). Su comprobación es `make check`.
+  - El motor y las piezas son copia byte a byte; `_noche.js` y `_loteria.js` pasan a llamarse `noche` y `loteria`. La
+    plantilla es el HTML de `montar.sh`. `.gitattributes` impide convertir finales de línea en `studio/`.
+  - La tipografía `latin-wght` de `@fontsource-variable/bricolage-grotesque` 5.3.2 y `gsap.min.js` 3.15.0 de npm tienen
+    los mismos bytes que `estudio/assets/`.
+  - Paridad local: con guion, escenas y voz guardada de los vídeos 20, 22 y 10, `index.html` sale idéntico byte a byte
+    al que escribe `montar.sh`. Diferencias deliberadas: un `<` del guion entra como `\u003c` (E04-REQ-06.2), y el audio
+    es la toma tal cual, sin el `loudnorm` a 48 kHz de `montar.sh`: **la historia 8 decide la sonoridad final**.
+  - Los tiempos corresponden al guion si sus frases y párrafos son los del texto actual. Cambiar solo la voz, el modelo
+    o la velocidad tras `voice take` no se detecta: la composición lleva la voz que se generó.
+  - El motor y las piezas se comprueban antes que el resto del guion, para listar los disponibles; el esquema del guion
+    sigue admitiendo solo `v1`.
+  - `noche` y `loteria` no pueden declararse juntas (las dos definen `mil`); hoy tampoco se unían.
 
 ## Resultados de spikes
 

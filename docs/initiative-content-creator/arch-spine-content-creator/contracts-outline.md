@@ -82,7 +82,7 @@ Progreso en stderr: `{"type":"progress","stage":"render","pct":42,"request_id":"
 | Proyecto | `project create, list, show, validate, add-account, authorize [--revoke], set-budget, pause, resume, archive`; `account create, show` | E02, E05 |
 | Vídeo | `video create, list, show, transition, set-hypothesis, add-fact, approve, reject, archive`; `asset resolve` | E02 |
 | Cerebro | `brain context, index, compare, grade, new` | E03 |
-| Estudio | `script validate`; `voice take, review`; `video frames, render, trim`; `budget status, approve` | E04 |
+| Estudio | `script validate`; `voice take, review`; `video compose, frames, render, trim`; `budget status, approve` | E04 |
 | Publicación | `publish draft, schedule, unschedule, preflight, reconcile`; `queue list, tick`; `metrics collect` | E05 |
 | Nube | `sync status, push, pull, resolve` | E06 |
 | Material real | `media ingest, probe, telemetry, proxies, analyze, sheets`; `edl validate, render, frames, export` | E07 |
@@ -472,6 +472,24 @@ escribe). Códigos: `TAKE_NOT_FOUND` (4, sin toma), `SCRIPT_INVALID` (3, frases 
 toma con cifras o letras que el modelo no escribe), `MANIFEST_INVALID` (3, `review.json` o `timings.json` no válidos,
 un enlace o un audio que no dura lo que sus tiempos), `REVIEW_UNAVAILABLE` (7) e `INVALID_TRANSITION` (5, proyecto
 archivado, salvo en el ensayo).
+
+`mcc video compose <video_id> --project <p> [--dry-run]` (historia 4.6; orden nueva, el arquitecto confirma el nombre)
+une guion, tiempos, voz, piezas y escenas. Solo escribe en la carpeta de trabajo, así que actúa sin `--execute`. `data`:
+`changed`, `video_id`, `engine`, `pieces`, `aspect`, `width`, `height`, `fps`, `duration_s`, `fingerprint`, `path`,
+`inputs[]` (`path`, `sha256`) y, con `--dry-run`, `plan.creates`.
+
+- Lee de la carpeta del vídeo `script.json`, `scenes.js`, `voice/timings.json`, la toma que nombra `voice/review.json`
+  (sin él, la 1); del proyecto, `library/assets/f.woff2` si existe; y `studio/`.
+- Deja `MCC_SCRATCH_DIR/studio/<project_id>/<video_id>/<fingerprint>/` con `index.html`, `assets/gsap.min.js`,
+  `assets/f.woff2` y `assets/voz.wav` (la toma tal cual).
+- `fingerprint`: SHA-256 del JSON canónico (claves ordenadas, sin espacios, ASCII) de `version` (1), `engine`, `pieces`
+  (en su orden), `aspect`, `fps` e `inputs`, un objeto de nombre lógico a SHA-256. Los nombres son los de
+  `data.inputs`: guion, escenas, tiempos, los cuatro archivos montados, el motor, la plantilla, las piezas,
+  `package.json` y `package-lock.json`. No intervienen rutas absolutas, fechas ni idioma.
+- Códigos: `VIDEO_NOT_FOUND` (4), `SCRIPT_INVALID` (3), `COMPOSITION_INVALID` (3: motor o pieza que no existen, con los
+  disponibles; formato distinto al del vídeo; archivo que falta, con `details.path`; tiempos o audio de otro guion;
+  escenas que cortarían la página; un enlace), `MANIFEST_INVALID` (3), `TOOL_MISSING` (7, sin `npm ci` en `studio/`) y
+  `WORK_DIR_NOT_USABLE` (3). Aviso `TAKE_NOT_CLEAN` si la toma montada no pasó la revisión.
 
 **Gasto (JSONL)**, `projects/<p>/spend/<yyyymm>-<host_id>.jsonl` (historia 4.3): `schema_version`, `entry_id` (`spn_` y un
 ULID), `at` (UTC, con `+00:00`), `host_id`, `provider`, `unit`, `kind`, `amount`, `quote_id`, `subject_id`,

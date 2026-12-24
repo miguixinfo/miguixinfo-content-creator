@@ -35,6 +35,7 @@ from mcc.workspace.adapters.outbound.machine import (
     LocalFolders,
     TomlConfigFile,
     repositories_of,
+    share_a_tree,
 )
 from mcc.workspace.adapters.outbound.manifests import (
     DuplicateKey,
@@ -51,7 +52,7 @@ from mcc.workspace.application.adoption import Adoption
 from mcc.workspace.application.approvals import Approvals
 from mcc.workspace.application.config import StoreCheck, Workspace, show_config
 from mcc.workspace.application.documents import TextStore
-from mcc.workspace.application.guard import check_work_dirs
+from mcc.workspace.application.guard import check_work_dirs, work_dir_not_usable
 from mcc.workspace.application.index import VideoIndex
 from mcc.workspace.application.measurements import Measurements, ProjectVideos
 from mcc.workspace.application.permissions import Order, Permissions
@@ -77,7 +78,7 @@ from mcc.workspace.domain.permissions import (
     SpendingLimit,
 )
 from mcc.workspace.domain.project import NewProject, Status, store_document, ulid
-from mcc.workspace.domain.video import NewVideo, VideoStatus
+from mcc.workspace.domain.video import NewVideo, VideoSheet, VideoStatus
 
 CONFIG_FILE = Path(".config/mcc/config.toml")
 
@@ -133,6 +134,20 @@ def cache_folder() -> str:
     """`MCC_CACHE_DIR`, checked as any work folder: it may not exist yet."""
     workspace = _workspace()
     return check_work_dirs(workspace.settings({}), workspace.inspector)["cache_dir"]
+
+
+def video_sheet(project_id: str, video_id: str) -> VideoSheet:
+    return _videos().sheet(project_id, video_id)
+
+
+def scratch_folder(project_id: str) -> str:
+    """`MCC_SCRATCH_DIR`, checked: it may not exist yet, and it never shares a tree with the
+    store, so that nothing written there can reach a project (INV-13)."""
+    manifests, settings = _projects().open_project(project_id, writes=False)
+    scratch = check_work_dirs(settings, _workspace().inspector)["scratch_dir"]
+    if share_a_tree(Path(scratch), Path(manifests.root().path(""))):
+        raise work_dir_not_usable(settings["scratch_dir"])
+    return scratch
 
 
 def read_yaml(text: str) -> Any:

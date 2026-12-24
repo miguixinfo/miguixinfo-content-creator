@@ -28,6 +28,7 @@ from mcc.shared.wiring import (
     project_root,
     serialize_envelope,
 )
+from mcc.studio import wiring as studio
 from mcc.voice import wiring as voice
 from mcc.workspace import wiring as workspace
 
@@ -39,6 +40,8 @@ def create_app() -> typer.Typer:
         # The cited `mcc` orders are checked against this same application.
         return lint_skills(SkillFolders(project_root()), command_paths(app))
 
+    videos = workspace.video_commands(voice.script_is_valid)
+    studio.add_video_commands(videos, project_root)
     app = build_app(
         lambda: report_version(source),
         lambda directory: export_contracts(directory, _module_documents()),
@@ -54,7 +57,7 @@ def create_app() -> typer.Typer:
             "migrate": migration.migrate_commands(project_root),
             "project": workspace.project_commands(),
             "script": voice.script_commands(),
-            "video": workspace.video_commands(voice.script_is_valid),
+            "video": videos,
             "voice": voice.voice_commands(),
         },
     )

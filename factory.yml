@@ -47,6 +47,11 @@ components:
       - media-guard
       - hooks
       - gitleaks
+  studio:
+    paths:
+      - studio/
+    make_targets:
+      - check
 
 agents:
   # Máximo de historias en paralelo (una por worktree).

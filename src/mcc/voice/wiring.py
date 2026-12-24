@@ -14,7 +14,7 @@ from mcc.voice.adapters.inbound.commands import script_app, voice_app
 from mcc.voice.adapters.outbound.cache_files import FileVoiceCache
 from mcc.voice.adapters.outbound.elevenlabs import ElevenLabs
 from mcc.voice.adapters.outbound.review_file import read_review, review_bytes, review_schema
-from mcc.voice.adapters.outbound.script_file import ScriptFile, script_schema
+from mcc.voice.adapters.outbound.script_file import ScriptFile, parse_sheet, script_schema
 from mcc.voice.adapters.outbound.sherpa import SherpaReviewer, review_model_probe
 from mcc.voice.adapters.outbound.take_files import VoiceFolder
 from mcc.voice.adapters.outbound.timings_file import read_timings, timings_bytes, timings_schema
@@ -24,7 +24,10 @@ from mcc.voice.application.review import Reviewers, ReviewTake
 from mcc.voice.application.scripts import Scripts
 from mcc.voice.application.speak import Speaker, SpeechOrder, Spoken
 from mcc.voice.application.take import TakeOrder, TakeVoice
+from mcc.voice.domain.review import Review
+from mcc.voice.domain.script import ScriptSheet
 from mcc.voice.domain.speech import Speech
+from mcc.voice.domain.timings import Timings
 from mcc.workspace.api import cache_folder, shared_folder, store_lock, video_folder
 
 # Longer than the deadline of one call to the provider, and than a video of several.
@@ -56,6 +59,18 @@ def speak(order: SpeechOrder, keep: Callable[[Speech], None] | None = None) -> S
         settle_grant,
         release_grant,
     ).speak(order, keep)
+
+
+def script_sheet(path: str, content: bytes) -> ScriptSheet:
+    return parse_sheet(path, content)
+
+
+def voice_timings(path: str, content: bytes) -> Timings:
+    return read_timings(path, content)
+
+
+def voice_review(path: str, content: bytes) -> Review:
+    return read_review(path, content)
 
 
 def voice_cache(project_id: str, *, writes: bool) -> VoiceCache:

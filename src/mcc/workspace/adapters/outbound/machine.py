@@ -134,3 +134,15 @@ class HostIdFile:
                 details={"path": str(target)},
             )
         return identifier, created
+
+
+def share_a_tree(one: Path, other: Path) -> bool:
+    """Whether either folder is the other or is inside it, through links, case-insensitive
+    disks and bind mounts. Neither has to exist."""
+    return _inside(one.resolve(), other.resolve()) or _inside(other.resolve(), one.resolve())
+
+
+def _inside(path: Path, folder: Path) -> bool:
+    if not folder.exists():
+        return path.is_relative_to(folder)
+    return any(part.exists() and part.samefile(folder) for part in (path, *path.parents))
