@@ -105,6 +105,7 @@ __all__ = [
     "repository_brain",
     "shared_folder",
     "spending_limit",
+    "store_lock",
     "video_approval",
     "video_commands",
     "video_folder",
@@ -296,9 +297,20 @@ def asset_commands() -> typer.Typer:
     return asset_app(resolve)
 
 
-def video_folder(project_id: str, video_id: str) -> str:
-    """The folder of a video of this project, read only."""
-    return _videos().folder(project_id, video_id)
+def video_folder(project_id: str, video_id: str, *, writes: bool = False) -> str:
+    """The folder of a video of this project; an archived project takes no writing."""
+    return _videos().folder(project_id, video_id, writes)
+
+
+def store_lock(project_id: str, name: str, *, timeout: float) -> AbstractContextManager[None]:
+    """One turn of this machine under `name`, shared by the projects of one store.
+
+    Asked in the name of a project. Not the turn of the project: a paid call inside it
+    takes that one.
+    """
+    manifests, settings = _projects().open_project(project_id, writes=True)
+    key = f"store-lock:{manifests.root().path('')}:{name}"
+    return FileLocks(_value(settings[STATE_DIR]), timeout).hold(key)
 
 
 def shared_folder(project_id: str, name: str, *, writes: bool) -> str:

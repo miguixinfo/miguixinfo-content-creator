@@ -15,6 +15,7 @@ from mcc.voice.domain.script import PHRASE, single_take_text
 from mcc.voice.domain.speech import Alignment
 
 SAMPLE_RATE: Final = 44_100
+_BYTES: Final = 4
 # Kept of the audio before the first letter and after the last one.
 _LEAD_S: Final = 0.04
 _TRAIL_S: Final = 0.12
@@ -61,7 +62,8 @@ def timings(paragraphs: tuple[str, ...], single_take: bool, takes: Sequence[Take
     total = 0
     for number, (text, take) in enumerate(zip(texts, takes, strict=True)):
         _require(text, take)
-        cut_from, length = _trim(text, take)
+        cut_from, first, last = _trim(text, take)
+        length = last - first
         for found in PHRASE.finditer(text):
             phrase = found.group().strip()
             at = found.start() + found.group().index(phrase)
@@ -82,6 +84,28 @@ def timings(paragraphs: tuple[str, ...], single_take: bool, takes: Sequence[Take
     return Timings(round(total / SAMPLE_RATE + TAIL_S, 2), tuple(phrases))
 
 
+def voice_track(
+    paragraphs: tuple[str, ...],
+    single_take: bool,
+    takes: Sequence[Take],
+    sounds: Sequence[bytes],
+) -> bytes:
+    """The audio those times are of: each take trimmed, and a silence after it.
+
+    `sounds` are the decoded samples of each take, 32-bit floats as bytes.
+    """
+    texts = (single_take_text(paragraphs),) if single_take else paragraphs
+    pause = bytes(_PAUSE * _BYTES)
+    track = bytearray()
+    for text, take, sound in zip(texts, takes, sounds, strict=True):
+        _require(text, take)
+        if len(sound) != take.samples * _BYTES:
+            raise ValueError("the audio is not as long as said")
+        _, first, last = _trim(text, take)
+        track += sound[first * _BYTES : last * _BYTES] + pause
+    return bytes(track)
+
+
 def _require(text: str, take: Take) -> None:
     alignment = take.alignment
     if not (
@@ -96,14 +120,14 @@ def _require(text: str, take: Take) -> None:
         raise ValueError("the length of the audio is not a number of samples")
 
 
-def _trim(text: str, take: Take) -> tuple[float, int]:
-    """The second the take is cut from, and how many samples are left of it."""
+def _trim(text: str, take: Take) -> tuple[float, int, int]:
+    """The second the take is cut from, and the first and last sample that are left."""
     spoken = [place for place, char in enumerate(text) if char.isalnum()]
     cut_from = max(0, take.alignment.starts_s[spoken[0]] - _LEAD_S)
     cut_to = min(take.samples / SAMPLE_RATE, take.alignment.ends_s[spoken[-1]] + _TRAIL_S)
     first = min(int(cut_from * SAMPLE_RATE), take.samples)
     last = min(int(cut_to * SAMPLE_RATE), take.samples)
-    return cut_from, max(0, last - first)
+    return cut_from, first, max(first, last)
 
 
 def _phrase(

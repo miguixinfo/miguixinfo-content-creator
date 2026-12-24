@@ -16,6 +16,7 @@ from mcc.cli.application.doctor import run_doctor
 from mcc.cli.application.skills import SkillLinksCheck, lint_skills
 from mcc.cli.application.version import report_version
 from mcc.integrations import wiring as integrations
+from mcc.media import wiring as media
 from mcc.migration import wiring as migration
 from mcc.shared.api import CommandResult, SchemaDocument
 from mcc.shared.wiring import contract_documents as shared_documents
@@ -23,6 +24,7 @@ from mcc.shared.wiring import (
     export_contracts,
     health_checks,
     ndjson_logging,
+    process_runner,
     project_root,
     serialize_envelope,
 )
@@ -53,6 +55,7 @@ def create_app() -> typer.Typer:
             "project": workspace.project_commands(),
             "script": voice.script_commands(),
             "video": workspace.video_commands(voice.script_is_valid),
+            "voice": voice.voice_commands(),
         },
     )
     return app
@@ -78,6 +81,7 @@ def _doctor(profile: str) -> CommandResult:
         *health_checks(),
         SkillLinksCheck(SkillFolders(project_root())),
         *workspace.health_checks(),
+        *media.health_checks(process_runner()),
     )
     return run_doctor(checks, profile, platform.system())
 

@@ -1,9 +1,11 @@
 """What asking for a voice needs from a provider."""
 
+from collections.abc import Mapping
 from decimal import Decimal
 from typing import Protocol
 
 from mcc.integrations.api import BudgetGrant, Credential
+from mcc.media.api import Levelled
 from mcc.shared.api import CommandError
 from mcc.voice.domain.cache import CachedVoice
 from mcc.voice.domain.speech import Speech, SpeechRequest
@@ -39,7 +41,35 @@ class SpeechSynthesizer(Protocol):
         ...
 
 
+class AudioEngine(Protocol):
+    """Decoding and levelling; samples are those of `mcc.media`."""
+
+    def require(self) -> None:
+        """Fails if it cannot work at all."""
+        ...
+
+    def decode(self, content: bytes) -> bytes: ...
+
+    def level(self, samples: bytes) -> Levelled: ...
+
+    def wav(self, samples: bytes) -> bytes: ...
+
+
+class TakeFolder(Protocol):
+    """Where the voice of a video is written: `voice/` of its folder."""
+
+    def require_writable(self, folder: str) -> None: ...
+
+    def write(self, folder: str, files: Mapping[str, bytes]) -> bool:
+        """Puts those files there; False if all of them were already so."""
+        ...
+
+
 class VoiceCache(Protocol):
+    def require_writable(self) -> None:
+        """Fails before anything is paid if a voice could not be stored."""
+        ...
+
     def read(self, name: str, text: str) -> CachedVoice | None:
         """None if there is no entry; `VOICE_CACHE_INVALID` if it cannot be trusted."""
         ...

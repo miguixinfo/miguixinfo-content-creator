@@ -1,4 +1,4 @@
-"""Credential, estimate, grant, call and close, in that order (E04-REQ-03, INV-5)."""
+"""Credential, estimate, grant, call, keep and close, in that order (E04-REQ-03, INV-5)."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -53,7 +53,8 @@ class Speaker:
     settle: Callable[[BudgetGrant, Decimal | None], tuple[WarningInfo, ...]]
     release: Callable[[BudgetGrant], None]
 
-    def speak(self, order: SpeechOrder) -> Spoken:
+    def speak(self, order: SpeechOrder, keep: Callable[[Speech], None] | None = None) -> Spoken:
+        """`keep` stores what was paid; it runs before anything else can fail."""
         if (field := wrong_field(order.request)) is not None:
             # The value is not repeated: it could be a secret.
             raise CommandError(
@@ -74,7 +75,11 @@ class Speaker:
             # Raised out of any `except`, so that no earlier exception goes along.
             raise error
         speech = answer
-        warnings = list(self._close(grant, speech.cost))
+        try:
+            if keep is not None:
+                keep(speech)
+        finally:
+            warnings = list(self._close(grant, speech.cost))
         if isinstance(credential, ProxyInjected):
             warnings.append(
                 WarningInfo(

@@ -1,0 +1,121 @@
+"""ffmpeg over pipes only: it is given bytes and gives bytes, and opens no file or URL.
+
+The same input gives the same output with the same build of ffmpeg on the same kind of
+processor; another one may differ in the last bits.
+"""
+
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Final
+
+from mcc.media.domain.audio import BYTES_PER_SAMPLE, PEAK_DB, SAMPLE_RATE, Loudness
+from mcc.shared.api import AUDIO_TOOL_FAILED, TOOL_MISSING, CommandError
+
+# Far above the longest text a voice is asked for; it bounds what is kept in memory.
+MAX_SECONDS: int = 1800
+TIMEOUT_S: Final = 300.0
+# Only the pipe: no file, no URL, whatever the input says.
+_INPUT: Final = ("-protocol_whitelist", "pipe")
+_RAW: Final = ("-f", "f32le", "-ac", "1", "-ar", str(SAMPLE_RATE))
+# Below this the meter says nothing: it is its own floor.
+_FLOOR_LUFS: Final = -70.0
+_INTEGRATED: Final = re.compile(r"\bI:\s+(-?[0-9]+(?:\.[0-9]+)?) LUFS")
+_PEAK: Final = re.compile(r"\bPeak:\s+(-?[0-9]+(?:\.[0-9]+)?) dBFS")
+
+
+class AudioError(Exception):
+    """An audio that cannot be decoded. It never carries what ffmpeg said."""
+
+
+class Ffmpeg:
+    def __init__(self) -> None:
+        self._found: str | None = None
+
+    def require(self) -> str:
+        """The executable, looked for once."""
+        if self._found is None:
+            found = shutil.which("ffmpeg")
+            if found is None:
+                raise CommandError(
+                    TOOL_MISSING,
+                    "Falta `ffmpeg`, que hace falta para el audio.",
+                    "Instálalo y compruébalo con `mcc doctor --profile studio`.",
+                    details={"missing": ["ffmpeg"]},
+                )
+            self._found = str(Path(found).absolute())
+        return self._found
+
+    def decode(self, content: bytes) -> bytes:
+        """The samples of an MP3, as the current system decodes it."""
+        done = self._run(
+            ["-v", "error", *_INPUT, "-f", "mp3", "-i", "pipe:0"],
+            ["-t", str(MAX_SECONDS), *_RAW, "pipe:1"],
+            content,
+        )
+        if done.returncode != 0 or not done.stdout or len(done.stdout) % BYTES_PER_SAMPLE:
+            raise AudioError("no se puede decodificar como MP3")
+        if len(done.stdout) >= MAX_SECONDS * SAMPLE_RATE * BYTES_PER_SAMPLE:
+            raise AudioError(f"dura más de {MAX_SECONDS} segundos")
+        return done.stdout
+
+    def measure(self, samples: bytes) -> Loudness:
+        done = self._checked(
+            ["-nostats", *_INPUT, *_RAW, "-i", "pipe:0"],
+            # `framelog=verbose` leaves only the summary in the log.
+            ["-af", "ebur128=peak=true:framelog=verbose", "-f", "null", "-"],
+            samples,
+        )
+        said = done.stderr.decode("utf-8", "replace")
+        integrated = _INTEGRATED.findall(said)
+        if not integrated:
+            raise _failed()
+        loud = float(integrated[-1])
+        peak = _PEAK.findall(said)
+        return Loudness(None if loud <= _FLOOR_LUFS else loud, float(peak[-1]) if peak else None)
+
+    def limit(self, samples: bytes, gain_db: float) -> bytes:
+        limit = 10 ** (PEAK_DB / 20)
+        chain = f"volume={gain_db:.2f}dB,alimiter=limit={limit:.4f}:level=0:latency=1"
+        done = self._checked(
+            ["-v", "error", *_INPUT, *_RAW, "-i", "pipe:0"],
+            ["-af", chain, *_RAW, "pipe:1"],
+            samples,
+        )
+        return done.stdout
+
+    def _checked(
+        self, source: list[str], target: list[str], content: bytes
+    ) -> subprocess.CompletedProcess[bytes]:
+        done = self._run(source, target, content)
+        if done.returncode != 0:
+            raise _failed()
+        return done
+
+    def _run(
+        self, source: list[str], target: list[str], content: bytes
+    ) -> subprocess.CompletedProcess[bytes]:
+        command = [self.require(), "-nostdin", "-hide_banner", *source, *target]
+        try:
+            return subprocess.run(
+                command,
+                input=content,
+                capture_output=True,
+                timeout=TIMEOUT_S,
+                check=False,
+                # Nothing of the environment changes what it does, such as `FFREPORT`.
+                env={"PATH": os.environ.get("PATH", os.defpath), "LC_ALL": "C"},
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            raise _failed() from None
+
+
+def _failed() -> CommandError:
+    """What ffmpeg wrote is not repeated: it can hold names of files and their content."""
+    return CommandError(
+        AUDIO_TOOL_FAILED,
+        "`ffmpeg` no ha podido tratar el audio.",
+        "Compruébalo con `mcc doctor --profile studio` y repite: lo pagado ya está guardado.",
+    )

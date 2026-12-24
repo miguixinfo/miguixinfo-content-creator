@@ -1,0 +1,38 @@
+"""Builds the media adapters. Only `cli` calls this."""
+
+from mcc.media.adapters.outbound.ffmpeg import Ffmpeg
+from mcc.media.application.health import FiltersCheck
+from mcc.media.application.level import level
+from mcc.media.domain.audio import Levelled, wav_bytes
+from mcc.shared.api import HealthCheck, InstallHint, ProcessRunner, ToolCheck
+
+
+class AudioTool:
+    def __init__(self) -> None:
+        self._ffmpeg = Ffmpeg()
+
+    def require(self) -> None:
+        """Fails now if the tool is missing, before anything is paid."""
+        self._ffmpeg.require()
+
+    def decode(self, content: bytes) -> bytes:
+        return self._ffmpeg.decode(content)
+
+    def level(self, samples: bytes) -> Levelled:
+        return level(self._ffmpeg, samples)
+
+    def wav(self, samples: bytes) -> bytes:
+        return wav_bytes(samples)
+
+
+def audio_tool() -> AudioTool:
+    return AudioTool()
+
+
+def health_checks(runner: ProcessRunner) -> tuple[HealthCheck, ...]:
+    """Profile `studio`: what it takes to make a video."""
+    install = InstallHint("sudo apt-get install -y ffmpeg", "brew install ffmpeg")
+    return (
+        ToolCheck("ffmpeg", install, runner, version_argument="-version", profile="studio"),
+        FiltersCheck(install, runner),
+    )
