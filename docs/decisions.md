@@ -476,3 +476,92 @@ Con esas cifras se ajusta la espera de AD-14.
   - Códigos que la historia no listaba: `SPENDING_BLOCKED` y `GRANT_REJECTED` (6). `mcc.workspace.api.ProjectChange`
     admite `source`.
 
+
+### SP-14 — ElevenLabs con httpx a través del proxy de la nube (2026-12-24)
+
+**Alcance:** una sesión de nube del entorno que inyecta la clave; dos llamadas de pago con la voz Fernando Martínez
+(`dlGxemPxFMTY7iXagmOj`), modelo `eleven_multilingual_v2`, a las 13:42:19 y 13:42:45 UTC, sin reintentos.
+
+**Método.** Un programa de usar y tirar fuera del repositorio, con httpx 0.29.0 en un entorno aparte (el proyecto aún
+no lo declara) y Python 3.13. Ningún programa leyó ni envió la clave. `POST
+/v1/text-to-speech/{voz}/with-timestamps?output_format=mp3_44100_128`, con `stability` 0,6, `style` 0 y `speed` 1,05
+(los ajustes de Fernando en la ficha `cerebro/herramientas/voz.md`; `similarity_boost` no se envió). La segunda llamada
+repite la frase de 78 caracteres con otra semilla y con `previous_text` (18) y `next_text` (17).
+
+**Resultado: funciona sin cabecera de autenticación.** httpx solo envió `accept`, `accept-encoding`, `connection`,
+`content-length`, `content-type`, `host` y `user-agent`.
+
+| Medida (cabeceras y cuerpo de las respuestas) | Llamada 1 | Llamada 2 |
+|---|---|---|
+| Código | 200 (HTTP/1.1) | 200 (HTTP/1.1) |
+| Tiempo hasta la respuesta completa | 0,65 s | 0,96 s |
+| Duración del audio (último tiempo de `alignment`) | 4,365 s | 4,319 s |
+| MP3 decodificado | 71.096 bytes | 70.260 bytes |
+
+Forma del JSON, igual en las dos:
+
+- `audio_base64` (cadena): el MP3.
+- `alignment` (objeto): `characters`, `character_start_times_seconds` y `character_end_times_seconds`, tres listas de
+  78 elementos; las letras unidas son el texto enviado.
+- `normalized_alignment` (objeto): las mismas tres listas, de 80 elementos (añade un espacio al principio y otro al
+  final). Para subtítulos se usa `alignment`.
+- `quality_check`: `null`.
+
+Cabeceras de la respuesta (solo nombres): `access-control-allow-headers`, `access-control-allow-methods`,
+`access-control-allow-origin`, `access-control-expose-headers`, `access-control-max-age`, `alt-svc`, `character-cost`,
+`connection`, `content-length`, `content-type`, `current-concurrent-requests`, `date`, `history-item-id`,
+`maximum-concurrent-requests`, `request-id`, `server`, `strict-transport-security`, `tts-latency-ms`, `vary`, `via`,
+`workspace-concurrent-requests`, `x-region`, `x-trace-id`.
+
+**Coste.**
+
+| Medida | Texto | Texto vecino | `character-cost` | Créditos por carácter del texto | Fuente |
+|---|---|---|---|---|---|
+| Llamada 1 | 78 | 0 | 34 | 0,44 | cabecera, 2026-12-24 |
+| Llamada 2 | 78 | 35 | 34 | 0,44 | cabecera, 2026-12-24 |
+| Medida anterior | 118 | 0 | 52 | 0,44 | `voz.md`, probado el 2026-12-22 (cabecera) |
+
+El **texto vecino no se cobró**: con 35 caracteres más, el coste fue el mismo (de cobrarse al mismo precio habrían sido
+unos 49). Es una sola comparación.
+
+**No se pudo medir por una segunda vía.** La clave que inyecta el proxy no tiene permiso para leer el consumo:
+`GET /v1/user/subscription` respondió 401 `missing_permissions` antes y después de cada llamada, y lo mismo los ajustes
+de voz (`voices_read`), `/v1/models` (`models_read`) y `/v1/history` (`speech_history_read`). Las cifras salen solo de
+`character-cost`; no se han contrastado con el saldo de la cuenta.
+
+**Proxy y certificados: no hace falta configurar nada en el código.** `httpx.Client()` con sus valores por omisión
+(`trust_env=True`, `verify=True`) toma `HTTPS_PROXY` y `SSL_CERT_FILE`, que la nube ya define. httpx no mira
+`REQUESTS_CA_BUNDLE`. El adaptador no debe pasar `trust_env=False` ni un `verify` propio. Comprobado sin gastar, contra
+`GET /v1/user/subscription`:
+
+| Caso | Resultado |
+|---|---|
+| Entorno tal cual | llega a ElevenLabs (401 por permisos) |
+| Sin `SSL_CERT_FILE` ni `SSL_CERT_DIR` | `httpx.ConnectError`: `CERTIFICATE_VERIFY_FAILED` (usa `certifi`, que no tiene la CA del proxy) |
+| `HTTPS_PROXY` a un puerto local cerrado (red cortada) | `httpx.ConnectError`: `Connection refused` |
+
+Los dos fallos ocurren antes de enviar la petición, así que no gastan. No se probó un corte a mitad de respuesta ni la
+salida sin proxy.
+
+**Gasto y tope (2026-12-24).**
+
+| Concepto | Créditos | Fuente |
+|---|---|---|
+| Tope vigente de `gravedad-opcional` | 1.000 al día, 15.000 al mes | `spending_limit` de `mcc.workspace.api`, sin denegación |
+| Ya gastado hoy antes de la prueba | 600 | `diario/RUTINA.md` |
+| Peor caso previsto (1 crédito por carácter, vecino incluido) | 191 (límite de la historia: 200) | plan del programa |
+| Gastado por la prueba | 68 (34 + 34) | `character-cost` |
+| Total del día | 668 | suma |
+
+Los 68 créditos **no están en ningún libro de gasto**: quedan escritos aquí. El gasto previo es el apuntado a mano en
+`RUTINA.md`, que no se pudo contrastar con la cuenta.
+
+**Consecuencia para AD-10: se mantiene.** HTTP directo con httpx, sin SDK y sin cabecera en modo proxy. Aviso para las
+historias de voz: la clave solo permitió la síntesis entre lo probado, y un 401 `missing_permissions` en una lectura no
+significa que la clave no sirva. No se puede contar con leer voces, modelos, historial ni consumo: los ajustes de voz
+tienen que estar en el proyecto.
+
+**Consecuencia para AD-11 y estimación para la historia 3: 1 carácter = 1 crédito es segura, por exceso** (unas 2,3
+veces lo cobrado), contando solo el texto y no el vecino. La reserva usa esa cifra y se liquida con `character-cost`;
+si falta la cabecera o se pierde la respuesta, se queda la reserva. No conviene bajar la estimación a 0,44: solo se ha
+medido esta voz y este modelo en esta cuenta.
