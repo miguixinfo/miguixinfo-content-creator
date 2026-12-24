@@ -262,8 +262,9 @@ class VideoModel(_Model):
     @field_validator("ai_generated")
     @classmethod
     def generated_is_labelled(cls, value: bool, info: ValidationInfo) -> bool:
-        if not value and info.data.get("kind") == "generated":
-            raise ValueError("un vídeo generado es contenido de IA")
+        kind = info.data.get("kind")
+        if kind is not None and value != (kind == "generated"):
+            raise ValueError("solo un vídeo generado es contenido de IA, y siempre lo es")
         return value
 
 

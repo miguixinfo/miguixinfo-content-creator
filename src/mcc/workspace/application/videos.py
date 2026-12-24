@@ -45,6 +45,7 @@ from mcc.workspace.domain.project import (
 from mcc.workspace.domain.video import (
     DECISIONS,
     FACT_ADDED,
+    HYPOTHESIS_SET,
     STATUS_EVENTS,
     VIDEO_FILE,
     VIDEOS,
@@ -56,6 +57,7 @@ from mcc.workspace.domain.video import (
     differences,
     folder_name,
     is_folder_date,
+    is_kind_of_project,
     is_source_date,
     is_source_url,
     is_video_id,
@@ -137,7 +139,7 @@ class Videos:
             document = video_document(new, self.new_video_id(), kind)
             existing = folder.read(VIDEO_FILE)
             if existing is not None:
-                _require_own_folder(folder, existing, new.project_id, name)
+                _require_own_folder(folder, existing, new.project_id, name, project["kind"])
                 if fields := differences(document, existing):
                     raise CommandError(
                         ALREADY_EXISTS,
@@ -168,8 +170,8 @@ class Videos:
         _require_video_id(video_id)
         manifests, _ = self.projects.open_project(project_id, writes=False)
         manifests.root().read(STORE_FILE)
-        self.projects.snapshot(manifests.project(project_id), project_id)
-        folder, snapshot = _find(manifests, project_id, video_id)
+        project = self.projects.snapshot(manifests.project(project_id), project_id).document
+        folder, snapshot = _find(manifests, project_id, video_id, project["kind"])
         path = folder.path("")
         lines = [f"{key}: {value}" for key, value in snapshot.document.items()]
         return CommandResult(
@@ -187,7 +189,14 @@ class Videos:
             _require_step(video_id, current, target, kind)
             evidence = required_evidence(current, target, kind)
             if evidence is not None and not self.evidence.proven(evidence, video):
-                raise _missing(evidence, current, target)
+                hint = None
+                if evidence == Evidence.HYPOTHESIS:
+                    hint = (
+                        f"Regístrala con `mcc video set-hypothesis {video_id} --project "
+                        f"{order.project_id} --learning-id <aprendizaje> --variable <variable>` "
+                        "y repite la orden."
+                    )
+                raise _missing(evidence, current, target, hint)
             document = video | {"status": target.value}
             return document, STATUS_EVENTS[target], current, target, None
 
@@ -200,6 +209,34 @@ class Videos:
             text = f"El vídeo pasaría de {before} a {target}."
         else:
             text = f"El vídeo pasa de {before} a {target}."
+        return CommandResult(data=data, text=text, warnings=warnings)
+
+    def set_hypothesis(
+        self, order: Order, video_id: str, learning_id: str, variable: str
+    ) -> CommandResult:
+        """The hypothesis of an idea; what else its experiment says is kept."""
+        _check_hypothesis(learning_id, variable)
+        wanted = {"learning_id": learning_id, "variable": variable}
+
+        def decide(video: Document) -> tuple[Document, str, str, str, str | None] | None:
+            experiment = video["experiment"] or {"format": None, "hook": None}
+            if experiment | wanted == video["experiment"]:
+                return None
+            status = video["status"]
+            if status != VideoStatus.IDEA:
+                raise CommandError(
+                    INVALID_TRANSITION,
+                    f"El vídeo está en {status}: la hipótesis solo se registra en una idea.",
+                    "Crea otro vídeo para probar otra hipótesis.",
+                    details={"from": status, "allowed": []},
+                )
+            document = video | {"experiment": experiment | wanted}
+            return document, HYPOTHESIS_SET, status, status, None
+
+        data, warnings, _ = self._change(order, video_id, decide)
+        if order.dry_run:
+            data["plan"] = {"experiment": wanted}
+        text = "Hipótesis registrada." if data["changed"] else "No se ha escrito nada."
         return CommandResult(data=data, text=text, warnings=warnings)
 
     def add_fact(self, order: Order, video_id: str, fact: Fact) -> CommandResult:
@@ -239,7 +276,7 @@ class Videos:
         changed = False
         with self._turn(order, settings, project_store):
             project = self.projects.snapshot(project_store, project_id).document
-            folder, snapshot = _find(manifests, project_id, video_id)
+            folder, snapshot = _find(manifests, project_id, video_id, project["kind"])
             document = snapshot.document
             before: str = document["status"]
             if decided := decide(document):
@@ -278,7 +315,33 @@ class Videos:
         return self.projects.lock(settings, project.path(PROJECT_FILE))
 
 
-def _find(manifests: Manifests, project_id: str, video_id: str) -> tuple[ManifestStore, Snapshot]:
+def check_videos(
+    manifests: Manifests, project_id: str, project_kind: str
+) -> tuple[list[str], list[CommandError]]:
+    """The video manifests of a project that can be used, and why the others cannot."""
+    items: list[str] = []
+    failures: list[CommandError] = []
+    seen: set[str] = set()
+    try:
+        names = manifests.video_folders(project_id)
+    except CommandError as error:
+        return items, [error]
+    for name in names:
+        try:
+            folder, snapshot = _load_video(manifests, project_id, name, project_kind)
+            if snapshot.document["id"] in seen:
+                raise _duplicate(folder)
+        except CommandError as error:
+            failures.append(error)
+            continue
+        seen.add(snapshot.document["id"])
+        items.append(folder.path(VIDEO_FILE))
+    return items, failures
+
+
+def _find(
+    manifests: Manifests, project_id: str, video_id: str, project_kind: str
+) -> tuple[ManifestStore, Snapshot]:
     """The video of this project with that identifier (INV-13.2).
 
     Every manifest is read: one that cannot be, or two with the same identifier, stop the
@@ -286,15 +349,11 @@ def _find(manifests: Manifests, project_id: str, video_id: str) -> tuple[Manifes
     """
     found: list[tuple[ManifestStore, Snapshot]] = []
     for name in manifests.video_folders(project_id):
-        folder = manifests.video(project_id, name)
-        snapshot = folder.load(VIDEO_FILE)
-        if snapshot is None:
-            raise _folder_problem(folder, "video.json", "no se puede leer")
-        _require_own_folder(folder, snapshot.document, project_id, name)
+        folder, snapshot = _load_video(manifests, project_id, name, project_kind)
         if snapshot.document["id"] == video_id:
             found.append((folder, snapshot))
     if len(found) > 1:
-        raise _folder_problem(found[1][0], "id", "hay otro vídeo con el mismo identificador")
+        raise _duplicate(found[1][0])
     if not found:
         raise CommandError(
             VIDEO_NOT_FOUND,
@@ -305,12 +364,32 @@ def _find(manifests: Manifests, project_id: str, video_id: str) -> tuple[Manifes
     return found[0]
 
 
-def _require_own_folder(folder: ManifestStore, video: Document, project_id: str, name: str) -> None:
+def _load_video(
+    manifests: Manifests, project_id: str, name: str, project_kind: str
+) -> tuple[ManifestStore, Snapshot]:
+    folder = manifests.video(project_id, name)
+    snapshot = folder.load(VIDEO_FILE)
+    if snapshot is None:
+        raise _folder_problem(folder, "video.json", "no se puede leer")
+    _require_own_folder(folder, snapshot.document, project_id, name, project_kind)
+    return folder, snapshot
+
+
+def _require_own_folder(
+    folder: ManifestStore, video: Document, project_id: str, name: str, project_kind: str
+) -> None:
+    """That the manifest belongs where it is: its project, its folder and its kind."""
     if video["project_id"] != project_id:
         raise _folder_problem(folder, "project_id", "no es el proyecto de su carpeta")
     date = name[:8]
     if not is_folder_date(date) or name != folder_name(date, video["slug"]):
         raise _folder_problem(folder, "slug", "la carpeta no es `<aaaammdd>-<slug>`")
+    if not is_kind_of_project(project_kind, video["kind"]):
+        raise _folder_problem(folder, "kind", f"el proyecto es `{project_kind}`")
+
+
+def _duplicate(folder: ManifestStore) -> CommandError:
+    return _folder_problem(folder, "id", "hay otro vídeo con el mismo identificador")
 
 
 def _folder_problem(folder: ManifestStore, field: str, reason: str) -> CommandError:
@@ -345,11 +424,14 @@ def _require_step(
     )
 
 
-def _missing(evidence: Evidence, current: VideoStatus, target: VideoStatus) -> CommandError:
+def _missing(
+    evidence: Evidence, current: VideoStatus, target: VideoStatus, hint: str | None
+) -> CommandError:
     return CommandError(
         EVIDENCE_MISSING,
         f"Falta {_MISSING[evidence]} para pasar de {current} a {target}.",
-        "Aporta la prueba antes de repetir la orden; las que aún no se pueden comprobar "
+        hint
+        or "Aporta la prueba antes de repetir la orden; las que aún no se pueden comprobar "
         "impiden el paso.",
         details={"evidence": evidence.value, "from": current.value, "to": target.value},
     )
@@ -388,13 +470,16 @@ def _check(new: NewVideo, date: str) -> None:
     if new.title is not None and not is_text(new.title):
         raise _invalid_value("title", "El título está vacío o no es un texto en UTF-8.")
     # A hypothesis is a learning and the only variable that changes: both or neither.
-    pair = (("learning_id", new.learning_id), ("variable", new.variable))
-    if any(value is not None for _, value in pair):
-        for field, value in pair:
-            if value is None or not is_project_id(value):
-                raise _invalid_value(
-                    field, "`--learning-id` y `--variable` van juntos y en kebab-case."
-                )
+    if new.learning_id is not None or new.variable is not None:
+        _check_hypothesis(new.learning_id, new.variable)
+
+
+def _check_hypothesis(learning_id: str | None, variable: str | None) -> None:
+    for field, value in (("learning_id", learning_id), ("variable", variable)):
+        if value is None or not is_project_id(value):
+            raise _invalid_value(
+                field, "`--learning-id` y `--variable` van juntos y en kebab-case."
+            )
 
 
 def _invalid_value(field: str, message: str) -> CommandError:

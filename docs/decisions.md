@@ -130,7 +130,12 @@ posteriores están en
   - Crear no anota evento, como en los proyectos. `add-fact` anota `video.fact_added`.
   - Un proyecto archivado no admite altas, pasos ni datos; uno en pausa sí, porque pausar solo impide enviar. Un
     vídeo archivado no admite datos. Entre máquinas, un archivado simultáneo del proyecto no se detecta.
-  - El tipo de un vídeo es el del proyecto; en un proyecto `mixed` hay que decirlo con `--kind`.
+  - El tipo de un vídeo es el del proyecto; en un proyecto `mixed` hay que decirlo con `--kind`. Se vuelve a
+    comprobar en cada lectura, y `ai_generated` debe coincidir con él. En un proyecto `mixed`, cambiar a mano `kind`
+    y `ai_generated` a la vez no se puede detectar.
+  - La hipótesis de una idea ya creada se registra o cambia con `mcc video set-hypothesis`; después de `idea`, no.
+  - El filtro de credenciales en las URL mira el nombre del parámetro por fragmentos, así que rechaza también
+    nombres inocentes como `author` o `keyword`: se prefiere rechazar de más.
   - Códigos nuevos: `VIDEO_NOT_FOUND` (salida 4), `EVIDENCE_MISSING` e `INVALID_FACT` (salida 3).
 
 ## Resultados de spikes

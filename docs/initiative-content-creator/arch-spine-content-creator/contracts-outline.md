@@ -80,7 +80,7 @@ Progreso en stderr: `{"type":"progress","stage":"render","pct":42,"request_id":"
 |---|---|---|
 | Sistema | `doctor`, `status`, `config show`, `schema export`, `index rebuild` | E01, E02 |
 | Proyecto | `project create, list, show, validate, add-account, authorize [--revoke], set-budget, pause, resume, archive`; `account create, show` | E02, E05 |
-| Vídeo | `video create, list, show, transition, add-fact, approve, reject, archive`; `asset resolve` | E02 |
+| Vídeo | `video create, list, show, transition, set-hypothesis, add-fact, approve, reject, archive`; `asset resolve` | E02 |
 | Cerebro | `brain context, index, compare, grade, new` | E03 |
 | Estudio | `script validate`; `voice take, review`; `video frames, render, trim`; `budget status, approve` | E04 |
 | Publicación | `publish draft, schedule, unschedule, preflight, reconcile`; `queue list, tick`; `metrics collect` | E05 |
@@ -129,10 +129,10 @@ Progreso en stderr: `{"type":"progress","stage":"render","pct":42,"request_id":"
 | `length_class`, `aspect` | `short` o `largo`; `9:16` o `16:9` |
 | `rationale[]` | Señales y aprendizajes que justifican la idea (textos) |
 | `experiment` | `null`, o `learning_id`, `variable` (la única que cambia; los dos en kebab-case), `format`, `hook`. Es la hipótesis del vídeo |
-| `facts[]` | `claim`, `sources[]` (`url` http o https sin credenciales y `date` en RFC 3339 con desfase, ya pasada; al menos una), `checked_by` o `null` |
+| `facts[]` | `claim`, `sources[]` (`url` http o https con un host válido y sin credenciales y `date` en RFC 3339 con desfase, ya pasada; al menos una), `checked_by` o `null` |
 | `renders[]` | `render_id`, `version`, `path`, `sha256`, `duration_s` |
 | `approval` | `null`, o `render_id`, `sha256`, `approved_by` (`owner` o `standing`), `approved_at`, `source`. Obligatoria con `status: approved` |
-| `reserve`, `ai_generated` | Booleanos; `ai_generated` es `true` en `generated` |
+| `reserve`, `ai_generated` | Booleanos; `ai_generated` es `true` en `generated` y `false` en `footage` |
 | `legacy` | Referencias al sistema antiguo; opcional |
 
 Órdenes (todas con `--project`; las que escriben admiten `--actor` y `--dry-run`, que devuelve `data.plan`):
@@ -144,6 +144,12 @@ Progreso en stderr: `{"type":"progress","stage":"render","pct":42,"request_id":"
   `from` y `to`. `INVALID_TRANSITION` lleva `details.from`, `to`, `allowed` y, hacia `approved` o `rejected`,
   `command`. `EVIDENCE_MISSING` lleva `details.evidence` (`hypothesis`, `valid_script`, `reviewed_frames`,
   `valid_edl`, `quality_passed`, `quality_failed` o `new_final_render`), `from` y `to`.
+- `video set-hypothesis <video_id> --learning-id --variable`: solo en `idea` (si no, `INVALID_TRANSITION`); conserva
+  `format` y `hook`. `data.changed` y `data.video`; `data.plan.experiment` en el ensayo.
+- La `url` de una fuente no lleva usuario ni parámetros, en la consulta o el fragmento, cuyo nombre contenga `auth`,
+  `credential`, `key`, `password`, `passwd`, `secret`, `session`, `sig`, `signature` o `token`.
+- Toda lectura de un vídeo exige que su `kind` sea el del proyecto, salvo en `mixed`. `project validate` comprueba
+  también los `video.json` (`data.problems[]` con `path` y `field`).
 - `video add-fact <video_id> --claim [--url --date]… [--checked-by]`: cada `--url` va con el `--date` de la misma
   posición. Lo incompleto sale con `INVALID_FACT` y `details.field` (`claim`, `sources.url`, `sources.date` o
   `checked_by`).
@@ -157,8 +163,8 @@ Progreso en stderr: `{"type":"progress","stage":"render","pct":42,"request_id":"
 registrado; `relink` cuando `add-account` retira una autorización anterior al enlace). Tipos con forma `<entidad>.<pasado>`: `video.approved`,
 `publication.commit_started`, `authorization.granted`, `authorization.revoked`, `budget.approved`. De un vídeo
 (`subject_id` es su `id`): `video.scripted`, `video.production_started`, `video.render_started`,
-`video.review_requested`, `video.approved`, `video.rejected`, `video.archived` y `video.fact_added` (`from` y `to`
-iguales).
+`video.review_requested`, `video.approved`, `video.rejected`, `video.archived`, `video.hypothesis_set` y
+`video.fact_added` (en estos dos, `from` y `to` iguales).
 
 ## Cerebro (E03)
 

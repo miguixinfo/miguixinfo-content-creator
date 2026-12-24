@@ -30,7 +30,13 @@ from mcc.workspace.application.config import StoreCheck, Workspace, show_config
 from mcc.workspace.application.permissions import Order, Permissions
 from mcc.workspace.application.projects import Projects
 from mcc.workspace.application.status import ProjectStatus, SendStatus
-from mcc.workspace.application.videos import EvidenceCheck, Fact, RecordedEvidence, Videos
+from mcc.workspace.application.videos import (
+    EvidenceCheck,
+    Fact,
+    RecordedEvidence,
+    Videos,
+    check_videos,
+)
 from mcc.workspace.domain.config import default_folders
 from mcc.workspace.domain.permissions import (
     Mode,
@@ -80,7 +86,7 @@ def config_commands() -> typer.Typer:
 
 
 def _projects() -> Projects:
-    return Projects(_workspace(), FileManifests, _new_store, FileLocks)
+    return Projects(_workspace(), FileManifests, _new_store, FileLocks, check_videos)
 
 
 def _project_status() -> ProjectStatus:
@@ -115,7 +121,12 @@ def video_commands() -> typer.Typer:
     def add_fact(order: Order, video_id: str, fact: Fact) -> CommandResult:
         return _videos().add_fact(order, video_id, fact)
 
-    return video_app(create, show, transition, add_fact)
+    def set_hypothesis(
+        order: Order, video_id: str, learning_id: str, variable: str
+    ) -> CommandResult:
+        return _videos().set_hypothesis(order, video_id, learning_id, variable)
+
+    return video_app(create, show, transition, add_fact, set_hypothesis)
 
 
 def can_send(project_id: str) -> SendStatus:

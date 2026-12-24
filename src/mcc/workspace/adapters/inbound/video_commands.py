@@ -21,6 +21,7 @@ def video_app(
     show: Callable[[str, str], CommandResult],
     transition: Callable[[Order, str, VideoStatus], CommandResult],
     add_fact: Callable[[Order, str, Fact], CommandResult],
+    set_hypothesis: Callable[[Order, str, str, str], CommandResult],
 ) -> typer.Typer:
     app = typer.Typer(rich_markup_mode=None, help="Vídeos de un proyecto.")
 
@@ -101,6 +102,22 @@ def video_app(
         """Archiva un vídeo aprobado o rechazado, sin borrar nada."""
         order = Order(project_id, actor, _request_id(context), dry_run)
         return transition(order, video_id, VideoStatus.ARCHIVED)
+
+    @app.command("set-hypothesis")
+    def set_hypothesis_command(
+        context: typer.Context,
+        video_id: VideoId,
+        project_id: ProjectId,
+        learning_id: Annotated[
+            str, typer.Option("--learning-id", help="Aprendizaje que se prueba.")
+        ],
+        variable: Annotated[str, typer.Option("--variable", help="Lo único que cambia.")],
+        actor: Author = Actor.AGENT,
+        dry_run: DryRun = False,
+    ) -> CommandResult:
+        """Registra la hipótesis de un vídeo que aún es una idea."""
+        order = Order(project_id, actor, _request_id(context), dry_run)
+        return set_hypothesis(order, video_id, learning_id, variable)
 
     @app.command("add-fact")
     def add_fact_command(

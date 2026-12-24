@@ -4,7 +4,8 @@ The expected table is written here on purpose, not imported from the code under 
 """
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ import yaml
 
 from mcc.shared.api import CommandError
 from mcc.workspace import wiring
+from mcc.workspace.adapters.outbound.locks import FileLocks
 from mcc.workspace.adapters.outbound.manifests import FileManifests, ManifestFolder
 from tests.integration import test_project_state as state
 from tests.support.contracts import load
@@ -890,3 +892,284 @@ def test_the_human_text_says_what_happened(
     out = capsys.readouterr().out
     assert "pasa de idea a production" in out
     assert "status: production" in out
+
+
+# A hypothesis for an idea that was created without one.
+
+
+def hypothesis(video_id: str, learning: str = "a", variable: str = "hook") -> tuple[str, ...]:
+    return (
+        *("video", "set-hypothesis", video_id, "--project", "uno"),
+        *("--learning-id", learning, "--variable", variable),
+    )
+
+
+def test_the_refusal_names_the_order_that_adds_the_hypothesis(machine: Machine) -> None:
+    project(machine)
+    video_id = new_video(machine)
+
+    document = refused(machine, 3, "EVIDENCE_MISSING", *move(video_id, "script"))
+
+    order = f"mcc video set-hypothesis {video_id} --project uno --learning-id"
+    assert order in document["error"]["hint"]
+
+
+def test_an_idea_gets_its_hypothesis_and_becomes_a_script(machine: Machine) -> None:
+    project(machine)
+    video_id = new_video(machine)
+
+    data = machine.ok(*hypothesis(video_id), "--actor", "owner")["data"]
+    again = machine.ok(*hypothesis(video_id))["data"]
+
+    content = read(manifest(machine))
+    jsonschema.validate(content, load("video.schema.json"))
+    assert (data["changed"], again["changed"]) == (True, False)
+    assert content["revision"] == 2
+    assert content["experiment"] == {
+        "learning_id": "a",
+        "variable": "hook",
+        "format": None,
+        "hook": None,
+    }
+    assert [(e["type"], e["from"], e["to"], e["actor"]) for e in machine.events()] == [
+        ("video.hypothesis_set", "idea", "idea", "owner")
+    ]
+    machine.ok(*move(video_id, "script"))
+
+
+def test_a_new_hypothesis_keeps_what_else_the_experiment_says(machine: Machine) -> None:
+    project(machine)
+    video_id = new_video(machine)
+    old = {"learning_id": "x", "variable": "y", "format": "f", "hook": "h"}
+    edit(manifest(machine), experiment=old)
+
+    machine.ok(*hypothesis(video_id))
+
+    assert read(manifest(machine))["experiment"] == old | {"learning_id": "a", "variable": "hook"}
+
+
+def test_a_dry_run_of_a_hypothesis_writes_nothing(machine: Machine) -> None:
+    project(machine)
+    video_id = new_video(machine)
+    before = tree(machine.store)
+
+    data = machine.ok(*hypothesis(video_id), "--dry-run")["data"]
+
+    assert data["changed"] is False
+    assert data["plan"] == {"experiment": {"learning_id": "a", "variable": "hook"}}
+    assert tree(machine.store) == before
+
+
+@pytest.mark.parametrize("status", STATES[1:])
+def test_a_hypothesis_is_only_set_while_the_video_is_an_idea(machine: Machine, status: str) -> None:
+    project(machine)
+    video_id = new_video(machine)
+    put(machine, status)
+
+    document = refused(machine, 5, "INVALID_TRANSITION", *hypothesis(video_id))
+
+    assert document["error"]["details"]["from"] == status
+
+
+def test_an_archived_project_takes_no_hypothesis(machine: Machine) -> None:
+    project(machine)
+    video_id = new_video(machine)
+    machine.ok("project", "archive", "uno")
+
+    refused(machine, 5, "INVALID_TRANSITION", *hypothesis(video_id))
+
+
+@pytest.mark.parametrize(
+    ("learning", "variable", "field"),
+    [(SECRET.upper(), "hook", "learning_id"), ("a", "Mal Puesta", "variable")],
+)
+def test_a_hypothesis_is_in_kebab_case(
+    machine: Machine, learning: str, variable: str, field: str
+) -> None:
+    project(machine)
+    video_id = new_video(machine)
+
+    document = refused(machine, 3, "MANIFEST_INVALID", *hypothesis(video_id, learning, variable))
+
+    assert document["error"]["details"]["field"] == field
+    assert SECRET.upper() not in json.dumps(document)
+
+
+# The kind of a video is checked against its project every time it is read.
+
+
+@pytest.mark.parametrize(
+    ("kind", "changes", "field"),
+    [
+        ("generated", {"kind": "footage", "ai_generated": False}, "kind"),
+        ("footage", {"kind": "generated", "ai_generated": True}, "kind"),
+        ("footage", {"ai_generated": True}, "ai_generated"),
+        ("mixed", {"ai_generated": False}, "ai_generated"),
+    ],
+)
+def test_a_kind_edited_by_hand_is_not_used(
+    machine: Machine, kind: str, changes: dict[str, object], field: str
+) -> None:
+    project(machine, kind=kind)
+    extra = ("--kind", "generated") if kind == "mixed" else ()
+    video_id = new_video(machine, "mi-video", "uno", *extra)
+    edit(manifest(machine), **changes)
+
+    for args in (
+        ("video", "show", video_id, "--project", "uno"),
+        move(video_id, "production"),
+        ("video", "create", "mi-video", "--project", "uno", "--date", "20261224", *extra),
+        ("project", "validate", "uno"),
+    ):
+        document = refused(machine, 3, "MANIFEST_INVALID", *args)
+        assert document["error"]["details"]["field"] == field
+
+
+# Sources without credentials.
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        f"https://a.b/#access_token={SECRET}",
+        f"https://a.b/#/ruta?token={SECRET}",
+        f"https://a.b/?X-Amz-Signature={SECRET}",
+        f"https://a.b/?client_secret={SECRET}",
+        f"https://a.b/?X-Amz-Credential={SECRET}",
+        f"https://a.b/?sessionid={SECRET}",
+        f"https://a.b/?OAuth={SECRET}",
+        f"https://a.b/?passwd=1&Password={SECRET}",
+        f"https://a.b/?q=1#refresh%5Ftoken={SECRET}",
+        f"https://{SECRET}@a.b/",
+        "https://...",
+        "https://.a.b",
+        "https://a..b",
+        "https://-a.b",
+        "https://a.b-/",
+        "https://a%20b/",
+        "https://[1.2]/",
+        "https://[v1.a]/",
+        "https://" + "a" * 64 + ".b",
+    ],
+)
+def test_a_source_carries_no_credential_and_has_a_real_host(machine: Machine, url: str) -> None:
+    project(machine)
+    video_id = new_video(machine)
+
+    document = refused(
+        machine, 3, "INVALID_FACT", *fact(video_id, "--url", url, "--date", GOOD_DATE)
+    )
+
+    assert document["error"]["details"]["field"] == "sources.url"
+    assert SECRET not in json.dumps(document)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.org./a",
+        "http://localhost:8000/a",
+        "https://192.168.0.1/a",
+        "https://[2001:db8::1]:443/a",
+        "https://españa.es/año?q=clave",
+        "https://my_host.example.org/a#secretos-del-mar",
+    ],
+)
+def test_an_ordinary_source_is_accepted(machine: Machine, url: str) -> None:
+    project(machine)
+    video_id = new_video(machine)
+
+    machine.ok(*fact(video_id, "--url", url, "--date", GOOD_DATE))
+
+
+# The lock of the project.
+
+
+def test_every_order_that_writes_takes_the_turn_of_the_project(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project(machine, kind="footage")
+    held: list[str] = []
+    unguarded: list[str] = []
+    real_hold = FileLocks.hold
+
+    @contextmanager
+    def hold(locks: FileLocks, key: str) -> Iterator[None]:
+        with real_hold(locks, key):
+            held.append(key)
+            try:
+                yield
+            finally:
+                held.remove(key)
+
+    def watched(name: str) -> None:
+        real = getattr(ManifestFolder, name)
+
+        def spy(folder: ManifestFolder, file: str, *args: Any) -> Any:
+            wanted = str(machine.folder() / "project.yaml")
+            if file == "video.json" and wanted not in held:
+                unguarded.append(name)
+            return real(folder, file, *args)
+
+        monkeypatch.setattr(ManifestFolder, name, spy)
+
+    monkeypatch.setattr(FileLocks, "hold", hold)
+    for name in ("load", "create", "replace"):
+        watched(name)
+
+    video_id = new_video(machine)
+    machine.ok(*hypothesis(video_id))
+    machine.ok(*fact(video_id, *SOURCED))
+    machine.ok(*move(video_id, "production"))
+    put(machine, "rejected")
+    machine.ok("video", "archive", video_id, "--project", "uno")
+
+    assert unguarded == []
+
+
+# `project validate` reads the videos too.
+
+
+def test_validate_reports_the_video_manifests_of_each_project(machine: Machine) -> None:
+    project(machine)
+    project(machine, "dos")
+    new_video(machine)
+    new_video(machine, "otro")
+    new_video(machine, "mi-video", "dos")
+
+    items = machine.ok("project", "validate")["data"]["items"]
+
+    assert str(manifest(machine)) in items
+    assert str(manifest(machine, "mi-video", "dos")) in items
+
+    edit(manifest(machine), revision=0)
+    edit(manifest(machine, "mi-video", "dos"), title=" ")
+    document = refused(machine, 3, "MANIFEST_INVALID", "project", "validate")
+
+    assert [(p["path"], p["field"]) for p in document["data"]["problems"]] == [
+        (str(manifest(machine, "mi-video", "dos")), "title"),
+        (str(manifest(machine)), "revision"),
+    ]
+    assert str(manifest(machine, "otro")) in document["data"]["items"]
+
+
+def test_validate_reports_two_videos_with_one_identifier(machine: Machine) -> None:
+    project(machine)
+    video_id = new_video(machine)
+    new_video(machine, "otro")
+    edit(manifest(machine, "otro"), id=video_id)
+
+    document = refused(machine, 3, "MANIFEST_INVALID", "project", "validate", "uno")
+
+    assert [p["field"] for p in document["data"]["problems"]] == ["id"]
+
+
+def test_validate_reports_a_videos_folder_that_leads_outside(
+    machine: Machine, tmp_path: Path
+) -> None:
+    project(machine)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (machine.folder() / "videos").symlink_to(outside)
+
+    refused(machine, 3, "PATH_OUTSIDE_PROJECT", "project", "validate", "uno")

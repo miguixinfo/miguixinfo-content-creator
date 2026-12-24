@@ -121,6 +121,8 @@ class Projects:
     manifests: Callable[[str], Manifests]
     new_store: Callable[[], Document]
     locks: Callable[[str], Locks]
+    # The video manifests of a project of a kind: those that are valid, and the failures.
+    check_videos: Callable[[Manifests, str, str], tuple[list[str], list[CommandError]]]
 
     def create(self, new: NewProject, dry_run: bool) -> CommandResult:
         _require_identifier(new.project_id)
@@ -218,7 +220,7 @@ class Projects:
         )
 
     def validate(self, project_id: str | None) -> CommandResult:
-        """One project, or every one of them, and the manifest of the store. Writes nothing."""
+        """One project, or every one, with its videos, and the store manifest. Writes nothing."""
         if project_id is not None:
             _require_identifier(project_id)
         manifests = self._open()
@@ -232,10 +234,14 @@ class Projects:
             failures.append(error)
         for name in manifests.project_ids() if project_id is None else [project_id]:
             try:
-                _require(manifests, name)
-                items.append(manifests.project(name).path(PROJECT_FILE))
+                document = _require(manifests, name)
             except CommandError as error:
                 failures.append(error)
+                continue
+            items.append(manifests.project(name).path(PROJECT_FILE))
+            videos, broken = self.check_videos(manifests, name, document["kind"])
+            items += videos
+            failures += broken
         problems = [
             {"code": error.code, "message": error.message, **error.details} for error in failures
         ]

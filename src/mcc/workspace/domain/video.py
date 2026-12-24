@@ -1,6 +1,8 @@
 """Videos, their facts and the table of their states (E02-REQ-05, AD-9, INV-9)."""
 
+import ipaddress
 import re
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -17,9 +19,18 @@ VIDEO_ID_PATTERN: Final = r"^vid_[0-9A-HJKMNP-TV-Z]{26}$"
 INSTANT_PATTERN: Final = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$"
 # How far ahead the clock of the machine that wrote a date may be.
 CLOCK_SKEW: Final = timedelta(minutes=5)
-# Parameters of a URL that carry a credential (INV-2).
-_CREDENTIAL_PARAMETERS: Final = frozenset(
-    {"access_token", "api_key", "apikey", "key", "password", "secret", "sig", "signature", "token"}
+# A parameter of a URL whose name holds any of these carries a credential (INV-2).
+_CREDENTIAL_WORDS: Final = (
+    "auth",
+    "credential",
+    "key",
+    "password",
+    "passwd",
+    "secret",
+    "session",
+    "sig",
+    "signature",
+    "token",
 )
 
 
@@ -89,6 +100,7 @@ STATUS_EVENTS: Final[Mapping[VideoStatus, str]] = {
     _S.ARCHIVED: "video.archived",
 }
 FACT_ADDED: Final = "video.fact_added"
+HYPOTHESIS_SET: Final = "video.hypothesis_set"
 
 
 def allowed_targets(current: VideoStatus, kind: VideoKind) -> tuple[VideoStatus, ...]:
@@ -141,13 +153,36 @@ def is_source_url(value: str) -> bool:
         parts = urlsplit(value)
         _ = parts.port  # raises if it is not a number
         parameters = parse_qsl(parts.query, keep_blank_values=True)
+        # A fragment may be `a=1&b=2` or a route with its own query; a bare anchor is not
+        # a parameter.
+        for piece in parts.fragment.split("?"):
+            parameters += parse_qsl(piece)
     except ValueError:
         return False
     return (
         parts.scheme in ("http", "https")
-        and bool(parts.hostname)
         and "@" not in parts.netloc
-        and not any(name.lower() in _CREDENTIAL_PARAMETERS for name, _ in parameters)
+        and _is_host(parts.netloc, parts.hostname or "")
+        and not any(word in name.lower() for name, _ in parameters for word in _CREDENTIAL_WORDS)
+    )
+
+
+def _is_host(netloc: str, host: str) -> bool:
+    """An IPv6 address between brackets, or a name made of labels that can exist."""
+    if netloc.startswith("["):
+        try:
+            ipaddress.IPv6Address(host)
+        except ValueError:
+            return False
+        return True
+    name = host.removesuffix(".")
+    return 0 < len(name) <= 253 and all(
+        0 < len(label) <= 63
+        and not label.startswith("-")
+        and not label.endswith("-")
+        # Letters, marks and digits of any script, for names that are not in ASCII.
+        and all(char in "-_" or unicodedata.category(char)[0] in "LMN" for char in label)
+        for label in name.split(".")
     )
 
 
@@ -183,6 +218,11 @@ def video_kind(project_kind: str, asked: str | None) -> VideoKind | None:
     if asked not in (None, project_kind):
         return None
     return VideoKind(project_kind)
+
+
+def is_kind_of_project(project_kind: str, kind: str) -> bool:
+    """Whether a video of this kind can be in the project; a `mixed` one takes both."""
+    return project_kind in (Kind.MIXED, kind)
 
 
 def video_document(new: NewVideo, video_id: str, kind: VideoKind) -> dict[str, Any]:
