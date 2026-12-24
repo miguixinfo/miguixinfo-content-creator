@@ -12,6 +12,7 @@ from tests.support.contracts import assert_contract
 
 MCC = str(Path(sysconfig.get_path("scripts")) / "mcc")
 FILES = [
+    "account.schema.json",
     "cli-envelope.schema.json",
     "error-codes.json",
     "event.schema.json",

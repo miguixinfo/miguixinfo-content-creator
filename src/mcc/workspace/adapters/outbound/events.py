@@ -61,7 +61,9 @@ def _line(event: Event) -> bytes:
             "to": str(event.to_state),
             "request_id": event.request_id,
             "reason": event.reason,
+            "source": event.source,
         }
     )
-    document = model.model_dump(by_alias=True)
+    # Only the lines about permissions carry a source.
+    document = model.model_dump(by_alias=True, exclude={"source"} if event.source is None else None)
     return (json.dumps(document, ensure_ascii=False) + "\n").encode("utf-8")

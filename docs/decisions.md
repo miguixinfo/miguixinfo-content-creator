@@ -66,6 +66,53 @@ posteriores están en
   - `mcc.workspace.api.can_send` responde si un proyecto puede enviar; si no lo puede leer, lanza el error en vez
     de permitirlo. Cualquier cosa llamada `PAUSE` en la raíz pausa, y también no poder comprobarlo.
 
+- 2026-12-24 — Historia 2.5, cuentas y permisos:
+  - Órdenes: `mcc account create <account_id> --platform --handle --timezone --credential-ref [--runner]` y
+    `account show`; `mcc project add-account`, `authorize <proyecto> <cuenta> --mode … [--format …] --source` (o
+    `--revoke --source`) y `set-budget --provider --unit --daily --monthly --source`. Todas admiten `--dry-run`.
+    `add-account`, `set-budget` y `authorize --revoke` están pendientes de que el arquitecto las confirme en
+    contracts-outline.md. No hay orden para desasociar una cuenta ni para activar la publicación.
+  - Una cuenta nace con `runner: local` (salvo `--runner`), `credential_status: unknown` y sin límites ni horas.
+    `account show` solo devuelve los campos que conoce.
+  - Un nombre de credencial es el `<REF>` de `MCC_SECRET_<REF>`: mayúsculas, cifras y `_`, empezando por letra
+    (`INSTAGRAM_PRINCIPAL`). Un servicio o una unidad de un tope van en minúsculas, cifras, `-` y `_`. Los dos
+    admiten palabras de hasta 16 caracteres, 48 en total y como mucho 8 cifras, y no empiezan como una clave
+    (`sk-`, `ghp_`…). Lo rechazado no se repite en ninguna salida, y ningún error de uso repite lo tecleado.
+    Pendiente para E09: el ejemplo `ref: higgsfield-api` de contracts-outline.md aún está en kebab-case.
+  - `granted_by` y `authorized_by` son siempre `owner`; quién dio la orden queda en el `actor` del evento, y el
+    origen en un campo nuevo y opcional `source` del evento. Tipos: `authorization.granted`,
+    `authorization.revoked` y `budget.approved`. Asociar una cuenta no anota evento: no concede nada.
+  - Hay una sola autorización vigente por cuenta: una nueva retira la anterior, que se conserva. `--revoke` retira
+    la de la cuenta entera. `scope` son los formatos que cubre; sin `--format` es `["*"]`, y vacío no vale. Si a
+    mano quedan dos vigentes y discrepan, se pide aprobación.
+  - Un tope exige `--daily` y `--monthly` (cero o más) y sustituye al anterior del mismo servicio y unidad.
+  - Las entradas de `authorizations[]` y `budgets[]` no admiten campos desconocidos, al contrario que el resto del
+    manifiesto: uno de una versión futura podría restringir el permiso. `schema_version` sigue en 1 porque hasta
+    ahora ninguna orden escribía entradas.
+  - La fachada ofrece `publishing_approval` y `spending_limit`. Ante cualquier manifiesto ilegible o no válido, o
+    una cuenta no asociada, lanzan el error en vez de permitir. Sin tope, el gasto es 0.
+  - Códigos nuevos: `INVALID_TIMEZONE` e `INVALID_CREDENTIAL_REF` (salida 3), `ACCOUNT_NOT_FOUND` y
+    `ACCOUNT_NOT_LINKED` (4).
+
+- 2026-12-24 — Historia 2.5, tras la revisión: los permisos fallan en cerrado.
+  - Una autorización permanente solo cuenta si el proyecto está activo y el almacén sin `PAUSE`, la cuenta está
+    asociada y tiene `publishing.enabled: true`, su credencial no es `invalid` y su zona horaria existe. Si no,
+    `publishing_approval` responde `allowed: false` con `reason`: `store_paused`, `project_paused`,
+    `project_archived`, `account_disabled`, `credential_invalid`, `timezone_invalid` o
+    `no_standing_authorization`. Como aún no hay orden que active la publicación, hoy ninguna cuenta la tiene.
+  - `spending_limit` deniega en un proyecto en pausa o archivado y con `PAUSE`; sin tope, `reason: no_budget`.
+  - Un proyecto archivado no admite `authorize --mode` ni `set-budget` (`INVALID_TRANSITION`); retirar sí.
+  - El modelo rechaza un `source` en blanco, una fecha que no existe, una concesión o un tope fechados más de
+    5 minutos en el futuro, y nombres de servicio o unidad no canónicos: el manifiesto deja de ser válido y las
+    consultas fallan.
+  - `add-account` retira las autorizaciones que siguieran vigentes para esa cuenta y anota
+    `authorization.revoked` con `source: relink`.
+
+- 2026-12-24 — Para E05: las escrituras simultáneas desde dos máquinas todavía pueden perder un cambio en la
+  ventana entre la comprobación de la huella y la sustitución (medido: 4 retiradas perdidas de 150). Antes de
+  publicar, E05 debe conciliar el manifiesto con los eventos `authorization.revoked`: cualquier retirada más nueva
+  que la concesión obliga.
+
 ## Resultados de spikes
 
 Cada spike añade aquí su fecha, lo que se probó, el resultado y la decisión que sale de él.

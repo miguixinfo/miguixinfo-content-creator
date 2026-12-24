@@ -38,7 +38,11 @@ def create_app() -> typer.Typer:
         lambda directory: export_contracts(directory, workspace.contract_documents()),
         _doctor,
         lint,
-        {"config": workspace.config_commands(), "project": workspace.project_commands()},
+        {
+            "account": workspace.account_commands(),
+            "config": workspace.config_commands(),
+            "project": workspace.project_commands(),
+        },
     )
     return app
 

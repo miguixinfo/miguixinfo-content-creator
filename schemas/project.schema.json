@@ -1,6 +1,125 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
+    "AuthorizationModel": {
+      "additionalProperties": false,
+      "properties": {
+        "account_id": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Account Id",
+          "type": "string"
+        },
+        "mode": {
+          "enum": [
+            "per_video",
+            "standing"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "scope": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Scope",
+          "type": "array"
+        },
+        "granted_by": {
+          "const": "owner",
+          "title": "Granted By",
+          "type": "string"
+        },
+        "granted_at": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+          "title": "Granted At",
+          "type": "string"
+        },
+        "source": {
+          "minLength": 1,
+          "title": "Source",
+          "type": "string"
+        },
+        "revoked_at": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Revoked At"
+        }
+      },
+      "required": [
+        "account_id",
+        "mode",
+        "scope",
+        "granted_by",
+        "granted_at",
+        "source",
+        "revoked_at"
+      ],
+      "title": "AuthorizationModel",
+      "type": "object"
+    },
+    "BudgetModel": {
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "maxLength": 48,
+          "pattern": "^[a-z][a-z0-9]{0,15}([-_][a-z0-9]{1,16})*$",
+          "title": "Provider",
+          "type": "string"
+        },
+        "unit": {
+          "maxLength": 48,
+          "pattern": "^[a-z][a-z0-9]{0,15}([-_][a-z0-9]{1,16})*$",
+          "title": "Unit",
+          "type": "string"
+        },
+        "daily": {
+          "minimum": 0,
+          "title": "Daily",
+          "type": "number"
+        },
+        "monthly": {
+          "minimum": 0,
+          "title": "Monthly",
+          "type": "number"
+        },
+        "authorized_by": {
+          "const": "owner",
+          "title": "Authorized By",
+          "type": "string"
+        },
+        "authorized_at": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+          "title": "Authorized At",
+          "type": "string"
+        },
+        "source": {
+          "minLength": 1,
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "unit",
+        "daily",
+        "monthly",
+        "authorized_by",
+        "authorized_at",
+        "source"
+      ],
+      "title": "BudgetModel",
+      "type": "object"
+    },
     "DefaultsModel": {
       "additionalProperties": true,
       "properties": {
@@ -154,6 +273,8 @@
     },
     "accounts": {
       "items": {
+        "maxLength": 64,
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
         "type": "string"
       },
       "title": "Accounts",
@@ -161,8 +282,7 @@
     },
     "authorizations": {
       "items": {
-        "additionalProperties": true,
-        "type": "object"
+        "$ref": "#/$defs/AuthorizationModel"
       },
       "title": "Authorizations",
       "type": "array"
@@ -179,8 +299,7 @@
     },
     "budgets": {
       "items": {
-        "additionalProperties": true,
-        "type": "object"
+        "$ref": "#/$defs/BudgetModel"
       },
       "title": "Budgets",
       "type": "array"

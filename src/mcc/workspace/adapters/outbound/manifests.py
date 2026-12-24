@@ -27,8 +27,14 @@ from mcc.shared.api import (
     CommandError,
     SchemaDocument,
 )
-from mcc.workspace.adapters.outbound.manifest_models import EventModel, ProjectModel, StoreModel
+from mcc.workspace.adapters.outbound.manifest_models import (
+    AccountModel,
+    EventModel,
+    ProjectModel,
+    StoreModel,
+)
 from mcc.workspace.application.projects import Snapshot, Written
+from mcc.workspace.domain.permissions import ACCOUNT_FILE, ACCOUNTS
 from mcc.workspace.domain.project import (
     PAUSE_FILE,
     PROJECT_FILE,
@@ -37,10 +43,15 @@ from mcc.workspace.domain.project import (
     STORE_FILE,
 )
 
-MODELS: Mapping[str, type[BaseModel]] = {STORE_FILE: StoreModel, PROJECT_FILE: ProjectModel}
+MODELS: Mapping[str, type[BaseModel]] = {
+    STORE_FILE: StoreModel,
+    PROJECT_FILE: ProjectModel,
+    ACCOUNT_FILE: AccountModel,
+}
 SCHEMA_NAMES: Mapping[str, str] = {
     STORE_FILE: "store.schema.json",
     PROJECT_FILE: "project.schema.json",
+    ACCOUNT_FILE: "account.schema.json",
 }
 # What a new manifest gets; `mkstemp` alone would hide it from other users.
 NEW_FILE_MODE = 0o644
@@ -172,9 +183,15 @@ class FileManifests:
         return ManifestFolder(Path(self.store), self.disk)
 
     def project(self, project_id: str) -> "ManifestFolder":
-        if project_id in ("", ".", "..") or PurePosixPath(project_id).name != project_id:
-            raise _outside(project_id)
-        return ManifestFolder(Path(self.store) / PROJECTS / project_id, self.disk)
+        return self._named(PROJECTS, project_id)
+
+    def account(self, account_id: str) -> "ManifestFolder":
+        return self._named(ACCOUNTS, account_id)
+
+    def _named(self, group: str, name: str) -> "ManifestFolder":
+        if name in ("", ".", "..") or PurePosixPath(name).name != name:
+            raise _outside(name)
+        return ManifestFolder(Path(self.store) / group / name, self.disk)
 
     def paused(self) -> bool:
         try:

@@ -79,7 +79,7 @@ Progreso en stderr: `{"type":"progress","stage":"render","pct":42,"request_id":"
 | Grupo | Órdenes | Épica |
 |---|---|---|
 | Sistema | `doctor`, `status`, `config show`, `schema export`, `index rebuild` | E01, E02 |
-| Proyecto | `project create, list, show, validate, authorize, pause, resume, archive`; `account create, show` | E02, E05 |
+| Proyecto | `project create, list, show, validate, add-account, authorize [--revoke], set-budget, pause, resume, archive`; `account create, show` | E02, E05 |
 | Vídeo | `video create, list, show, transition, approve, reject, archive`; `asset resolve` | E02 |
 | Cerebro | `brain context, index, compare, grade, new` | E03 |
 | Estudio | `script validate`; `voice take, review`; `video frames, render, trim`; `budget status, approve` | E04 |
@@ -114,7 +114,7 @@ Progreso en stderr: `{"type":"progress","stage":"render","pct":42,"request_id":"
 | Campo | Significado |
 |---|---|
 | `account_id`, `platform`, `handle`, `timezone` | `platform`: `instagram` o `youtube` |
-| `credential_ref` | Nombre, nunca valor. Varias cuentas pueden compartirlo |
+| `credential_ref` | Nombre en `MAYÚSCULAS_CON_GUIONES_BAJOS` (el `<REF>` de `MCC_SECRET_<REF>`), nunca valor. Varias cuentas pueden compartirlo |
 | `publishing.enabled`, `publishing.runner` | AD-13 |
 | `credential_status` | `valid`, `invalid` o `unknown` |
 | `publishing.max_per_day`, `stale_after_h`, `slots[]` | Límites y horas preferidas |
@@ -139,8 +139,9 @@ Progreso en stderr: `{"type":"progress","stage":"render","pct":42,"request_id":"
 `loudness_lufs`, `size_bytes`, `sha256`, `created_at`, `host_id`.
 
 **Evento**: `event_id`, `at`, `host_id`, `actor` (`agent`, `owner`, `schedule`, `migration`), `type`, `subject_id`,
-`from`, `to`, `request_id`, `reason`. Tipos con forma `<entidad>.<pasado>`: `video.approved`,
-`publication.commit_started`, `budget.approved`.
+`from`, `to`, `request_id`, `reason`, `source` (opcional: origen de un cambio de permisos; `relink` cuando
+`add-account` retira una autorización anterior al enlace). Tipos con forma `<entidad>.<pasado>`: `video.approved`,
+`publication.commit_started`, `authorization.granted`, `authorization.revoked`, `budget.approved`.
 
 ## Cerebro (E03)
 

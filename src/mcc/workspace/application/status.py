@@ -7,7 +7,6 @@ never a reason to undo (E02-REQ-06.2).
 from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass
-from typing import Protocol
 
 from mcc.shared.api import (
     INVALID_TRANSITION,
@@ -17,6 +16,7 @@ from mcc.shared.api import (
     Event,
     WarningInfo,
 )
+from mcc.workspace.application.history import EventLog, record
 from mcc.workspace.application.projects import Projects, sync_warnings
 from mcc.workspace.domain.config import HOST_ID
 from mcc.workspace.domain.project import (
@@ -27,14 +27,6 @@ from mcc.workspace.domain.project import (
     Status,
     send_block,
 )
-
-EVENT_NOT_RECORDED = "EVENT_NOT_RECORDED"
-
-
-class EventLog(Protocol):
-    def append(self, event: Event) -> None:
-        """Adds a line to the file of the day of the machine that the event names."""
-        ...
 
 
 @dataclass(frozen=True)
@@ -89,7 +81,7 @@ class ProjectStatus:
                     to_state=target,
                     request_id=request_id,
                 )
-                warnings = sync_warnings(written) + self._record(store.path(""), event)
+                warnings = sync_warnings(written) + record(self.events(store.path("")), event)
         data = {"changed": changes and not dry_run, "project": document}
         if dry_run:
             data["plan"] = {"from": current.value, "to": target.value}
@@ -106,17 +98,6 @@ class ProjectStatus:
         manifests, _ = self.projects.open_project(project_id, writes=False)
         snapshot = self.projects.snapshot(manifests.project(project_id), project_id)
         return SendStatus(send_block(snapshot.document["status"], manifests.paused()))
-
-    def _record(self, folder: str, event: Event) -> tuple[WarningInfo, ...]:
-        try:
-            self.events(folder).append(event)
-        except (CommandError, OSError):
-            message = (
-                "El estado ha cambiado, pero no se ha podido anotar en el historial. "
-                "Revisa la carpeta `events` del proyecto."
-            )
-            return (WarningInfo(EVENT_NOT_RECORDED, message),)
-        return ()
 
 
 def _require_allowed(project_id: str, current: Status, target: Status) -> None:

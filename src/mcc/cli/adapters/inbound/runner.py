@@ -118,7 +118,7 @@ def run(
                     code=USAGE_ERROR,
                     message="Uso incorrecto de la orden.",
                     hint="Consulta las órdenes y opciones con `mcc --help`.",
-                    details={"reason": exception.format_message()},
+                    details={"reason": _usage_reason(exception)},
                 )
                 exit_code = EXIT_USAGE
             else:
@@ -141,6 +141,36 @@ def _escape_surrogates(output: str, human: bool) -> str:
     # `\udcff` escape would not be text for a strict parser.
     backslash = "\\" if human else "\\\\"
     return _SURROGATE.sub(lambda found: f"{backslash}u{ord(found[0]):04x}", output)
+
+
+def _usage_reason(error: typer.TyperException) -> str:
+    """What is wrong, without any value of the command line: one could be a secret.
+
+    Only names that belong to the application are repeated.
+    """
+    kind = type(error).__name__
+    # These name the options and arguments of the application, never what was typed.
+    if kind in ("MissingParameter", "BadOptionUsage", "BadArgumentUsage"):
+        return error.format_message()
+    if kind == "NoSuchOption":
+        possible = ", ".join(sorted(getattr(error, "possibilities", None) or ()))
+        return f"No such option. (Possible options: {possible})" if possible else "No such option."
+    if isinstance(error, typer.BadParameter):
+        hint: Any = error.param_hint
+        if hint is None and error.param is not None:
+            hint = error.param.get_error_hint()
+        if hint is None:
+            # Raised by `mcc` itself, with a text of its own.
+            return error.format_message()
+        name = hint if isinstance(hint, str) else " / ".join(map(repr, hint))
+        choices = getattr(getattr(error.param, "type_descriptor", None), "choices", None)
+        valid = f" Valid values: {', '.join(map(str, choices))}." if choices else ""
+        return f"Invalid value for {name}.{valid}"
+    message = error.format_message()
+    for known in ("Got unexpected extra argument", "No such command", "Missing command"):
+        if message.startswith(known):
+            return f"{known}."
+    return "Invalid command line."
 
 
 def _take_human_flag(argv: Sequence[str]) -> tuple[list[str], bool]:

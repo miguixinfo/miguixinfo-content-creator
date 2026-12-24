@@ -14,6 +14,8 @@ from mcc.shared.domain.envelope import (
     WarningInfo,
 )
 from mcc.shared.domain.errors import (
+    ACCOUNT_NOT_FOUND,
+    ACCOUNT_NOT_LINKED,
     ALREADY_EXISTS,
     CONFIG_INVALID,
     CONTENT_ROOT_IN_GIT,
@@ -24,7 +26,9 @@ from mcc.shared.domain.errors import (
     EXIT_OK,
     EXIT_USAGE,
     INTERNAL_ERROR,
+    INVALID_CREDENTIAL_REF,
     INVALID_IDENTIFIER,
+    INVALID_TIMEZONE,
     INVALID_TRANSITION,
     MANIFEST_INVALID,
     PATH_OUTSIDE_PROJECT,
@@ -44,6 +48,8 @@ from mcc.shared.domain.health import InstallHint, Probe
 from mcc.shared.domain.schema import SchemaDocument
 
 __all__ = [
+    "ACCOUNT_NOT_FOUND",
+    "ACCOUNT_NOT_LINKED",
     "ALREADY_EXISTS",
     "CONFIG_INVALID",
     "CONTENT_ROOT_IN_GIT",
@@ -54,7 +60,9 @@ __all__ = [
     "EXIT_OK",
     "EXIT_USAGE",
     "INTERNAL_ERROR",
+    "INVALID_CREDENTIAL_REF",
     "INVALID_IDENTIFIER",
+    "INVALID_TIMEZONE",
     "INVALID_TRANSITION",
     "MANIFEST_INVALID",
     "PATH_OUTSIDE_PROJECT",

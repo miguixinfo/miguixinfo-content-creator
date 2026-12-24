@@ -1,0 +1,329 @@
+"""Accounts, authorizations and budgets (E02-REQ-02, E02-REQ-03).
+
+Only registered here: the queue (E05) and the budget gate (E04) enforce them.
+"""
+
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Any, Final
+
+from mcc.workspace.domain.project import SCHEMA_VERSION, SendBlock
+
+ACCOUNTS: Final = "accounts"
+ACCOUNT_FILE: Final = "account.yaml"
+# Stands for every format in the scope of an authorization. An empty scope is not valid.
+EVERY_FORMAT: Final = "*"
+# Only Miguel grants; `--source` refers to the message where the decision was given.
+GRANTOR: Final = "owner"
+
+# A credential is named, never written: the `<REF>` of `MCC_SECRET_<REF>` (AD-10).
+CREDENTIAL_REF_PATTERN: Final = r"^[A-Z][A-Z0-9]{0,15}(_[A-Z0-9]{1,16})*$"
+# A service or a unit, written one way only: two spellings would be two caps.
+SERVICE_NAME_PATTERN: Final = r"^[a-z][a-z0-9]{0,15}([-_][a-z0-9]{1,16})*$"
+NAME_LENGTH: Final = 48
+# Enough for `meta-2`; a hexadecimal key or a UUID has many more.
+NAME_DIGITS: Final = 8
+# How keys and tokens of well-known services begin.
+_SECRET_PREFIX: Final = re.compile(r"(sk|pk|rk|ghp|gho|ghs|xox[a-z])[-_]", re.IGNORECASE)
+
+# What `account show` answers: a field written by hand might hold a secret.
+ACCOUNT_FIELDS: Final = (
+    "schema_version",
+    "account_id",
+    "platform",
+    "handle",
+    "timezone",
+    "credential_ref",
+    "credential_status",
+    "publishing",
+)
+PUBLISHING_FIELDS: Final = (
+    "enabled",
+    "runner",
+    "max_per_day",
+    "stale_after_h",
+    "slots",
+    "reserve_after",
+)
+
+
+class Platform(StrEnum):
+    INSTAGRAM = "instagram"
+    YOUTUBE = "youtube"
+
+
+class Runner(StrEnum):
+    CLOUD = "cloud"
+    LOCAL = "local"
+
+
+class Mode(StrEnum):
+    PER_VIDEO = "per_video"
+    STANDING = "standing"
+
+
+def _is_name(value: str, pattern: str) -> bool:
+    """Whether it has the shape of a name and does not look like a secret."""
+    return (
+        len(value) <= NAME_LENGTH
+        and re.fullmatch(pattern, value) is not None
+        and sum(char.isdigit() for char in value) <= NAME_DIGITS
+        and _SECRET_PREFIX.match(value) is None
+    )
+
+
+def is_credential_ref(value: str) -> bool:
+    return _is_name(value, CREDENTIAL_REF_PATTERN)
+
+
+def is_service_name(value: str) -> bool:
+    return _is_name(value, SERVICE_NAME_PATTERN)
+
+
+def is_text(value: str) -> bool:
+    """Whether it says something and can be written as UTF-8."""
+    return bool(value.strip()) and not any("\ud800" <= char <= "\udfff" for char in value)
+
+
+@dataclass(frozen=True)
+class NewAccount:
+    account_id: str
+    platform: str
+    handle: str
+    timezone: str
+    credential_ref: str
+    runner: str
+
+    def differences(self, document: Mapping[str, Any]) -> list[str]:
+        """The fields of an existing manifest that this order would not have written."""
+        expected = account_document(self)
+        fields = ("platform", "handle", "timezone", "credential_ref")
+        differing = [name for name in fields if document.get(name) != expected[name]]
+        if document.get("publishing", {}).get("runner") != self.runner:
+            differing.append("runner")
+        return differing
+
+
+def account_document(new: NewAccount) -> dict[str, Any]:
+    """A new `account.yaml`: publishing is off (E02-REQ-02.2) and nothing is assumed."""
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "account_id": new.account_id,
+        "platform": new.platform,
+        "handle": new.handle,
+        "timezone": new.timezone,
+        "credential_ref": new.credential_ref,
+        "credential_status": "unknown",
+        "publishing": {
+            "enabled": False,
+            "runner": new.runner,
+            "max_per_day": None,
+            "stale_after_h": None,
+            "slots": [],
+            "reserve_after": None,
+        },
+    }
+
+
+def public_account(document: Mapping[str, Any]) -> dict[str, Any]:
+    shown = {name: document[name] for name in ACCOUNT_FIELDS if name in document}
+    publishing = document["publishing"]
+    shown["publishing"] = {n: publishing[n] for n in PUBLISHING_FIELDS if n in publishing}
+    return shown
+
+
+@dataclass(frozen=True)
+class PermissionChange:
+    """The manifest after a change, and what its event says."""
+
+    document: dict[str, Any]
+    event_type: str
+    subject_id: str
+    before: str
+    after: str
+
+
+def _in_force(entries: Sequence[Mapping[str, Any]], account_id: str) -> list[Mapping[str, Any]]:
+    return [e for e in entries if e["account_id"] == account_id and e["revoked_at"] is None]
+
+
+def _described(entries: Sequence[Mapping[str, Any]]) -> str:
+    return " ".join(f"{e['mode']}:{','.join(e['scope'])}" for e in entries) or "none"
+
+
+def _revoked(
+    entries: Sequence[Mapping[str, Any]], account_id: str, at: str
+) -> list[Mapping[str, Any]]:
+    """Every entry, kept; those of the account that were in force get their date."""
+    current = _in_force(entries, account_id)
+    return [dict(e) | {"revoked_at": at} if e in current else e for e in entries]
+
+
+def grant(
+    project: Mapping[str, Any],
+    account_id: str,
+    mode: Mode,
+    formats: Sequence[str],
+    source: str,
+    at: str,
+) -> PermissionChange | None:
+    """The new decision replaces the one in force for the account; None if it says the same."""
+    scope = sorted(set(formats)) or [EVERY_FORMAT]
+    if EVERY_FORMAT in scope:
+        scope = [EVERY_FORMAT]
+    entries = project["authorizations"]
+    current = _in_force(entries, account_id)
+    if [(e["mode"], e["scope"], e["source"]) for e in current] == [(mode, scope, source)]:
+        return None
+    entry = {
+        "account_id": account_id,
+        "mode": mode.value,
+        "scope": scope,
+        "granted_by": GRANTOR,
+        "granted_at": at,
+        "source": source,
+        "revoked_at": None,
+    }
+    document = dict(project) | {"authorizations": [*_revoked(entries, account_id, at), entry]}
+    after = _described([entry])
+    return PermissionChange(
+        document, "authorization.granted", account_id, _described(current), after
+    )
+
+
+def revoke(project: Mapping[str, Any], account_id: str, at: str) -> PermissionChange | None:
+    entries = project["authorizations"]
+    current = _in_force(entries, account_id)
+    if not current:
+        return None
+    document = dict(project) | {"authorizations": _revoked(entries, account_id, at)}
+    return PermissionChange(
+        document, "authorization.revoked", account_id, _described(current), "none"
+    )
+
+
+def set_budget(
+    project: Mapping[str, Any],
+    provider: str,
+    unit: str,
+    daily: float,
+    monthly: float,
+    source: str,
+    at: str,
+) -> PermissionChange | None:
+    """One cap per service and unit; the history of the previous ones is in the events."""
+    entry = {
+        "provider": provider,
+        "unit": unit,
+        "daily": _amount(daily),
+        "monthly": _amount(monthly),
+        "authorized_by": GRANTOR,
+        "authorized_at": at,
+        "source": source,
+    }
+    budgets = list(project["budgets"])
+    before = "none"
+    found = [i for i, e in enumerate(budgets) if (e["provider"], e["unit"]) == (provider, unit)]
+    if found:
+        old = budgets[found[0]]
+        if all(old[name] == entry[name] for name in ("daily", "monthly", "source")):
+            return None
+        before = f"{old['daily']}/{old['monthly']}"
+        budgets[found[0]] = entry
+    else:
+        budgets.append(entry)
+    return PermissionChange(
+        dict(project) | {"budgets": budgets},
+        "budget.approved",
+        f"{provider}:{unit}",
+        before,
+        f"{entry['daily']}/{entry['monthly']}",
+    )
+
+
+def _amount(value: float) -> float:
+    """`1000` rather than `1000.0`."""
+    return int(value) if value == int(value) else value
+
+
+class Refusal(StrEnum):
+    """Why something is not allowed. The blocks of sending keep their own values."""
+
+    STORE_PAUSED = "store_paused"
+    PROJECT_PAUSED = "project_paused"
+    PROJECT_ARCHIVED = "project_archived"
+    ACCOUNT_DISABLED = "account_disabled"
+    CREDENTIAL_INVALID = "credential_invalid"
+    TIMEZONE_INVALID = "timezone_invalid"
+    NO_STANDING_AUTHORIZATION = "no_standing_authorization"
+    NO_BUDGET = "no_budget"
+
+
+@dataclass(frozen=True)
+class PublishingApproval:
+    """Allowed only by a standing authorization that covers the video; else `reason` says why."""
+
+    reason: Refusal | None
+
+    @property
+    def allowed(self) -> bool:
+        return self.reason is None
+
+    @property
+    def required(self) -> bool:
+        """Whether Miguel has to approve this video."""
+        return not self.allowed
+
+
+def publishing_approval(
+    project: Mapping[str, Any],
+    account: Mapping[str, Any],
+    video_format: str | None,
+    block: SendBlock | None,
+    known_timezone: bool,
+) -> PublishingApproval:
+    """INV-6.1. An unknown format is covered only by an authorization for every format."""
+    if block is not None:
+        return PublishingApproval(Refusal(block.value))
+    if not account["publishing"]["enabled"]:
+        return PublishingApproval(Refusal.ACCOUNT_DISABLED)
+    if account["credential_status"] == "invalid":
+        return PublishingApproval(Refusal.CREDENTIAL_INVALID)
+    if not known_timezone:
+        return PublishingApproval(Refusal.TIMEZONE_INVALID)
+    covering = [
+        e
+        for e in _in_force(project["authorizations"], account["account_id"])
+        if EVERY_FORMAT in e["scope"] or video_format in e["scope"]
+    ]
+    # Should two disagree, the one that asks Miguel wins.
+    standing = bool(covering) and all(e["mode"] == Mode.STANDING for e in covering)
+    return PublishingApproval(None if standing else Refusal.NO_STANDING_AUTHORIZATION)
+
+
+@dataclass(frozen=True)
+class SpendingLimit:
+    """What may be spent on a service, in its unit; zero without a budget (INV-5.1)."""
+
+    daily: float = 0
+    monthly: float = 0
+    reason: Refusal | None = None
+
+    @property
+    def allowed(self) -> bool:
+        return self.daily > 0 and self.monthly > 0
+
+
+def spending_limit(
+    project: Mapping[str, Any], provider: str, unit: str, block: SendBlock | None
+) -> SpendingLimit:
+    if block is not None:
+        return SpendingLimit(reason=Refusal(block.value))
+    for entry in project["budgets"]:
+        if (entry["provider"], entry["unit"]) == (provider, unit):
+            daily, monthly = entry["daily"], entry["monthly"]
+            reason = None if daily > 0 and monthly > 0 else Refusal.NO_BUDGET
+            return SpendingLimit(daily, monthly, reason)
+    return SpendingLimit(reason=Refusal.NO_BUDGET)
