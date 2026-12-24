@@ -108,7 +108,7 @@ _Loader.yaml_implicit_resolvers = {
 }
 
 
-def _from_yaml(text: str) -> Any:
+def from_yaml(text: str) -> Any:
     return yaml.load(text, Loader=_Loader)
 
 
@@ -138,7 +138,7 @@ def _from_json(text: str) -> Any:
     return json.loads(text, object_pairs_hook=_object)
 
 
-def _to_yaml(document: Mapping[str, Any]) -> str:
+def to_yaml(document: Mapping[str, Any]) -> str:
     return yaml.dump(dict(document), Dumper=_Dumper, allow_unicode=True, sort_keys=False)
 
 
@@ -150,7 +150,7 @@ Parser = Callable[[str], Any]
 Dumper = Callable[[Mapping[str, Any]], str]
 FORMATS: Mapping[str, tuple[Parser, Dumper]] = {
     ".json": (_from_json, _to_json),
-    ".yaml": (_from_yaml, _to_yaml),
+    ".yaml": (from_yaml, to_yaml),
 }
 
 

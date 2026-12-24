@@ -27,7 +27,12 @@ from mcc.workspace.adapters.outbound.machine import (
     TomlConfigFile,
     repositories_of,
 )
-from mcc.workspace.adapters.outbound.manifests import FileManifests, manifest_schemas
+from mcc.workspace.adapters.outbound.manifests import (
+    FileManifests,
+    from_yaml,
+    manifest_schemas,
+    to_yaml,
+)
 from mcc.workspace.adapters.outbound.renders import FileRenders
 from mcc.workspace.application.accounts import Accounts
 from mcc.workspace.application.adoption import Adoption
@@ -69,10 +74,12 @@ __all__ = [
     "index_commands",
     "project_commands",
     "publishing_approval",
+    "read_yaml",
     "register_render",
     "spending_limit",
     "video_approval",
     "video_commands",
+    "write_yaml",
 ]
 
 
@@ -90,6 +97,15 @@ def _workspace() -> Workspace:
         inspector=LocalFolders(repositories_of(Path(__file__))),
         host_ids=HostIdFile(),
     )
+
+
+def read_yaml(text: str) -> Any:
+    """Safe YAML with few aliases and no repeated keys, where a date stays text."""
+    return from_yaml(text)
+
+
+def write_yaml(document: Mapping[str, Any]) -> str:
+    return to_yaml(document)
 
 
 def config_commands() -> typer.Typer:

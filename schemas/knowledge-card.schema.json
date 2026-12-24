@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "ScopeModel": {
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "platform": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Platform"
+        },
+        "niche": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Niche"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "ScopeModel",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "The header of a knowledge card.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "name": {
+      "maxLength": 120,
+      "title": "Name",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "activo",
+        "candidato",
+        "descartada",
+        "descartado",
+        "en-uso",
+        "hipotesis",
+        "indicio",
+        "por-decidir",
+        "probado",
+        "probando"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "updated": {
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "title": "Updated",
+      "type": "string"
+    },
+    "summary": {
+      "maxLength": 300,
+      "title": "Summary",
+      "type": "string"
+    },
+    "expires_after_days": {
+      "anyOf": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Expires After Days"
+    },
+    "scope": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ScopeModel"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "schema_version",
+    "name",
+    "status",
+    "updated",
+    "summary"
+  ],
+  "title": "CardModel",
+  "type": "object"
+}
