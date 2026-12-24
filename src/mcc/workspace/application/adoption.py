@@ -162,6 +162,7 @@ class Adoption:
             synced=all(synced),
             history_recorded=all(recorded),
             niche=project.get("niche"),
+            name=project.get("name"),
         )
 
     def video(

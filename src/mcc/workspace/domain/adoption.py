@@ -104,6 +104,8 @@ class AdoptedProject:
     history_recorded: bool = True
     # The niche the project is left with.
     niche: str | None = None
+    # The name of the project as stored, which may not be the one of the source.
+    name: str | None = None
 
 
 @dataclass(frozen=True)

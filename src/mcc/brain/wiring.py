@@ -15,13 +15,25 @@ from mcc.brain.application.new_card import NewCard, NewCards
 from mcc.brain.domain.cards import AdoptedCard, CardSeed
 from mcc.shared.api import CommandResult, SchemaDocument
 
-__all__ = ["adopt_card", "brain_commands", "contract_documents", "general_brain"]
+__all__ = [
+    "adopt_card",
+    "brain_commands",
+    "contract_documents",
+    "general_brain",
+    "imported_cards",
+]
 
 
 def adopt_card(repository: Path, seed: CardSeed, *, write: bool, dry_run: bool) -> AdoptedCard:
     """Add a card of another system if it is not there; `repository` holds the general scope."""
     folders = Folders(lambda: repository)
     return AdoptCard(folders, CardFiles(), _today).adopt(seed, write, dry_run)
+
+
+def imported_cards(repository: Path, project_id: str | None) -> list[tuple[str, str]]:
+    """The imported cards of a scope: the source each names and where it is."""
+    folders = Folders(lambda: repository)
+    return AdoptCard(folders, CardFiles(), _today).imported(project_id)
 
 
 def general_brain(repository: Path) -> Path | None:

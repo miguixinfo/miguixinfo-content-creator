@@ -4,7 +4,6 @@ Pure: nothing is read here. The body of a card is never touched.
 """
 
 import re
-from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final
 
@@ -52,7 +51,14 @@ _SCOPE_FIELDS: Final = ("nicho", "red")
 # `todos` and `todas` mean no narrowing.
 _ANY: Final = ("", "todos", "todas")
 _MARK: Final = "---"
-_OLD_FOLDER: Final = re.compile(r"(?<![\w/.-])(cerebro|diario|estudio|publicacion)/", re.IGNORECASE)
+# The old folders, also written as `./x/`, `../x/`, `~/…/x/` or `/x/`.
+_OLD_FOLDER: Final = re.compile(
+    r"(?<![\w/.~-])(?:\.{1,2}/|~/(?:[\w.-]+/)*|/)*(cerebro|diario|estudio|publicacion)/",
+    re.IGNORECASE,
+)
+# What may stand between the words of a name: a line break, spaces, Markdown.
+_BETWEEN: Final = r"[\W_]{0,5}"
+_POST: Final = re.compile(r"/(?:reel|reels|p|tv)/([A-Za-z0-9_-]+)/?$")
 
 
 class Refused(Exception):
@@ -77,7 +83,8 @@ class LegacyCard:
 
 def card(text: str, learning: bool) -> LegacyCard:
     """Read as `cerebro.py` does: a value is all that follows the first colon of its line."""
-    lines = text.split("\n")
+    # A byte order mark is not part of the header; the body is what follows it, as it is.
+    lines = text.removeprefix("\ufeff").split("\n")
     marks = [number for number, line in enumerate(lines) if line.rstrip("\r") == _MARK]
     if len(marks) < 2 or marks[0] != 0:
         raise Refused("no_header")
@@ -89,6 +96,9 @@ def card(text: str, learning: bool) -> LegacyCard:
         if looks_secret(f"{key}: {value}"):
             raise Refused("secret_like_value", "header" if looks_secret(key) else key)
         if colon:
+            if key in header:
+                # The last one would win and the other be lost.
+                raise Refused("duplicate_field", key if key.isidentifier() else "header")
             header[key] = value
         elif key:
             raise Refused("invalid_header")
@@ -119,15 +129,37 @@ def card(text: str, learning: bool) -> LegacyCard:
     )
 
 
-def names_the_account(text: str, handle: str, project_id: str, folders: Sequence[str]) -> bool:
-    """Whether a text names the account or the legacy folder. In doubt it does."""
-    names = {handle.lstrip("@"), project_id}
-    for name in names:
-        parts = [re.escape(part) for part in re.split(r"[._\- ]+", name) if part]
-        if parts and re.search(
-            rf"(?<![^\W_]){'[._ -]?'.join(parts)}(?![^\W_])", text, re.IGNORECASE
-        ):
+@dataclass(frozen=True)
+class Marks:
+    """What gives away that a text is about the project being imported."""
+
+    handle: str
+    name: str
+    project_id: str
+    # The legacy folder, in every way it may be written.
+    folders: tuple[str, ...]
+    # Of its videos.
+    slugs: tuple[str, ...] = ()
+    posts: tuple[str, ...] = ()
+
+
+def names_the_account(text: str, marks: Marks) -> bool:
+    """Whether a text names the account, its videos or the legacy folder. In doubt it does."""
+    for name in (marks.handle, marks.name, marks.project_id):
+        parts = [re.escape(part) for part in re.split(r"[\W_]+", name) if part]
+        if parts and _word(_BETWEEN.join(parts), text):
             return True
-    if any(folder.rstrip("/") in text for folder in (HOME, *folders)):
+    if any(_word(re.escape(slug), text, after="|-[^\\W_]") for slug in marks.slugs):
+        return True
+    for url in marks.posts:
+        post = _POST.search(url)
+        if post and re.search(rf"/(?:reel|reels|p|tv)/{re.escape(post[1])}(?![\w-])", text):
+            return True
+    if any(folder.rstrip("/") in text for folder in (HOME, *marks.folders)):
         return True
     return _OLD_FOLDER.search(text) is not None
+
+
+def _word(pattern: str, text: str, after: str = "") -> bool:
+    """Whether the pattern is there, not as a piece of a longer word."""
+    return re.search(rf"(?<![^\W_])(?:{pattern})(?![^\W_]{after})", text, re.IGNORECASE) is not None

@@ -236,11 +236,18 @@ cada una. `data.knowledge[]` tiene una línea por archivo (y por carpeta que no 
 
 - Fichas: `imported`, `existing`, `source_changed`, `kept_changed`, `pending_general` (general y sin `--with-general`),
   `conflict` (`destination_unreadable` o `not_imported_by_mcc`) o `excluded`. Ninguna ficha existente se escribe.
+- `source_changed` con `reason: moved_scope`: la ficha ya se importó al otro ámbito (`existing_at`); no se crea otra
+  copia y `destination` es donde le tocaría ahora (`null` si no tiene sitio). `source_missing`: ficha importada
+  (`destination`) cuyo origen ya no está; no se borra.
+- `data.summary[]`: `outcome`, `reason` y `count` de las líneas de `knowledge[]`.
+- Avisos: `CARD_MOVED_SCOPE`, `SOURCE_MISSING`, `EVENT_NOT_RECORDED` (una línea por ficha), `INDEX_OUTDATED` (por
+  ámbito escrito, con la orden `mcc brain index`) y `EXPECTED_EXCLUSIONS` (cuántas quedan fuera por cada motivo
+  esperado).
 - `videos/*.json`: el `outcome` y el `reason` de su línea de `videos[]`, la carpeta del vídeo como destino y
   `not_copied` (`mediciones`, `notas`).
-- Motivos de exclusión: `generated`, `replaced_by_mcc`, `replaced` (los tres esperados, sin aviso), `unknown_file`,
+- Motivos de exclusión: `generated`, `replaced_by_mcc`, `replaced` (los tres esperados, sin `RECORD_EXCLUDED`), `unknown_file`,
   `unknown_folder`, `no_header`, `invalid_header`, `missing_field`, `unknown_field`, `invalid_field`,
-  `secret_like_value`, `secret_like_name`, `invalid_file_name`, `no_place_in_scope` (otro nicho que nombra la cuenta),
+  `duplicate_field`, `secret_like_value`, `secret_like_name`, `invalid_file_name`, `no_place_in_scope` (otro nicho que nombra la cuenta),
   `not_utf8`, `too_large`, `not_a_file`, `unreadable`, `broken_link`, `outside_source`, `project_archived` y, si la
   escritura falla, su código de error (cuenta en `failures`).
 - Los demás excluidos añaden `RECORD_EXCLUDED`. Con `--dry-run`, `plan.creates` incluye las fichas. Con

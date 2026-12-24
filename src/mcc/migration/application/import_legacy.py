@@ -185,11 +185,16 @@ class ImportLegacy:
             if f"{legacy.DAILY}/{name}" not in used and not looks_secret(name)
         ]
         target = cards_of_brain.Target(
-            routine.project_id,
-            routine.handle,
             # The project says its niche; one that names none takes that of its videos.
             project.niche or seed.niche,
-            (source.root,),
+            knowledge.Marks(
+                routine.handle,
+                project.name or seed.name,
+                routine.project_id,
+                (source.root, source.given),
+                slugs=_slugs(card_names, queue),
+                posts=_posts(cards, queue, published),
+            ),
         )
         placed = cards_of_brain.place(
             self.brain,
@@ -229,6 +234,22 @@ class ImportLegacy:
             raise _overlap(store, "store_inside_a_source_folder")
         if not self.store.usable_inside_source(store):
             raise _overlap(store, "store_is_not_a_new_folder")
+
+
+def _slugs(card_names: Sequence[str], queue: Sequence[legacy.QueueEntry]) -> tuple[str, ...]:
+    """The slugs of every video the source knows, whether it comes in or not."""
+    stems = {name.removesuffix(".json") for name in card_names} | {e.card for e in queue}
+    # A stem is `<yyyy>-<mm>-<dd>-<slug>`.
+    return tuple(sorted(s[11:] for s in stems if legacy.is_card_stem(s)))
+
+
+def _posts(
+    cards: Sequence[legacy.Card],
+    queue: Sequence[legacy.QueueEntry],
+    published: Sequence[legacy.Publication],
+) -> tuple[str, ...]:
+    links = [c.url for c in cards] + [e.url for e in queue] + [p.url for p in published]
+    return tuple(sorted({link for link in links if link}))
 
 
 def _routine(source: LegacySource) -> legacy.Routine:
@@ -476,6 +497,7 @@ def _report(
         "dropped_fields": list(findings.dropped),
         "failures": failures,
         "knowledge": list(placed.entries),
+        "summary": cards_of_brain.summary(placed.entries),
     }
     if dry_run:
         creates = list(project.creates)
@@ -500,6 +522,7 @@ def _report(
         for k in placed.entries
         if _is_problem(k)
     ]
+    warnings += cards_of_brain.warnings(placed, seed.project_id)
     if failures:
         warnings.insert(
             0,
@@ -531,9 +554,7 @@ def _report(
         warnings.append(
             WarningInfo("WRITE_NOT_SYNCED", "Algún cambio no se ha podido asegurar en disco.")
         )
-    if not (
-        project.history_recorded and placed.recorded and all(v.history_recorded for v in adopted)
-    ):
+    if not (project.history_recorded and all(v.history_recorded for v in adopted)):
         warnings.append(
             WarningInfo("EVENT_NOT_RECORDED", "Algún cambio no se ha anotado en el historial.")
         )

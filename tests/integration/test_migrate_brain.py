@@ -10,6 +10,7 @@ import jsonschema
 import pytest
 import yaml
 
+from mcc.shared.api import CommandError
 from tests.integration import test_project_state as state
 from tests.support import legacy as old
 from tests.support import legacy_brain as brain
@@ -437,3 +438,183 @@ def test_the_repository_brain_may_not_overlap_the_source(
     assert (code, document["error"]["code"]) == (3, "SOURCE_OVERLAPS_STORE")
     assert snapshot(source) == before
     assert not any(machine.store.iterdir())
+
+
+def general_card(source: Path, name: str = "red-general", body: str = "Nada propio.") -> None:
+    old.write(source, f"cerebro/plataformas/{name}.md", brain.card("Red", body=body))
+
+
+def codes(result: dict[str, Any]) -> list[str]:
+    return [w["code"] for w in result["warnings"]]
+
+
+def messages(result: dict[str, Any], code: str) -> str:
+    return "\n".join(w["message"] for w in result["warnings"] if w["code"] == code)
+
+
+@pytest.mark.parametrize(
+    ("name", "body"),
+    [
+        (PROJECT, "Nada propio."),
+        ("un-faro", "Nada propio."),
+        ("red-general", "Ver el vídeo dos-faros."),
+        ("red-general", f"Como en {old.PUBLISHED_URL}"),
+    ],
+    ids=["file-name", "slug-as-file-name", "video-slug", "post-url"],
+)
+def test_the_file_name_and_the_videos_of_the_account_route_a_card(
+    machine: Machine, repo: Path, source: Path, name: str, body: str
+) -> None:
+    general_card(source, name, body)
+
+    entry = knowledge(run(machine, source, "--with-general"))[f"plataformas/{name}.md"]
+
+    assert entry["destination"] == f"projects/{PROJECT}/brain/platforms/{name}.md"
+    assert not (repo / "brain" / "platforms" / f"{name}.md").exists()
+
+
+@pytest.mark.parametrize("named", ["given", "resolved"])
+def test_the_source_folder_routes_a_card_as_given_and_as_resolved(
+    machine: Machine, repo: Path, source: Path, tmp_path: Path, named: str
+) -> None:
+    link = tmp_path / "enlace"
+    link.symlink_to(source)
+    general_card(source, body=f"Está en {link if named == 'given' else source}.")
+
+    result = run(machine, link, "--with-general")
+
+    entry = knowledge(result)["plataformas/red-general.md"]
+    assert entry["destination"].startswith(f"projects/{PROJECT}/")
+
+
+def test_the_name_of_the_stored_project_routes_a_card(
+    machine: Machine, repo: Path, source: Path
+) -> None:
+    machine.ok("project", "create", PROJECT, "--kind", "generated", "--name", "Vigía Nocturno")
+    general_card(source, body="Lo que hace **Vigía**\nNocturno.")
+
+    entry = knowledge(run(machine, source, "--with-general"))["plataformas/red-general.md"]
+
+    assert entry["destination"].startswith(f"projects/{PROJECT}/")
+
+
+@pytest.mark.parametrize("extra", [("--with-general",), ()], ids=["with-general", "without"])
+def test_a_card_that_starts_naming_the_account_is_not_copied_twice(
+    machine: Machine, repo: Path, source: Path, extra: tuple[str, ...]
+) -> None:
+    run(machine, source, "--with-general")
+    general_card(source, body=brain.HANDLE)
+
+    result = run(machine, source, *extra)
+
+    entry = knowledge(result)["plataformas/red-general.md"]
+    assert (entry["outcome"], entry["reason"]) == ("source_changed", "moved_scope")
+    assert entry["existing_at"] == "brain/platforms/red-general.md"
+    assert entry["destination"] == f"projects/{PROJECT}/brain/platforms/red-general.md"
+    assert not (machine.store / entry["destination"]).exists()
+    assert entry["existing_at"] in messages(result, "CARD_MOVED_SCOPE")
+    assert entry["destination"] in messages(result, "CARD_MOVED_SCOPE")
+
+
+def test_a_card_that_stops_naming_the_account_is_not_copied_twice(
+    machine: Machine, repo: Path, source: Path
+) -> None:
+    run(machine, source, "--with-general")
+    old.write(source, "cerebro/plataformas/red-propia.md", brain.card("Red propia"))
+
+    result = run(machine, source, "--with-general")
+
+    entry = knowledge(result)["plataformas/red-propia.md"]
+    assert (entry["outcome"], entry["reason"]) == ("source_changed", "moved_scope")
+    assert entry["existing_at"] == f"projects/{PROJECT}/brain/platforms/red-propia.md"
+    assert not (repo / "brain" / "platforms" / "red-propia.md").exists()
+    assert result["data"]["changed"] is False
+
+
+def test_a_general_niche_that_starts_naming_the_account_is_said(
+    machine: Machine, repo: Path, source: Path
+) -> None:
+    run(machine, source, "--with-general")
+    old.write(source, "cerebro/nichos/puentes.md", brain.card("P", "candidato", brain.HANDLE))
+
+    result = run(machine, source, "--with-general")
+
+    entry = knowledge(result)["nichos/puentes.md"]
+    assert (entry["reason"], entry["existing_at"]) == ("moved_scope", "brain/niches/puentes.md")
+    assert "CARD_MOVED_SCOPE" in codes(result)
+
+
+def test_an_event_that_fails_is_warned_and_the_report_goes_on(
+    machine: Machine, repo: Path, source: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*args: object, **kwargs: object) -> bool:
+        raise CommandError("WRITE_FAILED", "No se puede.", "Nada.")
+
+    monkeypatch.setattr("mcc.migration.adapters.outbound.store.record_knowledge", fail)
+
+    result = run(machine, source, "--with-general")
+
+    assert {knowledge(result)[n]["outcome"] for n in brain.CARDS} == {"imported"}
+    said = messages(result, "EVENT_NOT_RECORDED")
+    for name, (_, where) in brain.CARDS.items():
+        assert (f"cerebro/{name}" in said) == where.startswith("projects/")
+
+
+def test_an_imported_card_whose_source_is_gone_is_said_and_kept(
+    machine: Machine, repo: Path, source: Path
+) -> None:
+    run(machine, source, "--with-general")
+    for name in ("herramientas/voz.md", "herramientas/montaje.md"):
+        (source / "cerebro" / name).unlink()
+    before = (snapshot(machine.store), snapshot(repo))
+
+    result = run(machine, source)
+
+    entries = knowledge(result)
+    for name in ("herramientas/voz.md", "herramientas/montaje.md"):
+        assert (entries[name]["outcome"], entries[name]["destination"]) == (
+            "source_missing",
+            brain.CARDS[name][1],
+        )
+        assert f"cerebro/{name}" in messages(result, "SOURCE_MISSING")
+    assert (snapshot(machine.store), snapshot(repo)) == before
+
+
+def test_a_folder_that_cannot_be_opened_does_not_make_its_cards_missing(
+    machine: Machine, repo: Path, source: Path, tmp_path: Path
+) -> None:
+    run(machine, source, "--with-general")
+    folder = source / "cerebro" / "plataformas"
+    folder.rename(tmp_path / "fuera")
+    folder.symlink_to(tmp_path / "fuera")
+
+    result = run(machine, source, "--with-general")
+
+    assert "source_missing" not in {k["outcome"] for k in result["data"]["knowledge"]}
+
+
+def test_the_indexes_left_behind_are_said(machine: Machine, repo: Path, source: Path) -> None:
+    assert "INDEX_OUTDATED" not in codes(run(machine, source, "--dry-run"))
+
+    result = run(machine, source, "--with-general")
+
+    said = messages(result, "INDEX_OUTDATED")
+    assert f"mcc brain index --project {PROJECT}" in said
+    assert "mcc brain index --general" in said
+    assert "INDEX_OUTDATED" not in codes(run(machine, source, "--with-general"))
+
+
+def test_the_report_counts_and_announces_what_it_drops(
+    machine: Machine, repo: Path, source: Path
+) -> None:
+    result = run(machine, source)
+
+    summary = result["data"]["summary"]
+    assert sum(line["count"] for line in summary) == len(result["data"]["knowledge"])
+    counts = {(line["outcome"], line["reason"]): line["count"] for line in summary}
+    assert counts[("excluded", "replaced")] == 6
+    assert counts[("excluded", "generated")] == 1
+    assert counts[("pending_general", "pending_general")] == 3
+    said = messages(result, "EXPECTED_EXCLUSIONS")
+    for reason in ("generated", "replaced", "replaced_by_mcc"):
+        assert reason in said

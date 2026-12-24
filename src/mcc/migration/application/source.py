@@ -27,6 +27,11 @@ class LegacySource(Protocol):
         """The resolved folder."""
         ...
 
+    @property
+    def given(self) -> str:
+        """The folder as the order named it, made absolute; links are not resolved."""
+        ...
+
     def is_dir(self, path: str) -> bool: ...
 
     def text(self, path: str) -> str | None:

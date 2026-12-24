@@ -35,10 +35,15 @@ class LegacyFolder:
                 details={"reason": "not_a_folder"},
             )
         self._store = Path(store)
+        self._given = str(Path(folder).expanduser().absolute())
 
     @property
     def root(self) -> str:
         return str(self._root)
+
+    @property
+    def given(self) -> str:
+        return self._given
 
     def is_dir(self, path: str) -> bool:
         try:

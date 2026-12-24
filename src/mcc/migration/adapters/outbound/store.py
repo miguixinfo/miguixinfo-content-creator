@@ -4,7 +4,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from mcc.brain.api import AdoptedCard, CardSeed, adopt_card, general_brain
+from mcc.brain.api import AdoptedCard, CardSeed, adopt_card, general_brain, imported_cards
 from mcc.workspace.adoption_api import (
     AdoptedProject,
     AdoptedVideo,
@@ -63,6 +63,9 @@ class RepositoryBrain:
 
     def card(self, seed: CardSeed, write: bool, dry_run: bool) -> AdoptedCard:
         return adopt_card(self._repository(), seed, write=write, dry_run=dry_run)
+
+    def imported(self, project_id: str | None) -> list[tuple[str, str]]:
+        return imported_cards(self._repository(), project_id)
 
     def record(self, seed: CardSeed, request_id: str) -> bool:
         assert seed.project_id is not None  # the history is that of a project

@@ -261,9 +261,14 @@ posteriores están en
 
 - 2026-12-24 — Historia 3.2, importar el cerebro antiguo (lo añadido a contracts-outline.md está pendiente de que el
   arquitecto lo confirme):
-  - «Nombra la cuenta o la carpeta antigua» es: el usuario o el identificador del proyecto (con o sin `@`, punto,
-    guion o espacio), la ruta de `--from`, `/mnt/project-files` o una ruta que empiece por `cerebro/`, `diario/`,
-    `estudio/` o `publicacion/`. En la duda, la ficha va al proyecto.
+  - «Nombra la cuenta o la carpeta antigua» es: el usuario, el nombre guardado o el identificador del proyecto (con
+    o sin `@`, y con hasta cinco signos o espacios entre palabras: saltos de línea, Markdown), el enlace de una
+    publicación suya, el `slug` de uno de sus vídeos, la ruta de `--from` (como se escribió o resuelta),
+    `/mnt/project-files` o una ruta de `cerebro/`, `diario/`, `estudio/` o `publicacion/`, también con `./`, `../`,
+    `~/` o `/` delante. Se miran el texto y el nombre del archivo. En la duda, la ficha va al proyecto.
+  - Una ficha nunca tiene copia en los dos ámbitos: si ya está en el otro, no se escribe y decide una persona.
+    Tampoco se borra la importada cuyo origen desaparece. Un campo repetido en la cabecera excluye la ficha, y la
+    marca BOM no cuenta como parte de ella.
   - El nicho activo es `project.yaml: niche`; si el proyecto no dice ninguno, el de sus vídeos. Otro nicho que nombre
     la cuenta no tiene sitio (un proyecto guarda un solo nicho) y queda fuera como `no_place_in_scope`.
   - Un campo de cabecera que no se conoce, o una línea sin dos puntos, excluye la ficha: importarla perdería texto.

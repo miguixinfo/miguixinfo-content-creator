@@ -7,6 +7,7 @@ from datetime import date
 from mcc.brain.application.cards import BadCard, CardCodec, read_card
 from mcc.brain.application.new_card import BrainFolders
 from mcc.brain.domain.cards import AdoptedCard, CardSeed, card_file, is_card_id
+from mcc.brain.domain.index import GROUPS
 from mcc.shared.api import BRAIN_NOT_FOUND, PROJECT_NOT_FOUND, CommandError
 from mcc.workspace.api import TextStore
 
@@ -50,6 +51,42 @@ class AdoptCard:
         assert folder is not None  # only a dry run or a pending card goes without one
         written = folder.write(file, content, None)
         return AdoptedCard("imported", seed.path, changed=written.changed, synced=written.synced)
+
+    def imported(self, project_id: str | None) -> list[tuple[str, str]]:
+        """The source each imported card of a scope names, and the path of the card.
+
+        A folder or file that cannot be read is left to `brain index` to report.
+        """
+        try:
+            folder = (
+                self.folders.general()
+                if project_id is None
+                else self.folders.project(project_id, writes=False)
+            )
+        except CommandError:
+            return []
+        base = "brain/" if project_id is None else f"projects/{project_id}/brain/"
+        found = []
+        for group in GROUPS:
+            try:
+                files = folder.names(group)
+            except CommandError:
+                continue
+            for file in sorted(files):
+                if (origin := self._origin(folder, file)) is not None:
+                    found.append((origin, base + file))
+        return found
+
+    def _origin(self, folder: TextStore, file: str) -> str | None:
+        try:
+            content = folder.read(file)
+            if content is None:
+                return None
+            legacy = self.codec.parse(content).header.get("legacy")
+        except (CommandError, BadCard):
+            return None
+        path = legacy.get("path") if isinstance(legacy, dict) else None
+        return path if isinstance(path, str) else None
 
     def _folder(self, seed: CardSeed, write: bool, dry_run: bool) -> TextStore | None:
         """None if the folder is not there yet and nothing has to be written in it."""
