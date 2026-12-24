@@ -3,7 +3,8 @@
 import hashlib
 import json
 import os
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,7 @@ from mcc.workspace.adapters.outbound import renders as render_files
 from mcc.workspace.adapters.outbound.locks import FileLocks
 from mcc.workspace.adapters.outbound.manifests import ManifestFolder
 from mcc.workspace.api import register_render, video_approval
+from mcc.workspace.domain.approval import HashedRender
 from tests.integration import test_permissions as permissions
 from tests.integration import test_project_state as state
 from tests.integration import test_video as videos
@@ -163,24 +165,116 @@ def test_one_changed_byte_refuses_the_approval(machine: Machine) -> None:
     assert read(manifest(machine))["status"] == "review"
 
 
-def test_a_render_that_changes_while_it_is_read_is_not_approved(
-    machine: Machine, monkeypatch: pytest.MonkeyPatch
+def while_hashing(monkeypatch: pytest.MonkeyPatch, act: Callable[[], object]) -> list[str]:
+    """Runs `act` once, after the first piece of the file that is hashed has been read."""
+    real = getattr(render_files, "_chunks", None)
+    ran: list[str] = []
+    monkeypatch.setattr(render_files, "_CHUNK", 64, raising=False)
+
+    def chunks(handle: int) -> Iterator[bytes]:
+        assert real is not None
+        for piece in real(handle):
+            yield piece
+            if not ran:
+                ran.append("ran")
+                act()
+
+    monkeypatch.setattr(render_files, "_chunks", chunks, raising=False)
+    return ran
+
+
+def _renamed_over(target: Path) -> None:
+    other = target.with_name("other.mp4")
+    other.write_bytes(b"never seen")
+    other.replace(target)
+
+
+def _edited_in_place(target: Path) -> None:
+    before = target.stat()
+    time.sleep(0.05)  # so that the change time of the file system moves
+    with target.open("r+b") as file:
+        file.write(b"never seen")
+    os.utime(target, ns=(before.st_atime_ns, before.st_mtime_ns))
+
+
+def _folder_swapped(target: Path) -> None:
+    """The file that is open is not touched at all: only its path names another."""
+    target.parent.rename(target.parent.with_name("renders.old"))
+    target.parent.mkdir()
+    target.write_bytes(b"never seen")
+
+
+SWAPS = [_renamed_over, _edited_in_place, _folder_swapped]
+
+
+@pytest.mark.parametrize("swap", SWAPS)
+def test_a_file_swapped_while_it_is_hashed_does_not_count_as_approved(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch, swap: Callable[[Path], None]
+) -> None:
+    video_id, _ = approved(machine)
+    target = manifest(machine).parent / "renders" / "v001.mp4"
+    ran = while_hashing(monkeypatch, lambda: swap(target))
+
+    answer = video_approval("uno", video_id)
+
+    assert ran
+    assert (answer.allowed, answer.reason, answer.path) == (False, "render_changed", None)
+
+
+@pytest.mark.parametrize("swap", SWAPS)
+def test_a_file_swapped_while_it_is_hashed_is_not_approved(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch, swap: Callable[[Path], None]
 ) -> None:
     video_id, render_id = reviewed(machine)
     target = manifest(machine).parent / "renders" / "v001.mp4"
-    real = hashlib.file_digest
-
-    def touched(file: Any, name: str) -> Any:
-        result = real(file, name)
-        target.write_bytes(CONTENT + b"more")
-        return result
-
-    monkeypatch.setattr(hashlib, "file_digest", touched)
+    ran = while_hashing(monkeypatch, lambda: swap(target))
 
     result, document = machine.run(*approve(video_id, render_id))
 
+    assert ran
     assert (result, document["error"]["code"]) == (5, "RENDER_CHANGED")
     assert read(manifest(machine))["status"] == "review"
+
+
+MEANWHILE = [
+    ("new_final_render", "not_approved"),
+    ("pause", "project_paused"),
+    ("archive", "project_archived"),
+    ("store", "store_paused"),
+    ("status", "not_approved"),
+    ("revision", "state_changed"),
+    ("project", "state_changed"),
+]
+
+
+@pytest.mark.parametrize(("change", "reason"), MEANWHILE)
+def test_what_changes_while_the_file_is_hashed_is_not_missed(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch, change: str, reason: str
+) -> None:
+    video_id, _ = approved(machine)
+
+    def act() -> None:
+        if change == "new_final_render":
+            render_file(machine, "v002.mp4", b"two")
+            register(video_id, "v002.mp4")
+        elif change in ("pause", "archive"):
+            machine.ok("project", change, "uno")
+        elif change == "store":
+            (machine.store / "PAUSE").touch()
+        elif change == "status":
+            edit(manifest(machine), status="review")
+        elif change == "revision":
+            edit(manifest(machine), title="Otro")
+        else:
+            path = machine.folder() / "project.yaml"
+            path.write_text(yaml.safe_dump(yaml.safe_load(path.read_text()) | {"name": "Otro"}))
+
+    ran = while_hashing(monkeypatch, act)
+
+    answer = video_approval("uno", video_id)
+
+    assert ran
+    assert (answer.allowed, answer.reason, answer.path) == (False, reason, None)
 
 
 def _missing(target: Path, outside: Path) -> None:
@@ -347,7 +441,7 @@ def test_a_write_from_another_machine_while_approving_is_a_conflict(
     video_id, render_id = reviewed(machine)
     real = render_files.FileRenders.digest
 
-    def meanwhile(files: render_files.FileRenders, folder: str, path: str) -> str:
+    def meanwhile(files: render_files.FileRenders, folder: str, path: str) -> HashedRender:
         edit(manifest(machine), title="Otra máquina")
         return real(files, folder, path)
 
@@ -403,6 +497,39 @@ def test_standing_needs_an_authorization_in_force(machine: Machine) -> None:
     assert video_approval("uno", video_id).allowed
     revoke(machine)
     answer = video_approval("uno", video_id)
+    assert (answer.allowed, answer.reason) == (False, "no_standing_authorization")
+
+
+@pytest.mark.parametrize("source", ["msg-standing", "msg-again"])
+def test_a_revoked_authorization_does_not_revive_its_approvals(
+    machine: Machine, source: str
+) -> None:
+    video_id, render_id = reviewed(machine)
+    standing(machine)
+    machine.ok(*approve(video_id, render_id, by="standing"))
+    revoke(machine)
+
+    machine.ok(*("project", "authorize", "uno", "insta", "--mode", "standing", "--source", source))
+
+    answer = video_approval("uno", video_id)
+    assert (answer.allowed, answer.reason) == (False, "no_standing_authorization")
+    render_file(machine, "v002.mp4", b"two")
+    second = register(video_id, "v002.mp4")["render"]["render_id"]
+    machine.ok(*approve(video_id, second, by="standing"))
+    assert video_approval("uno", video_id).allowed
+
+
+def test_an_authorization_revoked_while_the_file_is_hashed_is_not_missed(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    video_id, render_id = reviewed(machine)
+    standing(machine)
+    machine.ok(*approve(video_id, render_id, by="standing"))
+    ran = while_hashing(monkeypatch, lambda: revoke(machine))
+
+    answer = video_approval("uno", video_id)
+
+    assert ran
     assert (answer.allowed, answer.reason) == (False, "no_standing_authorization")
 
 
@@ -692,7 +819,12 @@ def test_any_mismatch_means_not_approved(machine: Machine, change: str, reason: 
     elif change == "render_sha":
         edit(path, renders=[render | {"sha256": other}])
     elif change == "both_sha":
-        edit(path, renders=[render | {"sha256": other}], approval=approval | {"sha256": other})
+        edit(
+            path,
+            renders=[render | {"sha256": other}],
+            approval=approval | {"sha256": other},
+            decisions=[content["decisions"][0] | {"sha256": other}],
+        )
     elif change == "newer_render":
         newer = render | {"render_id": UNKNOWN_RENDER, "version": 2}
         edit(path, renders=[render, newer])
@@ -701,7 +833,11 @@ def test_any_mismatch_means_not_approved(machine: Machine, change: str, reason: 
     elif change == "path":
         edit(path, renders=[render | {"path": "renders/../../../../x"}])
     elif change == "standing":
-        edit(path, approval=approval | {"approved_by": "standing"})
+        edit(
+            path,
+            approval=approval | {"approved_by": "standing"},
+            decisions=[content["decisions"][0] | {"approved_by": "standing"}],
+        )
     elif change == "paused":
         machine.ok("project", "pause", "uno")
     elif change == "archived":
@@ -736,6 +872,47 @@ def test_a_hand_edited_approval_that_is_impossible_is_an_error(
         video_approval("uno", video_id)
 
     assert error.value.code == "MANIFEST_INVALID"
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"source": "msg-other"},
+        {"approved_by": "standing"},
+        {"approved_at": "2026-01-01T00:00:00Z"},
+        {
+            "authorization": {
+                "account_id": "insta",
+                "granted_at": "2026-01-01T00:00:00Z",
+                "number": 1,
+            }
+        },
+    ],
+)
+def test_an_approval_without_its_decision_does_not_count(
+    machine: Machine, changes: dict[str, object]
+) -> None:
+    video_id, _ = approved(machine)
+    path = manifest(machine)
+    edit(path, approval=read(path)["approval"] | changes)
+
+    answer = video_approval("uno", video_id)
+
+    assert (answer.allowed, answer.reason) == (False, "approval_mismatch")
+
+
+def test_an_approval_copied_back_by_hand_does_not_count(machine: Machine) -> None:
+    video_id, _ = approved(machine)
+    path = manifest(machine)
+    earlier = read(path)
+    edit(path, decisions=[])
+    assert video_approval("uno", video_id).reason == "approval_mismatch"
+    edit(path, status="review", approval=None, decisions=earlier["decisions"])
+    machine.ok(*reject(video_id, "--reason", "no"))
+
+    edit(path, status="approved", approval=earlier["approval"])
+
+    assert video_approval("uno", video_id).reason == "approval_mismatch"
 
 
 def test_a_repeated_key_or_render_identifier_is_an_error(machine: Machine) -> None:

@@ -15,7 +15,10 @@ from mcc.shared.api import (
     RENDER_UNREADABLE,
     CommandError,
 )
-from mcc.workspace.domain.approval import render_path
+from mcc.workspace.domain.approval import HashedRender, render_path
+
+# How much of a file is read at a time.
+_CHUNK = 1 << 20
 
 
 class FileRenders:
@@ -28,23 +31,28 @@ class FileRenders:
         with self._open(folder, path) as (target, _):
             return str(target)
 
-    def digest(self, folder: str, path: str) -> str:
-        """The SHA-256 of the file, read in pieces; refused if it changes meanwhile."""
+    def digest(self, folder: str, path: str) -> HashedRender:
+        """The SHA-256 of the file and the path that names it, from one opening.
+
+        Refused unless, once hashed, the file has not been touched and its path still
+        names it: what was hashed is then what is there.
+        """
         with self._open(folder, path) as (target, handle):
             before = _identity(os.fstat(handle))
-            with os.fdopen(handle, "rb", closefd=False) as file:
-                try:
-                    result = hashlib.file_digest(file, "sha256").hexdigest()
-                except OSError as error:
-                    raise _unreadable(target) from error
-            if _identity(os.fstat(handle)) != before:
+            hasher = hashlib.sha256()
+            try:
+                for piece in _chunks(handle):
+                    hasher.update(piece)
+            except OSError as error:
+                raise _unreadable(target) from error
+            if _identity(os.fstat(handle)) != before or not _names(target, before):
                 raise CommandError(
                     RENDER_CHANGED,
                     f"«{target}» ha cambiado mientras se leía.",
                     "Espera a que termine de escribirse y repite la orden.",
                     details={"path": str(target)},
                 )
-            return result
+            return HashedRender(hasher.hexdigest(), str(target))
 
     @contextmanager
     def _open(self, folder: str, path: str) -> Iterator[tuple[Path, int]]:
@@ -80,8 +88,30 @@ class FileRenders:
             os.close(handle)
 
 
-def _identity(status: os.stat_result) -> tuple[int, int]:
-    return status.st_size, status.st_mtime_ns
+def _chunks(handle: int) -> Iterator[bytes]:
+    while piece := os.read(handle, _CHUNK):
+        yield piece
+
+
+def _identity(status: os.stat_result) -> tuple[int, int, int, int, int]:
+    """Which file it is and when it last changed; the change time cannot be set back."""
+    return (
+        status.st_dev,
+        status.st_ino,
+        status.st_size,
+        status.st_mtime_ns,
+        status.st_ctime_ns,
+    )
+
+
+def _names(target: Path, identity: tuple[int, int, int, int, int]) -> bool:
+    """Whether the path still leads, through no link, to the file that was read."""
+    try:
+        if target.resolve() != target:
+            return False
+        return _identity(target.stat(follow_symlinks=False)) == identity
+    except (OSError, RuntimeError):
+        return False
 
 
 def _outside(path: str) -> CommandError:

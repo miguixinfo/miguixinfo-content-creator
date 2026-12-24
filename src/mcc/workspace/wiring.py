@@ -135,6 +135,12 @@ def register_render(
 
 
 def video_approval(project_id: str, video_id: str) -> VideoApproval:
+    """Whether the video is approved, checked against its file at this moment.
+
+    The answer can be outdated as soon as it is given. Whoever publishes (E05) must upload
+    the very bytes that were verified, through a descriptor already open and verified or a
+    verified copy, and never by opening `path` again.
+    """
     return _approvals().approval(project_id, video_id)
 
 

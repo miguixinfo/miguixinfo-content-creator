@@ -31,6 +31,17 @@
           "minLength": 1,
           "title": "Source",
           "type": "string"
+        },
+        "authorization": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GrantModel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -136,6 +147,17 @@
             }
           ],
           "title": "Reason"
+        },
+        "authorization": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GrantModel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -235,6 +257,35 @@
         "checked_by"
       ],
       "title": "FactModel",
+      "type": "object"
+    },
+    "GrantModel": {
+      "additionalProperties": false,
+      "description": "The authorization behind a `standing` approval.",
+      "properties": {
+        "account_id": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Account Id",
+          "type": "string"
+        },
+        "granted_at": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+          "title": "Granted At",
+          "type": "string"
+        },
+        "number": {
+          "minimum": 1,
+          "title": "Number",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "account_id",
+        "granted_at",
+        "number"
+      ],
+      "title": "GrantModel",
       "type": "object"
     },
     "RenderModel": {

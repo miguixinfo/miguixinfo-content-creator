@@ -8,7 +8,7 @@ manifest that was read.
 from collections.abc import Callable
 from dataclasses import dataclass
 from math import isfinite
-from typing import Protocol
+from typing import Any, Protocol
 
 from mcc.shared.api import (
     ALREADY_EXISTS,
@@ -27,7 +27,7 @@ from mcc.shared.api import (
 )
 from mcc.workspace.application.accounts import is_timezone, require_account
 from mcc.workspace.application.permissions import Order
-from mcc.workspace.application.projects import Manifests
+from mcc.workspace.application.projects import Manifests, ManifestStore, Snapshot
 from mcc.workspace.application.videos import (
     Change,
     Document,
@@ -64,8 +64,8 @@ class RenderFiles(Protocol):
 
     def locate(self, folder: str, path: str) -> str: ...
 
-    def digest(self, folder: str, path: str) -> str:
-        """Its SHA-256. Never writes."""
+    def digest(self, folder: str, path: str) -> rules.HashedRender:
+        """Its SHA-256 and path, refused if the file changes meanwhile. Never writes."""
         ...
 
 
@@ -94,7 +94,7 @@ class Approvals:
 
         def decide(reading: Reading) -> Change | None:
             video = reading.video
-            sha256 = self.files.digest(reading.folder.path(""), relative)
+            sha256 = self.files.digest(reading.folder.path(""), relative).sha256
             values = {"kind": kind, "sha256": sha256, "duration_s": duration_s}
             for known in video["renders"]:
                 if rules.render_path(known["path"]) != relative:
@@ -170,12 +170,8 @@ class Approvals:
             # Before anything else, so that an archived project answers the same to all.
             require_not_archived(order.project_id, reading.project)
             _require_review(video, VideoStatus.APPROVED)
-            granted = source
-            if approver == rules.Approver.STANDING:
-                block = send_block(reading.project["status"], reading.manifests.paused())
-                granted = _standing(reading.manifests, reading.project, video, block)
             render = _seen(video, render_id)
-            sha256 = self.files.digest(reading.folder.path(""), render["path"])
+            sha256 = self.files.digest(reading.folder.path(""), render["path"]).sha256
             if sha256 != render["sha256"]:
                 raise CommandError(
                     RENDER_CHANGED,
@@ -183,6 +179,11 @@ class Approvals:
                     "Registra el archivo como una versión nueva y revísala.",
                     details={"render_id": render_id},
                 )
+            # Asked after hashing, so that what changed meanwhile counts.
+            granted, grant = source, None
+            if approver == rules.Approver.STANDING:
+                block = send_block(reading.project["status"], reading.manifests.paused())
+                grant, granted = _standing(reading.manifests, reading.project, video, block)
             at = self.videos.now()
             approval.update(
                 {
@@ -193,6 +194,8 @@ class Approvals:
                     "source": granted,
                 }
             )
+            if grant is not None:
+                approval["authorization"] = grant
             entry = rules.decision(
                 "approved",
                 at,
@@ -201,6 +204,7 @@ class Approvals:
                 sha256,
                 approved_by=approver.value,
                 source=granted,
+                authorization=grant,
             )
             status = VideoStatus.APPROVED
             document = video | {
@@ -256,40 +260,35 @@ class Approvals:
     def approval(self, project_id: str, video_id: str) -> rules.VideoApproval:
         """Whether what is approved is still what is there (AD-9).
 
-        A manifest that cannot be read or is not valid raises; anything else that does not
-        match answers no.
+        The manifests are read again after hashing, which takes a while: whatever changed
+        meanwhile refuses. A manifest that cannot be read or is not valid raises; anything
+        else that does not match answers no.
         """
         require_video_id(video_id)
-        manifests, project = self._project(project_id)
-        folder, snapshot = find(manifests, project_id, video_id, project["kind"])
-        video = snapshot.document
-        refusal = rules.ApprovalRefusal
-        block = send_block(project["status"], manifests.paused())
-        if block is not None:
-            return rules.VideoApproval(refusal(block.value))
-        if video["status"] != VideoStatus.APPROVED:
-            return rules.VideoApproval(refusal.NOT_APPROVED)
+        seen = self._seen_now(project_id, video_id)
+        if refusal := _refusal(seen):
+            return rules.VideoApproval(refusal)
+        video = seen.video.document
         approval, render = video["approval"], rules.current_final(video["renders"])
-        if render is None or (approval["render_id"], approval["sha256"]) != (
-            render["render_id"],
-            render["sha256"],
-        ):
-            return rules.VideoApproval(refusal.APPROVAL_MISMATCH)
-        if approval["approved_by"] == rules.Approver.STANDING:
-            try:
-                _standing(manifests, project, video, None)
-            except CommandError as error:
-                if error.code != AUTHORIZATION_REQUIRED:
-                    raise
-                return rules.VideoApproval(refusal.NO_STANDING_AUTHORIZATION)
+        assert render is not None  # `_refusal` found it
         try:
-            sha256 = self.files.digest(folder.path(""), render["path"])
-            path = self.files.locate(folder.path(""), render["path"])
+            hashed = self.files.digest(seen.folder.path(""), render["path"])
         except CommandError as error:
             return rules.VideoApproval(_FILE_REFUSALS[error.code])
-        if sha256 != approval["sha256"]:
-            return rules.VideoApproval(refusal.RENDER_CHANGED)
-        return rules.VideoApproval(None, render["render_id"], sha256, path)
+        if hashed.sha256 != approval["sha256"]:
+            return rules.VideoApproval(rules.ApprovalRefusal.RENDER_CHANGED)
+        now = self._seen_now(project_id, video_id)
+        if refusal := _refusal(now):
+            return rules.VideoApproval(refusal)
+        if now.version() != seen.version():
+            return rules.VideoApproval(rules.ApprovalRefusal.STATE_CHANGED)
+        return rules.VideoApproval(None, render["render_id"], hashed.sha256, hashed.path)
+
+    def _seen_now(self, project_id: str, video_id: str) -> "_Seen":
+        manifests, project = self._project(project_id)
+        kind = project.document["kind"]
+        folder, video = find(manifests, project_id, video_id, kind)
+        return _Seen(manifests, project, folder, video, manifests.paused())
 
     def resolve(self, project_id: str, render_id: str) -> CommandResult:
         """The file of a render of this project (INV-13)."""
@@ -299,7 +298,8 @@ class Approvals:
                 "El identificador del render no es válido.",
                 "Usa un `render_id` de `mcc video show`: `rnd_` y 26 caracteres.",
             )
-        manifests, project = self._project(project_id)
+        manifests, snapshot_of_project = self._project(project_id)
+        project = snapshot_of_project.document
         found = []
         for name in manifests.video_folders(project_id):
             folder, snapshot = load_video(manifests, project_id, name, project["kind"])
@@ -325,11 +325,59 @@ class Approvals:
         }
         return CommandResult(data=data, text=data["path"])
 
-    def _project(self, project_id: str) -> tuple[Manifests, Document]:
+    def _project(self, project_id: str) -> tuple[Manifests, Snapshot]:
         projects = self.videos.projects
         manifests, _ = projects.open_project(project_id, writes=False)
         manifests.root().read(STORE_FILE)
-        return manifests, projects.snapshot(manifests.project(project_id), project_id).document
+        return manifests, projects.snapshot(manifests.project(project_id), project_id)
+
+
+@dataclass(frozen=True)
+class _Seen:
+    """What an answer about an approval is read from, at one moment."""
+
+    manifests: Manifests
+    project: Snapshot
+    folder: ManifestStore
+    video: Snapshot
+    paused: bool
+
+    def version(self) -> tuple[object, ...]:
+        return (self.project.fingerprint, self.folder.path(""), self.video.fingerprint, self.paused)
+
+
+def _refusal(seen: _Seen) -> rules.ApprovalRefusal | None:
+    """Why the manifests alone say no; the file is checked apart."""
+    refusal = rules.ApprovalRefusal
+    project, video = seen.project.document, seen.video.document
+    if block := send_block(project["status"], seen.paused):
+        return refusal(block.value)
+    if video["status"] != VideoStatus.APPROVED:
+        return refusal.NOT_APPROVED
+    approval, render = video["approval"], rules.current_final(video["renders"])
+    if render is None or (approval["render_id"], approval["sha256"]) != (
+        render["render_id"],
+        render["sha256"],
+    ):
+        return refusal.APPROVAL_MISMATCH
+    if not rules.is_recorded(video):
+        return refusal.APPROVAL_MISMATCH
+    if approval["approved_by"] == rules.Approver.STANDING and not _still_standing(seen):
+        return refusal.NO_STANDING_AUTHORIZATION
+    return None
+
+
+def _still_standing(seen: _Seen) -> bool:
+    """Whether the authorization that approved it, and no other, is still in force."""
+    project, video = seen.project.document, seen.video.document
+    approval = video["approval"]
+    reference = approval.get("authorization")
+    if reference is None or reference["account_id"] not in project["accounts"]:
+        return False
+    video_format = _format(video)
+    return _covers(
+        seen.manifests, project, reference["account_id"], video_format, None
+    ) and permissions.is_grant_in_force(project, reference, approval["source"], video_format)
 
 
 def _require_review(video: Document, target: VideoStatus) -> None:
@@ -370,22 +418,34 @@ def _seen(video: Document, render_id: str) -> Document:
     return document
 
 
+def _format(video: Document) -> str | None:
+    experiment = video["experiment"]
+    return None if experiment is None else experiment["format"]
+
+
+def _covers(
+    manifests: Manifests,
+    project: Document,
+    account_id: str,
+    video_format: str | None,
+    block: SendBlock | None,
+) -> bool:
+    account = require_account(manifests, account_id)
+    known = is_timezone(account["timezone"])
+    return permissions.publishing_approval(project, account, video_format, block, known).allowed
+
+
 def _standing(
     manifests: Manifests, project: Document, video: Document, block: SendBlock | None
-) -> str:
-    """The source of a standing authorization that covers some account of the project.
+) -> tuple[dict[str, Any], str]:
+    """The authorization, with its source, that covers some account of the project.
 
     Whether it covers the account published to is checked when publishing (E05).
     """
-    experiment = video["experiment"]
-    video_format = None if experiment is None else experiment["format"]
+    video_format = _format(video)
     for account_id in project["accounts"]:
-        account = require_account(manifests, account_id)
-        answer = permissions.publishing_approval(
-            project, account, video_format, block, is_timezone(account["timezone"])
-        )
-        if answer.allowed:
-            return permissions.standing_source(project, account_id, video_format)
+        if _covers(manifests, project, account_id, video_format, block):
+            return permissions.standing_grant(project, account_id, video_format)
     raise CommandError(
         AUTHORIZATION_REQUIRED,
         "Ninguna autorización permanente vigente cubre este vídeo.",

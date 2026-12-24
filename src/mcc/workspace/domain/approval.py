@@ -37,6 +37,15 @@ class ApprovalRefusal(StrEnum):
     RENDER_OUTSIDE = "render_outside"
     RENDER_UNREADABLE = "render_unreadable"
     RENDER_CHANGED = "render_changed"
+    STATE_CHANGED = "state_changed"
+
+
+@dataclass(frozen=True)
+class HashedRender:
+    """A fingerprint and the path of the very file it was computed from."""
+
+    sha256: str
+    path: str
 
 
 @dataclass(frozen=True)
@@ -87,9 +96,10 @@ def decision(
     approved_by: str | None = None,
     source: str | None = None,
     reason: str | None = None,
+    authorization: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """One entry of `decisions[]`."""
-    return {
+    entry: dict[str, Any] = {
         "decision": verdict,
         "at": at,
         "actor": actor,
@@ -99,6 +109,28 @@ def decision(
         "source": source,
         "reason": reason,
     }
+    if authorization is not None:
+        entry["authorization"] = dict(authorization)
+    return entry
+
+
+# The fields of an approval and those of the decision that recorded it.
+_RECORDED: Final = (
+    ("render_id", "render_id"),
+    ("sha256", "sha256"),
+    ("approved_by", "approved_by"),
+    ("source", "source"),
+    ("approved_at", "at"),
+    ("authorization", "authorization"),
+)
+
+
+def is_recorded(video: Mapping[str, Any]) -> bool:
+    """Whether the approval is the one that the last decision made; else it was written by hand."""
+    approval, decisions = video["approval"], video.get("decisions", [])
+    if not decisions or decisions[-1]["decision"] != "approved":
+        return False
+    return all(approval.get(field) == decisions[-1].get(name) for field, name in _RECORDED)
 
 
 def with_earlier_approval(video: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -126,5 +158,6 @@ def with_earlier_approval(video: Mapping[str, Any]) -> list[dict[str, Any]]:
         approval["sha256"],
         approved_by=approval["approved_by"],
         source=approval["source"],
+        authorization=approval.get("authorization"),
     )
     return [*decisions, entry]

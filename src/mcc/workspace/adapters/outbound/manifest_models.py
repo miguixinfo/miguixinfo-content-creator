@@ -212,12 +212,21 @@ class RenderModel(_Model):
     duration_s: float = Field(ge=0, allow_inf_nan=False)
 
 
+class GrantModel(_Permission):
+    """The authorization behind a `standing` approval."""
+
+    account_id: Identifier
+    granted_at: Instant
+    number: int = Field(ge=1)
+
+
 class ApprovalModel(_Permission):
     render_id: Source
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     approved_by: Literal["owner", "standing"]
     approved_at: PastInstant
     source: Source
+    authorization: GrantModel | None = None
 
 
 class DecisionModel(_Model):
@@ -231,6 +240,7 @@ class DecisionModel(_Model):
     approved_by: Literal["owner", "standing"] | None
     source: str | None
     reason: str | None
+    authorization: GrantModel | None = None
 
 
 class VideoModel(_Model):

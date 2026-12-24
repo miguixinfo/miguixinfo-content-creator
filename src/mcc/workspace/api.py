@@ -1,4 +1,9 @@
-"""Public facade of mcc.workspace."""
+"""Public facade of mcc.workspace.
+
+`video_approval` answers about one moment. Whoever publishes (E05) must upload the very
+bytes that were verified, through a descriptor already open and verified or a verified
+copy, and never by opening the returned `path` again.
+"""
 
 from mcc.workspace.application.status import SendStatus
 from mcc.workspace.domain.approval import ApprovalRefusal, RenderKind, VideoApproval

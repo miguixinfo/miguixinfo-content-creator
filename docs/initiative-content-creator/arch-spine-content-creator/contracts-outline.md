@@ -131,9 +131,9 @@ Progreso en stderr: `{"type":"progress","stage":"render","pct":42,"request_id":"
 | `experiment` | `null`, o `learning_id`, `variable` (la única que cambia; los dos en kebab-case), `format`, `hook`. Es la hipótesis del vídeo |
 | `facts[]` | `claim`, `sources[]` (`url` http o https con un host válido y sin credenciales y `date` en RFC 3339 con desfase, ya pasada; al menos una), `checked_by` o `null` |
 | `renders[]` | `render_id` (`rnd_` y un ULID), `kind` (`preview` o `final`), `version`, `path` (`renders/…`, relativa a la carpeta del vídeo y sin enlaces), `sha256`, `duration_s`. `render_id` y `version` no se repiten; una entrada no se cambia nunca |
-| `approval` | `null`, o `render_id`, `sha256`, `approved_by` (`owner` o `standing`), `approved_at`, `source`. Obligatoria con `status: approved` |
+| `approval` | `null`, o `render_id`, `sha256`, `approved_by` (`owner` o `standing`), `approved_at`, `source` y, solo con `standing`, `authorization` (`account_id`, `granted_at` y `number`, el orden de esa autorización entre las de la cuenta). Obligatoria con `status: approved`; no vale si la última entrada de `decisions[]` no la recoge igual |
 | `reserve`, `ai_generated` | Booleanos; `ai_generated` es `true` en `generated` y `false` en `footage` |
-| `decisions[]` | Opcional; historial que solo crece: `decision` (`approved` o `rejected`), `at`, `actor`, `render_id`, `sha256`, `approved_by`, `source`, `reason` (los que no aplican, `null`) |
+| `decisions[]` | Opcional; historial que solo crece: `decision` (`approved` o `rejected`), `at`, `actor`, `render_id`, `sha256`, `approved_by`, `source`, `reason` (los que no aplican, `null`) y `authorization` (solo con `standing`) |
 | `legacy` | Referencias al sistema antiguo; opcional |
 
 Órdenes (todas con `--project`; las que escriben admiten `--actor` y `--dry-run`, que devuelve `data.plan`):
@@ -161,8 +161,8 @@ Progreso en stderr: `{"type":"progress","stage":"render","pct":42,"request_id":"
 - Sin orden propia, en `mcc.workspace.api`: `register_render` (lo llamarán E04 y E07; un render final en un vídeo
   `approved` lo devuelve a `review` y retira la aprobación) y `video_approval` (lo llamará E05): `allowed`,
   `reason` (`store_paused`, `project_paused`, `project_archived`, `not_approved`, `approval_mismatch`,
-  `no_standing_authorization`, `render_missing`, `render_outside`, `render_unreadable` o `render_changed`) y, solo
-  si vale, `render_id`, `sha256` y `path`. Recalcula la huella en cada llamada; un manifiesto ilegible es un error.
+  `no_standing_authorization`, `render_missing`, `render_outside`, `render_unreadable`, `render_changed` o `state_changed`) y, solo
+  si vale, `render_id`, `sha256` y `path`. Recalcula la huella en cada llamada y vuelve a leer proyecto, vídeo y `PAUSE` después; un manifiesto ilegible es un error. Quien publique debe subir los mismos bytes verificados (descriptor abierto o copia verificada), sin reabrir `path`.
 - La `url` de una fuente no lleva usuario ni parámetros, en la consulta o el fragmento, cuyo nombre contenga `auth`,
   `credential`, `key`, `password`, `passwd`, `secret`, `session`, `sig`, `signature` o `token`.
 - Toda lectura de un vídeo exige que su `kind` sea el del proyecto, salvo en `mixed`. `project validate` comprueba

@@ -152,14 +152,25 @@ posteriores están en
     antepone a la repetición sin cambios de AD-4. Registrar otra vez el mismo render sí es repetir.
   - `standing` usa la misma regla que `publishing_approval` (decisión de la historia 2.5) sobre alguna cuenta del
     proyecto. Como aún no hay orden que active la publicación, hoy solo pasa con una cuenta activada a mano. Retirar
-    la autorización invalida la aprobación que salió de ella.
+    la autorización invalida la aprobación que salió de ella, y volver a concederla no la recupera: la aprobación
+    guarda qué autorización usó (`authorization`).
   - En un proyecto en pausa Miguel puede aprobar y rechazar, pero `video_approval` responde que no hasta que se
     reanude. Uno archivado no admite decisiones ni renders.
   - Un render final nuevo solo cambia el estado de un vídeo `approved`; en los demás se registra sin moverlo, para
     no saltarse el control de calidad. `transition approved review` sigue rechazado.
   - Códigos nuevos: `AUTHORIZATION_REQUIRED` (salida 6), `RENDER_NOT_FOUND` (4), `RENDER_UNREADABLE` (3),
     `RENDER_CHANGED` y `RENDER_SUPERSEDED` (5).
+  - Una aprobación solo vale si la última entrada de `decisions[]` la recoge con el mismo render, huella, quién,
+    origen, fecha y autorización.
+  - La huella sale de una sola apertura del archivo: si al terminar ha cambiado o su ruta ya no lo nombra, no vale.
+    Después se vuelven a leer los manifiestos y `PAUSE` (`state_changed` si algo cambió).
+  - Ventana que queda, para E05: la respuesta vale para el momento de la comprobación. El publicador debe subir los
+    mismos bytes verificados (un descriptor abierto o una copia verificada) y nunca reabrir la ruta.
   - Límite conocido: quien edite a mano el archivo, `renders[]`, `approval` y `decisions[]` a la vez no se detecta.
+- Preguntas abiertas para Miguel (historia 2.7):
+  - (a) `--by owner` se acepta bajo palabra: un agente puede pasar `--actor agent --by owner`. El control real tiene
+    que venir de donde se da la orden (panel o mensaje del propietario), en E10/E05.
+  - (b) `publishing.enabled` hoy solo se puede poner a mano.
 
 ## Resultados de spikes
 
