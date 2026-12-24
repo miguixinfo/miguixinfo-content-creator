@@ -161,6 +161,8 @@ class Adoption:
             creates=tuple(creates),
             synced=all(synced),
             history_recorded=all(recorded),
+            niche=project.get("niche"),
+            name=project.get("name"),
         )
 
     def video(
@@ -222,6 +224,21 @@ class Adoption:
             document["id"],
             synced=written.synced,
             history_recorded=recorded,
+        )
+
+    def knowledge(
+        self, project_id: str, path: str, status: str, source: str, request_id: str
+    ) -> bool:
+        """Note in the history a card of the project brought in; False if it could not."""
+        manifests, settings = self.projects.open_project(project_id, writes=True)
+        return self._record(
+            settings,
+            manifests.project(project_id).path(""),
+            request_id,
+            adoption.KNOWLEDGE_IMPORTED,
+            path,
+            ("none", status),
+            source,
         )
 
     def publication(

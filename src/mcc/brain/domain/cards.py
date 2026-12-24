@@ -42,6 +42,67 @@ STATES: Final[Mapping[CardType, tuple[str, ...]]] = {
 
 
 @dataclass(frozen=True)
+class CardSeed:
+    """A card written by another system, to bring in as it is."""
+
+    card_type: CardType
+    card_id: str
+    # None for the general scope.
+    project_id: str | None
+    name: str
+    status: str
+    updated: str
+    summary: str
+    body: str
+    # The path of the source and the SHA-256 of what it held.
+    source_path: str
+    source_sha256: str
+    # Of a learning.
+    platform: str | None = None
+    niche: str | None = None
+
+    @property
+    def path(self) -> str:
+        """Where it goes: in the repository or, for a project, from the root of the store."""
+        file = card_file(self.card_type, self.card_id, self.project_id is not None)
+        return ("" if self.project_id is None else f"projects/{self.project_id}/") + f"brain/{file}"
+
+    def header(self) -> dict[str, Any]:
+        header: dict[str, Any] = {
+            "schema_version": 1,
+            "name": self.name,
+            "status": self.status,
+            "updated": self.updated,
+            "summary": self.summary,
+        }
+        if self.card_type == CardType.LEARNING:
+            header["scope"] = {
+                "project_id": self.project_id,
+                "platform": self.platform,
+                "niche": self.niche,
+            }
+        return header | {"legacy": {"path": self.source_path, "sha256": self.source_sha256}}
+
+
+@dataclass(frozen=True)
+class AdoptedCard:
+    """What happened to one card.
+
+    `outcome` is `imported`, `existing`, `kept_changed`, `source_changed`, `conflict`,
+    `pending` (not there and not to be written) or `excluded`; `reason` says why for the
+    last two and for `conflict`.
+    """
+
+    outcome: str
+    path: str
+    reason: str | None = None
+    # The header field that is not valid.
+    field: str | None = None
+    changed: bool = False
+    synced: bool = True
+
+
+@dataclass(frozen=True)
 class Card:
     card_type: CardType
     name: str

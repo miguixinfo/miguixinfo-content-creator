@@ -189,7 +189,7 @@ Consulta e índice (historia 2.8):
 
 Importación del sistema antiguo (historia 2.9, `mcc.migration`; desaparece tras el relevo):
 
-- `migrate legacy --from <carpeta> [--dry-run]`. Lee `diario/RUTINA.md`, `diario/cola.json`,
+- `migrate legacy --from <carpeta> [--dry-run] [--with-general]` (las fichas, en «Cerebro»). Lee `diario/RUTINA.md`, `diario/cola.json`,
   `publicacion/publicados-instagram.json`, `cerebro/videos/*.json` y los MP4 que nombran; nunca escribe en la carpeta.
   No hay `--actor`: los eventos van con `migration`.
 - `data`: `changed`, `source`, `project` y `account` (`outcome`: `created` o `existing`; la cuenta, además, `enabled`
@@ -197,7 +197,7 @@ Importación del sistema antiguo (historia 2.9, `mcc.migration`; desaparece tras
   `not_in_source`; `source`), `budgets[]` (`provider`, `unit`, `outcome`), `videos[]`, `files_without_card[]` (MP4
   de `diario/` que ninguna ficha usa), `unmatched_publications[]` (`source`, `state`, `file`, `url`; las líneas del
   registro sin ficha), `dropped_fields[]` (de `RUTINA.md`), `failures` (vídeos que han fallado al escribir) y, en el
-  ensayo, `plan.creates`.
+  ensayo, `plan.creates`. Además, `knowledge[]`; `failures` cuenta también las fichas que han fallado.
 - `videos[]`: `source` (la ficha) y `outcome`: `imported`, `existing`, `source_changed`, `kept_changed`, `conflict`
   o `excluded`; los no excluidos llevan `status`, `publication` (`published`, `queued`, `sent_unknown` o `none`),
   `video_id` (`null` en el ensayo de un vídeo nuevo), `folder`, `mp4` (`path`, `size_bytes`, `sha256` o `null`),
@@ -228,6 +228,33 @@ registrado; `relink` cuando `add-account` retira una autorización anterior al e
 render final que devuelve a revisión un vídeo aprobado anota solo `video.review_requested`.
 
 ## Cerebro (E03)
+
+Importación de las fichas antiguas (historia 3.2). `migrate legacy` lista `cerebro/` y sus carpetas conocidas, un nivel
+cada una. `data.knowledge[]` tiene una línea por archivo (y por carpeta que no se abre, acabada en `/`): `source`,
+`outcome`, `destination` (`projects/<p>/…` desde la raíz del almacén, `brain/…` desde el repositorio, o `null`),
+`reason` (o `null`) y, a veces, `field` (nombre de la cabecera antigua, `header` o `body`), `replaced_by` y `not_copied`.
+
+- Fichas: `imported`, `existing`, `source_changed`, `kept_changed`, `pending_general` (general y sin `--with-general`),
+  `conflict` (`destination_unreadable` o `not_imported_by_mcc`) o `excluded`. Ninguna ficha existente se escribe.
+- `source_changed` con `reason: moved_scope`: la ficha ya se importó al otro ámbito (`existing_at`); no se crea otra
+  copia y `destination` es donde le tocaría ahora (`null` si no tiene sitio). `source_missing`: ficha importada
+  (`destination`) cuyo origen ya no está; no se borra.
+- `data.summary[]`: `outcome`, `reason` y `count` de las líneas de `knowledge[]`.
+- Avisos: `CARD_MOVED_SCOPE`, `SOURCE_MISSING`, `EVENT_NOT_RECORDED` (una línea por ficha), `INDEX_OUTDATED` (por
+  ámbito escrito, con la orden `mcc brain index`) y `EXPECTED_EXCLUSIONS` (cuántas quedan fuera por cada motivo
+  esperado).
+- `videos/*.json`: el `outcome` y el `reason` de su línea de `videos[]`, la carpeta del vídeo como destino y
+  `not_copied` (`mediciones`, `notas`).
+- Motivos de exclusión: `generated`, `replaced_by_mcc`, `replaced` (los tres esperados, sin `RECORD_EXCLUDED`), `unknown_file`,
+  `unknown_folder`, `no_header`, `invalid_header`, `missing_field`, `unknown_field`, `invalid_field`,
+  `duplicate_field`, `secret_like_value`, `secret_like_name`, `invalid_file_name`, `no_place_in_scope` (otro nicho que nombra la cuenta),
+  `not_utf8`, `too_large`, `not_a_file`, `unreadable`, `broken_link`, `outside_source`, `project_archived` y, si la
+  escritura falla, su código de error (cuenta en `failures`).
+- Los demás excluidos añaden `RECORD_EXCLUDED`. Con `--dry-run`, `plan.creates` incluye las fichas. Con
+  `--with-general`, un `brain/` que se cruce con `--from` da `SOURCE_OVERLAPS_STORE`.
+- La ficha importada añade `legacy` (`path`, `sha256`) a la cabecera. Evento nuevo: `knowledge.imported` (`subject_id`:
+  la ruta dentro del proyecto; `from: none`, `to`: su estado; `source`: el archivo antiguo).
+  `mcc.workspace.adoption_api` suma `record_knowledge`.
 
 Una ficha es un Markdown con cabecera YAML entre dos líneas `---`, de 256 KiB como mucho
 (`schemas/knowledge-card.schema.json`; no admite otros campos):

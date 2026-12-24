@@ -12,7 +12,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from mcc.migration.application.import_legacy import FoundFile, Unreadable
+from mcc.migration.application.source import FoundFile, Unreadable
 from mcc.shared.api import LEGACY_SOURCE_INVALID, CommandError
 
 # The records are a page or two.
@@ -35,10 +35,15 @@ class LegacyFolder:
                 details={"reason": "not_a_folder"},
             )
         self._store = Path(store)
+        self._given = str(Path(folder).expanduser().absolute())
 
     @property
     def root(self) -> str:
         return str(self._root)
+
+    @property
+    def given(self) -> str:
+        return self._given
 
     def is_dir(self, path: str) -> bool:
         try:
@@ -80,6 +85,21 @@ class LegacyFolder:
                 "Revisa los permisos.",
                 details={"path": folder, "reason": "unreadable"},
             ) from error
+
+    def entries(self, folder: str) -> list[tuple[str, str]]:
+        try:
+            with os.scandir(self._inside(folder)) as found:
+                return sorted((entry.name, self._kind(folder, entry)) for entry in found)
+        except OSError as error:
+            raise Unreadable("unreadable") from error
+
+    def _kind(self, folder: str, entry: os.DirEntry[str]) -> str:
+        if entry.is_symlink():
+            try:
+                return "folder" if self._inside(f"{folder}/{entry.name}").is_dir() else "file"
+            except Unreadable:
+                return "outside"
+        return "folder" if entry.is_dir(follow_symlinks=False) else "file"
 
     def file(self, path: str) -> FoundFile | None:
         with self._open(path) as handle:

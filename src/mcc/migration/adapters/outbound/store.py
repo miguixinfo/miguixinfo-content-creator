@@ -1,9 +1,10 @@
-"""The content store, only through the public facade of `mcc.workspace`."""
+"""The content store and the brain, only through their public facades."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from mcc.brain.api import AdoptedCard, CardSeed, adopt_card, general_brain, imported_cards
 from mcc.workspace.adoption_api import (
     AdoptedProject,
     AdoptedVideo,
@@ -11,6 +12,7 @@ from mcc.workspace.adoption_api import (
     VideoSeed,
     adopt_project,
     adopt_video,
+    record_knowledge,
     record_publication,
     write_roots,
 )
@@ -46,4 +48,32 @@ class WorkspaceStore:
         date, slug = stem[:10].replace("-", ""), stem[11:]
         return record_publication(
             project_id, date, slug, facts, request_id=request_id, dry_run=dry_run
+        )
+
+
+class RepositoryBrain:
+    """Both scopes of the brain, through the facade of `mcc.brain`."""
+
+    def __init__(self, repository: Callable[[], Path]) -> None:
+        self._repository = repository
+
+    def general_root(self) -> str | None:
+        root = general_brain(self._repository())
+        return None if root is None else str(root)
+
+    def card(self, seed: CardSeed, write: bool, dry_run: bool) -> AdoptedCard:
+        return adopt_card(self._repository(), seed, write=write, dry_run=dry_run)
+
+    def imported(self, project_id: str | None) -> list[tuple[str, str]]:
+        return imported_cards(self._repository(), project_id)
+
+    def record(self, seed: CardSeed, request_id: str) -> bool:
+        assert seed.project_id is not None  # the history is that of a project
+        path = seed.path.removeprefix(f"projects/{seed.project_id}/")
+        return record_knowledge(
+            seed.project_id,
+            path,
+            seed.status,
+            source=seed.source_path,
+            request_id=request_id,
         )

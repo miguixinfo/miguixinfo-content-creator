@@ -1,3 +1,6 @@
-"""Public facade of mcc.brain. No module builds on it yet."""
+"""Public facade of mcc.brain."""
 
-__all__: list[str] = []
+from mcc.brain.domain.cards import AdoptedCard, CardSeed, CardType
+from mcc.brain.wiring import adopt_card, general_brain, imported_cards
+
+__all__ = ["AdoptedCard", "CardSeed", "CardType", "adopt_card", "general_brain", "imported_cards"]

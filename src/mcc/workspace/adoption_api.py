@@ -30,6 +30,7 @@ __all__ = [
     "VideoSeed",
     "adopt_project",
     "adopt_video",
+    "record_knowledge",
     "record_publication",
     "write_roots",
 ]
@@ -45,6 +46,12 @@ def adopt_project(seed: ProjectSeed, *, request_id: str, dry_run: bool) -> Adopt
 
 def adopt_video(seed: VideoSeed, *, request_id: str, dry_run: bool) -> AdoptedVideo:
     return adoption().video(seed, request_id, dry_run)
+
+
+def record_knowledge(
+    project_id: str, path: str, status: str, *, source: str, request_id: str
+) -> bool:
+    return adoption().knowledge(project_id, path, status, source, request_id)
 
 
 def record_publication(

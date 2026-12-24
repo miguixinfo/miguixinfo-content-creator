@@ -9,7 +9,10 @@ from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 from typing import Any, Protocol
 
-from mcc.migration.domain import legacy
+from mcc.migration.application import import_knowledge as cards_of_brain
+from mcc.migration.application.import_knowledge import Brain, Placed
+from mcc.migration.application.source import FoundFile, LegacySource, Unreadable
+from mcc.migration.domain import knowledge, legacy
 from mcc.shared.api import (
     LEGACY_SOURCE_INVALID,
     SOURCE_OVERLAPS_STORE,
@@ -34,48 +37,6 @@ FIELD_DROPPED = "FIELD_DROPPED"
 PUBLICATION_CHANGED = "PUBLICATION_CHANGED"
 UNMATCHED_PUBLICATION = "UNMATCHED_PUBLICATION"
 IMPORT_INCOMPLETE = "IMPORT_INCOMPLETE"
-
-
-class Unreadable(Exception):
-    """A file that is there but cannot be used; `reason` never repeats its content."""
-
-    def __init__(self, reason: str) -> None:
-        super().__init__(reason)
-        self.reason = reason
-
-
-@dataclass(frozen=True)
-class FoundFile:
-    path: str
-    size_bytes: int
-    sha256: str
-
-
-class LegacySource(Protocol):
-    """The legacy folder. It has no way to write."""
-
-    @property
-    def root(self) -> str:
-        """The resolved folder."""
-        ...
-
-    def is_dir(self, path: str) -> bool: ...
-
-    def text(self, path: str) -> str | None:
-        """None if there is no such file."""
-        ...
-
-    def data(self, path: str) -> object:
-        """The JSON of a file; None if there is no such file."""
-        ...
-
-    def names(self, folder: str, suffix: str) -> list[str]:
-        """The names of one folder, not of those inside it."""
-        ...
-
-    def file(self, path: str) -> FoundFile | None:
-        """A file inside the source, hashed by pieces; None if there is none."""
-        ...
 
 
 class Store(Protocol):
@@ -113,11 +74,14 @@ class ImportLegacy:
     # Opens a folder; raises `LEGACY_SOURCE_INVALID` if it is not one.
     open_source: Callable[[str, str], LegacySource]
     store: Store
+    brain: Brain
 
-    def run(self, folder: str, request_id: str, dry_run: bool) -> CommandResult:
+    def run(self, folder: str, request_id: str, dry_run: bool, with_general: bool) -> CommandResult:
         store_root, work = self.store.write_roots()
         source = self.open_source(folder, store_root)
         self._require_apart(source.root, store_root, work)
+        if with_general:
+            self._require_brain_apart(source.root)
         for name in (legacy.DAILY, legacy.CARDS):
             if not source.is_dir(name):
                 raise _invalid_source(name, "missing_folder")
@@ -128,7 +92,9 @@ class ImportLegacy:
             replace(p, number=number)
             for number, p in _register(source, legacy.PUBLISHED, legacy.publication, excluded)
         ]
-        cards = _cards(source, excluded)
+        card_names = source.names(legacy.CARDS, ".json")
+        cards = _cards(source, card_names, excluded)
+        found_knowledge = cards_of_brain.read(source)
 
         grant = None
         budgets: tuple[BudgetSeed, ...] = ()
@@ -218,8 +184,41 @@ class ImportLegacy:
             for name in source.names(legacy.DAILY, ".mp4")
             if f"{legacy.DAILY}/{name}" not in used and not looks_secret(name)
         ]
+        target = cards_of_brain.Target(
+            # The project says its niche; one that names none takes that of its videos.
+            project.niche or seed.niche,
+            knowledge.Marks(
+                routine.handle,
+                project.name or seed.name,
+                routine.project_id,
+                (source.root, source.given),
+                slugs=_slugs(card_names, queue),
+                posts=_posts(cards, queue, published),
+            ),
+        )
+        placed = cards_of_brain.place(
+            self.brain,
+            found_knowledge,
+            target,
+            videos,
+            card_names,
+            request_id,
+            with_general=with_general,
+            dry_run=dry_run,
+        )
         findings = _Findings(excluded, unused, unmatched, routine.dropped, len(failed))
-        return _report(source.root, project, seed, videos, adopted, findings, dry_run)
+        return _report(source.root, project, seed, videos, adopted, findings, placed, dry_run)
+
+    def _require_brain_apart(self, source: str) -> None:
+        """The general cards are written in the repository, which may not cross the source."""
+        root = self.brain.general_root()
+        if root is None:
+            return
+        at, general = PurePosixPath(source), PurePosixPath(root)
+        if general.is_relative_to(at):
+            raise _overlap(root, "brain_inside_source")
+        if at.is_relative_to(general):
+            raise _overlap(root, "source_inside_brain")
 
     def _require_apart(self, source: str, store: str, work: Sequence[str]) -> None:
         """Nothing that an order writes may be, hold or sit in what is read."""
@@ -235,6 +234,22 @@ class ImportLegacy:
             raise _overlap(store, "store_inside_a_source_folder")
         if not self.store.usable_inside_source(store):
             raise _overlap(store, "store_is_not_a_new_folder")
+
+
+def _slugs(card_names: Sequence[str], queue: Sequence[legacy.QueueEntry]) -> tuple[str, ...]:
+    """The slugs of every video the source knows, whether it comes in or not."""
+    stems = {name.removesuffix(".json") for name in card_names} | {e.card for e in queue}
+    # A stem is `<yyyy>-<mm>-<dd>-<slug>`.
+    return tuple(sorted(s[11:] for s in stems if legacy.is_card_stem(s)))
+
+
+def _posts(
+    cards: Sequence[legacy.Card],
+    queue: Sequence[legacy.QueueEntry],
+    published: Sequence[legacy.Publication],
+) -> tuple[str, ...]:
+    links = [c.url for c in cards] + [e.url for e in queue] + [p.url for p in published]
+    return tuple(sorted({link for link in links if link}))
 
 
 def _routine(source: LegacySource) -> legacy.Routine:
@@ -273,9 +288,11 @@ def _register[T](
     return entries
 
 
-def _cards(source: LegacySource, excluded: list[dict[str, Any]]) -> list[legacy.Card]:
+def _cards(
+    source: LegacySource, names: Sequence[str], excluded: list[dict[str, Any]]
+) -> list[legacy.Card]:
     cards = []
-    for number, name in enumerate(source.names(legacy.CARDS, ".json")):
+    for number, name in enumerate(names):
         # A file name can hold a secret too.
         shown = f"{legacy.CARDS}/#{number}" if looks_secret(name) else f"{legacy.CARDS}/{name}"
         try:
@@ -451,9 +468,11 @@ def _report(
     videos: list[dict[str, Any]],
     adopted: Sequence[AdoptedVideo],
     findings: _Findings,
+    placed: Placed,
     dry_run: bool,
 ) -> CommandResult:
-    changed = project.changed or any(v.changed for v in adopted)
+    changed = project.changed or placed.changed or any(v.changed for v in adopted)
+    failures = findings.failures + placed.failures
     data: dict[str, Any] = {
         "changed": changed,
         "source": source,
@@ -476,7 +495,9 @@ def _report(
         "files_without_card": findings.unused,
         "unmatched_publications": findings.unmatched,
         "dropped_fields": list(findings.dropped),
-        "failures": findings.failures,
+        "failures": failures,
+        "knowledge": list(placed.entries),
+        "summary": cards_of_brain.summary(placed.entries),
     }
     if dry_run:
         creates = list(project.creates)
@@ -486,16 +507,28 @@ def _report(
             creates.append(f"{video['folder']}/video.json")
             if video["mp4"]:
                 creates.append(f"{video['folder']}/renders/v001.mp4")
+        creates += [
+            k["destination"]
+            for k in placed.entries
+            # A video file has its own lines above.
+            if k["outcome"] == "imported" and k["destination"].endswith(".md")
+        ]
         data["plan"] = {"creates": creates}
     warnings = [
         WarningInfo(RECORD_EXCLUDED, f"{e['source']}: {e['reason']}.") for e in findings.excluded
     ]
-    if findings.failures:
+    warnings += [
+        WarningInfo(RECORD_EXCLUDED, f"{k['source']}: {k['reason']}.")
+        for k in placed.entries
+        if _is_problem(k)
+    ]
+    warnings += cards_of_brain.warnings(placed, seed.project_id)
+    if failures:
         warnings.insert(
             0,
             WarningInfo(
                 IMPORT_INCOMPLETE,
-                f"La importación está incompleta: {findings.failures} vídeo(s) han fallado.",
+                f"La importación está incompleta: {failures} vídeo(s) o ficha(s) han fallado.",
             ),
         )
     warnings += [
@@ -517,11 +550,11 @@ def _report(
         WarningInfo(FIELD_DROPPED, f"{where}: no se copia «{field}», parece una credencial.")
         for where, field in dropped
     ]
-    if not project.synced or not all(v.synced for v in adopted):
+    if not (project.synced and placed.synced and all(v.synced for v in adopted)):
         warnings.append(
             WarningInfo("WRITE_NOT_SYNCED", "Algún cambio no se ha podido asegurar en disco.")
         )
-    if not project.history_recorded or not all(v.history_recorded for v in adopted):
+    if not (project.history_recorded and all(v.history_recorded for v in adopted)):
         warnings.append(
             WarningInfo("EVENT_NOT_RECORDED", "Algún cambio no se ha anotado en el historial.")
         )
@@ -530,7 +563,20 @@ def _report(
     head = "Ensayo: no se ha escrito nada." if dry_run else "Importación terminada."
     lines = [head, f"Vídeos — {summary or 'ninguno'}."]
     lines += [f"{v['source']}: {v['outcome']} {v.get('reason') or ''}".rstrip() for v in videos]
+    lines += [
+        f"{k['source']}: {k['outcome']} {k['destination'] or k['reason']}" for k in placed.entries
+    ]
     return CommandResult(data=data, text="\n".join(lines), warnings=tuple(warnings))
+
+
+def _is_problem(entry: Mapping[str, Any]) -> bool:
+    """Whether a file of `cerebro/` was left out and nothing else has warned of it."""
+    name = entry["source"].removeprefix(f"{knowledge.ROOT}/")
+    # The video files are warned of with the videos.
+    if name.startswith(f"{knowledge.VIDEO_FOLDER}/") and name.endswith(".json"):
+        return False
+    expected = {reason for reason, _ in knowledge.REPLACED.values()}
+    return entry["outcome"] == "excluded" and entry["reason"] not in expected
 
 
 def _invalid_source(path: str, reason: str) -> CommandError:
