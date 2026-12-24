@@ -464,11 +464,15 @@ Con esas cifras se ajusta la espera de AD-14.
     `authorized_by: owner`. Es la misma salvedad que `--by owner` en `video approve`: el control real tiene que venir
     de donde se da la orden (E10/E05).
   - El libro es un archivo local de la máquina del propietario. Borrar a mano una reserva junto con su uso y su cierre
-    no se detecta. Una línea válida inventada de gasto solo puede negar; una inventada de `released`, `settled` menor
-    o `approved` sí daría más margen: nada autentica las líneas.
+    no se detecta. Borrar solo la línea `used` no deja repetir la llamada en el mismo proceso (lo recuerda en
+    memoria), pero sí en otro: ahí solo manda el libro. Una línea `used` fechada después del `released` de su reserva
+    es un libro incoherente y no se concede nada. Una línea válida inventada de gasto solo puede negar; una inventada
+    de `released`, `settled` menor o `approved` sí daría más margen: nada autentica las líneas.
   - `project_turn` añade líneas sin mirar su esquema: un test de arquitectura deja que solo lo use el libro de gasto, y
     añadir una vez terminado el turno lanza un error.
-  - El estimado cuenta unidades UTF-16 (un emoji vale 2). Falta contrastarlo con la cifra real (SP-14).
+  - El estimado cuenta unidades UTF-16 (un emoji vale 2). SP-14 (PR 36) midió el 2026-12-24 0,44 créditos por
+    carácter (cabecera `character-cost`, sin cobrar el texto vecino en una comparación), así que estimar 1 carácter
+    como 1 crédito es por exceso.
   - Códigos que la historia no listaba: `SPENDING_BLOCKED` y `GRANT_REJECTED` (6). `mcc.workspace.api.ProjectChange`
     admite `source`.
 

@@ -117,6 +117,7 @@ def open_book(located: Iterable[Located], problems: Iterable[Problem], now: date
         found.append(Problem(item.path, item.line, reason))
 
     later: list[Located] = []
+    used_at: dict[str, Located] = {}
     for item in ordered:
         entry = item.entry
         if entry.entry_id in seen:
@@ -149,6 +150,7 @@ def open_book(located: Iterable[Located], problems: Iterable[Problem], now: date
                 wrong(item, "la reserva ya estaba usada")
             else:
                 uses[key] = entry
+                used_at[key] = item
         elif entry.kind in CLOSES:
             key = entry.reservation_id or ""
             reserved = reservations.get(key)
@@ -166,6 +168,10 @@ def open_book(located: Iterable[Located], problems: Iterable[Problem], now: date
             else:
                 # Two machines may both record it; the first one counts.
                 approvals.setdefault(key, entry)
+    for key, item in used_at.items():
+        close = closes.get(key)
+        if close is not None and close.kind == Kind.RELEASED and item.entry.at > close.at:
+            wrong(item, "usa una reserva ya liberada")
     return Book(reservations, uses, closes, quotes, approvals, tuple(found))
 
 

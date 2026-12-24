@@ -32,6 +32,7 @@ from mcc.integrations.api import (
     settle_grant,
     use_grant,
 )
+from mcc.integrations.application import gate
 from mcc.integrations.domain.spend import Entry, Kind
 from mcc.shared.api import CommandError, exit_code_for
 from mcc.workspace.api import project_turn
@@ -716,6 +717,9 @@ CORRUPT = {
     "use of another amount": _line() + _close(OTHER, kind="used", amount=2),
     "used twice": _line() + _close(OTHER, kind="used") + _close(THIRD, kind="used"),
     "use without reservation": _line(kind="used"),
+    "used after released": _line()
+    + _close(OTHER)
+    + _close(THIRD, kind="used", at="2026-12-24T10:00:01+00:00"),
 }
 
 
@@ -1021,12 +1025,15 @@ def test_a_grant_that_differs_from_its_reservation_is_refused(
     assert [line["kind"] for line in lines(uno)] == ["reserved"]
 
 
-def test_single_use_is_of_the_reservation_not_of_the_object(uno: Path) -> None:
+def test_single_use_is_of_the_reservation_not_of_the_object(
+    uno: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     grant = reserve(1)
     twin = BudgetGrant(
         grant.reservation_id, "uno", "elevenlabs", "credits", grant.amount, grant.subject_id
     )
     use(grant)
+    monkeypatch.setattr(gate, "_CLAIMED", set())  # as another process: only the ledger tells
 
     error = denied("GRANT_REJECTED", lambda: use(twin))
 
@@ -1116,6 +1123,133 @@ def test_a_grant_does_not_outlive_its_approval(
         return
     denied("GRANT_REJECTED", lambda: use(grant))
     assert lines(uno)[-1]["kind"] == "released"
+
+
+# A used reservation is never released, and nothing says it was not sent.
+
+
+def _next_day(m: Machine, clock: Clock) -> None:
+    clock.forward(days=1)
+
+
+def _approval_runs_out(m: Machine, clock: Clock) -> None:
+    clock.forward(minutes=1)  # the same day in Madrid
+
+
+@pytest.mark.parametrize(
+    "happens",
+    [lambda m, clock: _pause(m), _next_day, _approval_runs_out],
+    ids=["paused", "next day", "approval expired"],
+)
+def test_a_used_grant_is_not_released_by_what_happens_later(
+    machine: Machine, uno: Path, clock: Clock, happens: Callable[[Machine, Clock], None]
+) -> None:
+    budget(machine, 10, 10)
+    approve(machine, quoted())
+    clock.forward(hours=23, minutes=59)
+    grant = reserve(100)
+    use(grant)
+    happens(machine, clock)
+
+    error = denied("GRANT_REJECTED", lambda: use(grant))
+
+    assert "Puede que la llamada" in error.hint
+    assert [line["kind"] for line in lines(uno)][-2:] == ["reserved", "used"]
+
+
+@pytest.mark.parametrize(
+    ("project", "provider", "unit", "amount"),
+    [
+        ("uno", "elevenlabs", "credits", 99),
+        ("dos", "elevenlabs", "credits", 100),
+        ("uno", "higgsfield", "credits", 100),
+    ],
+)
+def test_after_a_use_no_refusal_says_the_provider_was_not_called(
+    uno: Path, project: str, provider: str, unit: str, amount: int
+) -> None:
+    grant = reserve(100)
+    use(grant)
+
+    error = denied("GRANT_REJECTED", lambda: use_grant(grant, project, provider, unit, amount))
+
+    assert "Puede que la llamada" in error.hint and "No la repitas" in error.hint
+    assert "No se ha llamado" not in error.hint and "concesión nueva" not in error.hint
+
+
+def test_after_a_use_a_ledger_in_doubt_still_says_not_to_repeat(uno: Path) -> None:
+    grant = reserve(100)
+    use(grant)
+    with (uno / "spend" / "202612-nube.jsonl").open("a", encoding="utf-8") as handle:
+        handle.write("roto\n")
+
+    error = denied("GRANT_REJECTED", lambda: use(grant))
+
+    assert "No la repitas" in error.hint
+
+
+@pytest.mark.parametrize("paused", [False, True])
+def test_a_lost_used_line_does_not_revive_the_grant_in_this_process(
+    machine: Machine, uno: Path, paused: bool
+) -> None:
+    grant = reserve(100)
+    use(grant)
+    path = uno / "spend" / "202612-nube.jsonl"
+    path.write_text(path.read_text().splitlines()[0] + "\n")
+    if paused:
+        _pause(machine)
+
+    error = denied("GRANT_REJECTED", lambda: use(grant))
+
+    assert "No la repitas" in error.hint
+    assert [line["kind"] for line in lines(uno)] == ["reserved"]
+
+
+@pytest.mark.parametrize(
+    ("first", "then", "says"),
+    [
+        (release_grant, lambda g: settle_grant(g, 52), "liberada: no cuenta"),
+        (lambda g: settle_grant(g, 5), release_grant, "liquidada: cuenta lo anotado"),
+        (lambda g: settle_grant(g, 5), lambda g: settle_grant(g, 6), "liquidada"),
+    ],
+)
+def test_the_hint_of_a_second_close_says_what_the_ledger_counts(
+    uno: Path,
+    first: Callable[[BudgetGrant], object],
+    then: Callable[[BudgetGrant], object],
+    says: str,
+) -> None:
+    grant = reserve(100)
+    use(grant)
+    first(grant)
+
+    error = denied("GRANT_REJECTED", lambda: then(grant))
+
+    assert says in error.hint and "sigue contando" not in error.hint
+    assert "No la repitas" in error.hint
+
+
+def test_an_approval_recorded_too_late_is_not_one(machine: Machine, uno: Path) -> None:
+    """Two machines, or a clock: the command refuses it, and so does reading it."""
+    budget(machine, 10, 10)
+    quoted_at = "2026-12-23T10:00:00+00:00"
+    ledger_file(uno, "202612-mac.jsonl").write_text(
+        _quote(OTHER, amount=100, subject_id="vid-1", at=quoted_at)
+        + _quote(
+            THIRD,
+            kind="approved",
+            amount=100,
+            subject_id="vid-1",
+            at="2026-12-24T10:00:00+00:00",
+            actor="owner",
+            authorized_by="owner",
+            source="m",
+        ),
+        encoding="utf-8",
+    )
+
+    assert [q["state"] for q in status(machine)["quotes"]] == ["expired"]
+    assert quoted() != QUOTE
 
 
 # A quote expires too.

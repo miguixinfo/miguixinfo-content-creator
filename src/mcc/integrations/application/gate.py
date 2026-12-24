@@ -47,10 +47,18 @@ _REASONS = {
     "project_archived": "El proyecto está archivado",
     "clock": "El reloj de esta máquina no da la zona horaria",
 }
-_MAYBE_SENT = (
-    "Puede que la llamada al proveedor ya se haya hecho: lo reservado sigue contando. "
-    "No la repitas; revisa el libro de gasto y la cuenta del proveedor."
-)
+_NOT_AGAIN = "No la repitas; revisa el libro de gasto y la cuenta del proveedor."
+
+
+def _maybe_sent(counted: str = "lo reservado sigue contando") -> str:
+    """The hint once a call may be out; `counted` is what the ledger says of its cost."""
+    return f"Puede que la llamada al proveedor ya se haya hecho: {counted}. {_NOT_AGAIN}"
+
+
+_UNCONFIRMED = "no se puede confirmar en el libro que lo reservado sigue contando"
+# Reservations this process already used: a `used` line that goes missing gives no second call.
+# It is no help to another process, which only has the ledger.
+_CLAIMED: set[str] = set()
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,16 +234,19 @@ class Gate:
         used. The `used` line is on disk before it returns.
         """
         asked = (project_id, provider, unit, spend.as_amount(amount))
-        if asked != (grant.project_id, grant.provider, grant.unit, grant.amount):
-            raise _grant_rejected("es de otro proyecto, servicio o cantidad")
-        with self.ledgers(project_id, True) as ledger:
+        mismatch = asked != (grant.project_id, grant.provider, grant.unit, grant.amount)
+        # The ledger of the grant: what it says of its use comes before any other answer.
+        with self.ledgers(grant.project_id, True) as ledger:
             now = self._now()
-            book = _clean(ledger, now)
+            book = spend.open_book(*ledger.read(), now)
+            if grant.reservation_id in book.uses or grant.reservation_id in _CLAIMED:
+                raise _grant_spent("ya se ha usado")
+            if mismatch:
+                raise _grant_rejected("es de otro proyecto, servicio o cantidad")
+            _require_clean(book)
             reserved = _reservation(ledger, book, grant)
             if reserved is None:
                 raise _grant_rejected("no corresponde a una reserva de esta máquina")
-            if reserved.entry_id in book.uses:
-                raise _grant_spent("ya se ha usado")
             if reserved.entry_id in book.closes:
                 raise _grant_spent("su reserva ya está cerrada")
             # No `used` line: nothing was sent with this grant, so releasing it is safe.
@@ -251,6 +262,7 @@ class Gate:
                     "pide una concesión nueva.",
                 )
             ledger.append(self._follow(ledger, reserved, Kind.USED, reserved.amount))
+            _CLAIMED.add(reserved.entry_id)
 
     def settle(self, grant: BudgetGrant, cost: float | Decimal | None) -> tuple[WarningInfo, ...]:
         """The real cost; None, or a figure that means nothing, counts the reserved one.
@@ -269,6 +281,7 @@ class Gate:
         self._finish(grant, Kind.RELEASED, grant.amount, False)
 
     def _finish(self, grant: BudgetGrant, kind: Kind, amount: Decimal, assumed: bool) -> None:
+        counted = _UNCONFIRMED
         try:
             with self.ledgers(grant.project_id, True) as ledger:
                 # Recording what happened does not need a clean ledger.
@@ -277,6 +290,7 @@ class Gate:
                 if reserved is None:
                     raise _grant_rejected("no corresponde a una reserva de esta máquina")
                 done = book.closes.get(reserved.entry_id)
+                counted = _counted(done)
                 if done is not None:
                     if (done.kind, done.amount) != (kind, amount):
                         raise _grant_rejected("su reserva ya está cerrada de otra forma")
@@ -287,7 +301,7 @@ class Gate:
             raise CommandError(
                 error.code,
                 f"No se ha podido cerrar la reserva. {error.message}",
-                _MAYBE_SENT,
+                _maybe_sent(counted),
                 details=error.details,
             ) from error
 
@@ -500,6 +514,11 @@ class Gate:
 def _clean(ledger: Ledger, now: datetime) -> Book:
     """INV-5.7: with one line in doubt, nothing is granted."""
     book = spend.open_book(*ledger.read(), now)
+    _require_clean(book)
+    return book
+
+
+def _require_clean(book: Book) -> None:
     if book.problems:
         first = book.problems[0]
         raise CommandError(
@@ -508,7 +527,18 @@ def _clean(ledger: Ledger, now: datetime) -> Book:
             "Corrige el archivo a mano; mcc no lo ha cambiado.",
             details={"path": first.path, "line": first.line},
         )
-    return book
+
+
+def _counted(close: Entry | None) -> str:
+    """What the cost of a reservation is in the ledger, given its close."""
+    if close is None:
+        return "lo reservado sigue contando"
+    if close.kind == Kind.RELEASED:
+        return "la reserva consta como liberada: no cuenta contra los topes"
+    return (
+        f"la reserva consta como liquidada: cuenta lo anotado ({spend.plain(close.amount)} "
+        f"{close.unit})"
+    )
 
 
 def _reservation(ledger: Ledger, book: Book, grant: BudgetGrant) -> Entry | None:
@@ -624,7 +654,8 @@ def _grant_rejected(why: str) -> CommandError:
 
 def _grant_spent(why: str) -> CommandError:
     """The grant already went its way, so a call may have been made with it."""
-    return CommandError(GRANT_REJECTED, f"La concesión de gasto no vale: {why}.", _MAYBE_SENT)
+    hint = f"Puede que la llamada al proveedor ya se haya hecho. {_NOT_AGAIN}"
+    return CommandError(GRANT_REJECTED, f"La concesión de gasto no vale: {why}.", hint)
 
 
 def _not_approvable(message: str) -> CommandError:

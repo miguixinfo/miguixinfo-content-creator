@@ -129,7 +129,8 @@ Verify: Con el tope diario agotado, pedir una voz sale con código 6 y el servid
   (8) y `QUOTE_NOT_FOUND` (4).
 - Límite conocido: el gasto de la rutina antigua no pasa por este libro. Mientras convivan, antes de una llamada real se
   mira el gasto anotado en `RUTINA.md`; el tope de Miguel es la suma de los dos.
-- Límite conocido: dos máquinas a la vez pueden pasarse del tope en una operación cada una (contracts-outline.md).
+- Límite conocido, pendiente de que Miguel lo acepte: mientras dos máquinas no sincronicen, cada una
+  dispone del tope entero (docs/decisions.md, «Historia 4.3»).
 - Una llamada de pago ya enviada no se repite sola, tampoco con 429 o 5xx.
 - Dependencias nuevas: httpx y keyring. Su versión y licencia se comprueban en la PR.
 - Ficheros que crea: `src/mcc/integrations/`, `src/mcc/voice/` y `schemas/spend-entry.schema.json`. Cambia
