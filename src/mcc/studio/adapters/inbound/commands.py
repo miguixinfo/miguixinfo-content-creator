@@ -5,7 +5,8 @@ from typing import Annotated
 
 import typer
 
-from mcc.shared.api import CommandResult
+from mcc.shared.api import USAGE_ERROR, CommandError, CommandResult
+from mcc.studio.domain.frames import Reviewer
 
 
 def add_compose(app: typer.Typer, compose: Callable[[str, str, bool], CommandResult]) -> None:
@@ -19,3 +20,40 @@ def add_compose(app: typer.Typer, compose: Callable[[str, str, bool], CommandRes
     ) -> CommandResult:
         """Monta la composición en la carpeta de trabajo y devuelve su huella."""
         return compose(project_id, video_id, dry_run)
+
+
+def add_frames(
+    app: typer.Typer,
+    sheet: Callable[[str, str, list[float], bool], CommandResult],
+    review: Callable[[str, str, str, Reviewer, bool], CommandResult],
+) -> None:
+    @app.command("frames")
+    def frames_command(
+        video_id: Annotated[str, typer.Argument(help="Identificador `vid_…` del vídeo.")],
+        project_id: Annotated[str, typer.Option("--project", help="Proyecto del vídeo.")],
+        at: Annotated[
+            list[float] | None,
+            typer.Option("--at", help="Segundo que mirar, repetible; sin él, uno por frase."),
+        ] = None,
+        reviewed_by: Annotated[
+            Reviewer | None, typer.Option("--reviewed-by", help="Anota quién ha mirado la hoja.")
+        ] = None,
+        sheet_file: Annotated[
+            str | None, typer.Option("--sheet", help="La hoja mirada, como `qa/sheet-v001.jpg`.")
+        ] = None,
+        dry_run: Annotated[
+            bool, typer.Option("--dry-run", help="Comprueba sin dibujar ni escribir.")
+        ] = False,
+    ) -> CommandResult:
+        """Hace la hoja de fotogramas de la composición, o anota que se ha revisado."""
+        if reviewed_by is None and sheet_file is None:
+            return sheet(project_id, video_id, at or [], dry_run)
+        if reviewed_by is None or sheet_file is None or at:
+            reason = "`--reviewed-by` y `--sheet` van juntos y sin `--at`."
+            raise CommandError(
+                USAGE_ERROR,
+                "Uso incorrecto de la orden.",
+                reason,
+                details={"reason": reason},
+            )
+        return review(project_id, video_id, sheet_file, reviewed_by, dry_run)

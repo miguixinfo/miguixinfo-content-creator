@@ -126,6 +126,8 @@ class VideoSheet:
     folder: str
     project_folder: str
     aspect: str
+    project_id: str
+    video_id: str
 
 
 def is_video_id(value: str) -> bool:

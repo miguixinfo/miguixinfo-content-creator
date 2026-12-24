@@ -81,26 +81,32 @@ _MISSING: dict[Evidence, str] = {
 
 # Whether the script in this folder of a video is valid now. It belongs to a module above.
 ScriptProof = Callable[[str], bool]
+# Whether the frame sheet of the composition of that video, as it is now, is on record as
+# looked at. It belongs to a module above.
+FramesProof = Callable[[VideoSheet], bool]
 
 
 class EvidenceCheck(Protocol):
-    def proven(self, evidence: Evidence, video: Document, folder: str) -> bool:
+    def proven(self, evidence: Evidence, video: Document, sheet: VideoSheet) -> bool:
         """Whether it is on record; False also when nothing can tell yet."""
         ...
 
 
 @dataclass(frozen=True)
 class RecordedEvidence:
-    """What `video.json` and the script of its folder prove. The rest arrives with E04 and E07.
+    """What `video.json` and the files of its folder prove. The rest arrives with E04 and E07.
 
-    Nothing about the script is kept: it is read again every time it is asked for.
+    Nothing about them is kept: they are read again every time it is asked for.
     """
 
     valid_script: ScriptProof | None = None
+    reviewed_frames: FramesProof | None = None
 
-    def proven(self, evidence: Evidence, video: Document, folder: str) -> bool:
+    def proven(self, evidence: Evidence, video: Document, sheet: VideoSheet) -> bool:
         if evidence == Evidence.VALID_SCRIPT:
-            return self.valid_script is not None and self.valid_script(folder)
+            return self.valid_script is not None and self.valid_script(sheet.folder)
+        if evidence == Evidence.REVIEWED_FRAMES:
+            return self.reviewed_frames is not None and self.reviewed_frames(sheet)
         return evidence == Evidence.HYPOTHESIS and video["experiment"] is not None
 
 
@@ -231,11 +237,7 @@ class Videos:
         manifests.root().read(STORE_FILE)
         project = self.projects.snapshot(manifests.project(project_id), project_id).document
         folder, snapshot = find(manifests, project_id, video_id, project["kind"])
-        return VideoSheet(
-            folder.path(""),
-            manifests.project(project_id).path(""),
-            snapshot.document["aspect"],
-        )
+        return _sheet_of(manifests, folder, snapshot.document)
 
     def transition(self, order: Order, video_id: str, target: VideoStatus) -> CommandResult:
         def decide(reading: Reading) -> Change | None:
@@ -248,13 +250,19 @@ class Videos:
             _require_step(video_id, current, target, kind)
             evidence = required_evidence(current, target, kind)
             if evidence is not None and not self.evidence.proven(
-                evidence, video, reading.folder.path("")
+                evidence, video, _sheet_of(reading.manifests, reading.folder, video)
             ):
                 hint = None
                 if evidence == Evidence.HYPOTHESIS:
                     hint = (
                         f"Regístrala con `mcc video set-hypothesis {video_id} --project "
                         f"{order.project_id} --learning-id <aprendizaje> --variable <variable>` "
+                        "y repite la orden."
+                    )
+                elif evidence == Evidence.REVIEWED_FRAMES:
+                    hint = (
+                        f"Genera la hoja con `mcc video frames {video_id} --project "
+                        f"{order.project_id}`, mírala, anótalo con `--reviewed-by` y `--sheet` "
                         "y repite la orden."
                     )
                 elif evidence == Evidence.VALID_SCRIPT:
@@ -381,6 +389,16 @@ class Videos:
         if order.dry_run:
             return nullcontext()
         return self.projects.lock(settings, project.path(PROJECT_FILE))
+
+
+def _sheet_of(manifests: Manifests, folder: ManifestStore, video: Document) -> VideoSheet:
+    return VideoSheet(
+        folder.path(""),
+        manifests.project(video["project_id"]).path(""),
+        video["aspect"],
+        video["project_id"],
+        video["id"],
+    )
 
 
 def check_videos(

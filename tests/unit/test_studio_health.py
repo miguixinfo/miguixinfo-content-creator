@@ -2,6 +2,8 @@
 with the machine in memory."""
 
 import json
+import platform
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -11,6 +13,7 @@ import pytest
 from mcc.cli.application.doctor import run_doctor
 from mcc.shared.api import CommandError, ProcessResult
 from mcc.studio import wiring
+from mcc.studio.adapters.outbound.packages import Platform, current_platform, differences
 from mcc.studio.application.health import CHROME_PLACES, MINIMUM_NODE
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -37,7 +40,7 @@ def studio(root: Path, installed: dict[str, str] | None = None) -> Path:
             "": {"name": "mcc-studio"},
             "node_modules/gsap": {"version": "3.15.0"},
             "node_modules/a/node_modules/b": {"version": "2.0.0"},
-            "node_modules/other-os": {"version": "1.0.0", "optional": True},
+            "node_modules/other-os": {"version": "1.0.0", "optional": True, "os": ["aix"]},
         }
     }
     (root / "studio").mkdir(parents=True)
@@ -46,7 +49,18 @@ def studio(root: Path, installed: dict[str, str] | None = None) -> Path:
         folder = root / "studio" / "node_modules" / name
         folder.mkdir(parents=True)
         (folder / "package.json").write_text(json.dumps({"version": version}), encoding="utf-8")
+    for name in NEEDED:
+        file = root / "studio" / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(b"x")
     return root
+
+
+NEEDED = (
+    "node_modules/gsap/dist/gsap.min.js",
+    "node_modules/@fontsource-variable/bricolage-grotesque/files/"
+    "bricolage-grotesque-latin-wght-normal.woff2",
+)
 
 
 GOOD = {"gsap": "3.15.0", "a/node_modules/b": "2.0.0"}
@@ -149,3 +163,58 @@ def test_without_a_lock_that_can_be_read_the_packages_are_not_ok(tmp_path: Path)
     report = doctor(Machine(), tmp_path)
 
     assert report["studio-packages"]["status"] == "missing"
+
+
+@pytest.mark.parametrize(
+    ("entry", "missing_is_wrong"),
+    [
+        ({}, True),
+        ({"os": ["linux"], "cpu": ["x64"]}, True),
+        ({"os": ["darwin", "linux"]}, True),
+        ({"os": ["!win32"]}, True),
+        ({"libc": ["glibc"]}, True),
+        ({"os": ["darwin"]}, False),
+        ({"os": ["linux"], "cpu": ["arm64"]}, False),
+        ({"os": ["!linux"]}, False),
+        ({"cpu": ["wasm32"]}, False),
+        ({"libc": ["musl"]}, False),
+    ],
+)
+def test_an_optional_package_may_be_missing_only_if_it_is_of_another_platform(
+    tmp_path: Path, entry: dict[str, Any], missing_is_wrong: bool
+) -> None:
+    lock = {"packages": {"node_modules/binary": {"version": "1.0.0", "optional": True} | entry}}
+    root = studio(tmp_path, {})
+    (root / "studio" / "package-lock.json").write_text(json.dumps(lock), encoding="utf-8")
+
+    found = differences(root / "studio", Platform("linux", "x64", "glibc"))
+
+    assert ("binary" in found) is missing_is_wrong
+
+
+@pytest.mark.parametrize("name", NEEDED)
+def test_a_file_the_composition_needs_must_be_there(tmp_path: Path, name: str) -> None:
+    root = studio(tmp_path, GOOD)
+    (root / "studio" / name).unlink()
+
+    report = doctor(Machine(), root)
+
+    assert report["studio-packages"]["status"] == "missing"
+    assert name.rsplit("/", 1)[-1] in report["studio-packages"]["detail"]
+
+
+@pytest.mark.parametrize(
+    ("system", "machine", "cpu"),
+    [("linux", "x86_64", "x64"), ("darwin", "arm64", "arm64"), ("linux", "aarch64", "arm64")],
+)
+def test_the_platform_is_named_as_npm_names_it(
+    monkeypatch: pytest.MonkeyPatch, system: str, machine: str, cpu: str
+) -> None:
+    monkeypatch.setattr(sys, "platform", system)
+    monkeypatch.setattr(platform, "machine", lambda: machine)
+    monkeypatch.setattr(platform, "libc_ver", lambda: ("glibc", "2.39"))
+
+    found = current_platform()
+
+    assert (found.os, found.cpu) == (system, cpu)
+    assert found.libc == ("glibc" if system == "linux" else "")

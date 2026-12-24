@@ -168,6 +168,24 @@
     },
     "COMPOSITION_INVALID": {
       "exit_code": 3
+    },
+    "FRAMES_FAILED": {
+      "exit_code": 3
+    },
+    "SAMPLER_FAILED": {
+      "exit_code": 7
+    },
+    "SHEET_NOT_FOUND": {
+      "exit_code": 4
+    },
+    "SHEET_CHANGED": {
+      "exit_code": 5
+    },
+    "SHEET_STALE": {
+      "exit_code": 5
+    },
+    "SHEET_INCOMPLETE": {
+      "exit_code": 3
     }
   }
 }

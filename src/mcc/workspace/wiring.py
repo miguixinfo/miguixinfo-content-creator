@@ -63,6 +63,7 @@ from mcc.workspace.application.turns import ProjectTurn, Turns
 from mcc.workspace.application.videos import (
     EvidenceCheck,
     Fact,
+    FramesProof,
     RecordedEvidence,
     ScriptProof,
     Videos,
@@ -241,16 +242,20 @@ def _permissions() -> Permissions:
     return Permissions(_projects(), FileEventLog, _new_event_id, _now)
 
 
-def _evidence(valid_script: ScriptProof | None) -> EvidenceCheck:
+def _evidence(
+    valid_script: ScriptProof | None, reviewed_frames: FramesProof | None
+) -> EvidenceCheck:
     # E04 and E07 connect their proofs here.
-    return RecordedEvidence(valid_script)
+    return RecordedEvidence(valid_script, reviewed_frames)
 
 
-def _videos(valid_script: ScriptProof | None = None) -> Videos:
+def _videos(
+    valid_script: ScriptProof | None = None, reviewed_frames: FramesProof | None = None
+) -> Videos:
     return Videos(
         _projects(),
         FileEventLog,
-        _evidence(valid_script),
+        _evidence(valid_script, reviewed_frames),
         _new_video_id,
         _new_event_id,
         _now,
@@ -347,8 +352,8 @@ def shared_folder(project_id: str, name: str, *, writes: bool) -> str:
     return str(Path(manifests.root().path("shared")) / name)
 
 
-def video_commands(valid_script: ScriptProof) -> typer.Typer:
-    """`valid_script` comes from the module that knows what a script is."""
+def video_commands(valid_script: ScriptProof, reviewed_frames: FramesProof) -> typer.Typer:
+    """Both proofs come from the modules that know what a script and a composition are."""
 
     def create(order: Order, new: NewVideo) -> CommandResult:
         return _videos().create(order, new)
@@ -357,7 +362,7 @@ def video_commands(valid_script: ScriptProof) -> typer.Typer:
         return _videos().show(project_id, video_id)
 
     def transition(order: Order, video_id: str, target: VideoStatus) -> CommandResult:
-        return _videos(valid_script).transition(order, video_id, target)
+        return _videos(valid_script, reviewed_frames).transition(order, video_id, target)
 
     def add_fact(order: Order, video_id: str, fact: Fact) -> CommandResult:
         return _videos().add_fact(order, video_id, fact)

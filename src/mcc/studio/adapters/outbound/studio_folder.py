@@ -76,7 +76,7 @@ class StudioFolder:
             raise invalid(
                 str(path),
                 "no está, y el proyecto no trae su tipografía",
-                "Instala las dependencias con `npm ci --prefix studio`.",
+                "Instala las dependencias con `npm ci --ignore-scripts --prefix studio`.",
             ) from error
 
     def _root(self) -> Path:
@@ -106,6 +106,6 @@ def _missing(path: Path) -> CommandError:
     return CommandError(
         TOOL_MISSING,
         f"Falta «{path}»: las dependencias del estudio no están instaladas.",
-        "Instálalas con `npm ci --prefix studio`; mcc no lo hace.",
+        "Instálalas con `npm ci --ignore-scripts --prefix studio`; mcc no lo hace.",
         details={"path": str(path)},
     )

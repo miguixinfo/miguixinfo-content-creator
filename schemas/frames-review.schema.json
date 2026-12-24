@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`qa/frames-review.json`.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "project_id": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Project Id",
+      "type": "string"
+    },
+    "video_id": {
+      "pattern": "^vid_[0-9A-HJKMNP-TV-Z]{26}$",
+      "title": "Video Id",
+      "type": "string"
+    },
+    "reviewed_by": {
+      "enum": [
+        "agent",
+        "owner"
+      ],
+      "title": "Reviewed By",
+      "type": "string"
+    },
+    "reviewed_at": {
+      "maxLength": 40,
+      "minLength": 1,
+      "title": "Reviewed At",
+      "type": "string"
+    },
+    "fingerprint": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Fingerprint",
+      "type": "string"
+    },
+    "sheet": {
+      "pattern": "^qa/sheet-v[0-9]{3,9}\\.jpg$",
+      "title": "Sheet",
+      "type": "string"
+    },
+    "sheet_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Sheet Sha256",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "project_id",
+    "video_id",
+    "reviewed_by",
+    "reviewed_at",
+    "fingerprint",
+    "sheet",
+    "sheet_sha256"
+  ],
+  "title": "ReviewModel",
+  "type": "object"
+}
