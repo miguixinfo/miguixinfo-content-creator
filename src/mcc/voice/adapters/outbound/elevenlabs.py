@@ -34,6 +34,7 @@ from mcc.voice.domain.speech import (
     Alignment,
     Speech,
     SpeechRequest,
+    body_of,
 )
 
 # Fixed: no setting or file may send the key elsewhere.
@@ -98,7 +99,7 @@ class ElevenLabs:
                 f"{BASE_URL}/v1/text-to-speech/{request.voice_id}/with-timestamps",
                 params={"output_format": OUTPUT_FORMAT},
                 headers=headers,
-                json=_body(request),
+                json=body_of(request),
             )
         # Such as a proxy variable that means nothing; what it says is not repeated.
         except Exception:
@@ -114,18 +115,6 @@ class ElevenLabs:
         if isinstance(outcome, SynthesisFailed):
             raise outcome
         return outcome
-
-
-def _body(request: SpeechRequest) -> dict[str, Any]:
-    optional = {
-        "voice_settings": None if request.voice_settings is None else dict(request.voice_settings),
-        "seed": request.seed,
-        "previous_text": request.previous_text,
-        "next_text": request.next_text,
-    }
-    return {"text": request.text, "model_id": request.model_id} | {
-        key: value for key, value in optional.items() if value is not None
-    }
 
 
 class _Deadline:

@@ -35,8 +35,10 @@ from mcc.workspace.wiring import (
     read_yaml,
     register_render,
     repository_brain,
+    shared_folder,
     spending_limit,
     video_approval,
+    video_folder,
     write_yaml,
 )
 
@@ -75,8 +77,10 @@ __all__ = [
     "read_yaml",
     "register_render",
     "repository_brain",
+    "shared_folder",
     "spending_limit",
     "sync_warnings",
     "video_approval",
+    "video_folder",
     "write_yaml",
 ]

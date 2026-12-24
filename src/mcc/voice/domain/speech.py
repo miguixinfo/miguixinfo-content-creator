@@ -5,7 +5,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Final
+from typing import Any, Final
 
 from mcc.shared.domain.secrets import looks_secret
 
@@ -74,6 +74,19 @@ def _is_text(value: str) -> bool:
         and not any("\ud800" <= char <= "\udfff" for char in value)
         and not looks_secret(value)
     )
+
+
+def body_of(request: SpeechRequest) -> dict[str, Any]:
+    """The body sent to the provider: what is optional goes only if it is there."""
+    optional = {
+        "voice_settings": None if request.voice_settings is None else dict(request.voice_settings),
+        "seed": request.seed,
+        "previous_text": request.previous_text,
+        "next_text": request.next_text,
+    }
+    return {"text": request.text, "model_id": request.model_id} | {
+        key: value for key, value in optional.items() if value is not None
+    }
 
 
 @dataclass(frozen=True)

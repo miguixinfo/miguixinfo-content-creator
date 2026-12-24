@@ -509,6 +509,25 @@ Con esas cifras se ajusta la espera de AD-14.
   - Dependencias nuevas: httpx 0.29.0 (BSD-3-Clause) y keyring 25.7.0 (MIT).
 
 
+- 2026-12-24 — Historia 4.4, pasos 1 a 3: guion, caché y tiempos (`mcc.media` y `mcc voice take` van en una segunda PR;
+  lo añadido a contracts-outline.md está pendiente de que el arquitecto lo confirme):
+  - La PO resuelve lo pendiente de E04-REQ-12.2: `retryable` es `false` para 401, 503 y tiempo agotado, porque lo que
+    pudo cobrarse no se reintenta. La historia queda corregida.
+  - La caché es **común a los proyectos** (`shared/voice-cache/`, AD-16 y AD-29): un proyecto reutiliza lo que pagó
+    otro y ninguno escribe en la carpeta de otro. Guarda la respuesta entera; como no guarda la petición, lo que se
+    comprueba al leer es que las letras de `alignment` sean el texto. Una entrada no se sustituye nunca.
+  - Comprobación de claves y de forma (2026-12-24, solo lectura): las entradas de los guiones 10, 11, 12, 20, 21 y 22
+    están en `cache-voz/` (una toma cada uno) y se leen con las reglas de la caché. Los identificadores están en la
+    ficha `cerebro/herramientas/voz.md`: Tony `851ejYcv2BoNPjrkw93G` y Fernando `dlGxemPxFMTY7iXagmOj`.
+  - **E04-REQ-02.6 comprobado** (2026-12-24): en esos seis guiones, 74 frases, `voz_eleven` y `mcc` dan los mismos
+    inicios, finales, desplazamientos de palabra, textos, párrafos y duración (0 diferencias), decodificando el audio
+    con ffmpeg. La comparación fue un programa de usar y tirar, sin contenido en git; en el repositorio queda un test
+    de caracterización con datos inventados. Queda que el paso 4 (`mcc.media`) entregue las muestras decodificadas de
+    cada toma. Todos los guiones comparados usan toma única: varias tomas solo se comparan con datos inventados.
+  - Sin enlaces duros, la entrada se pone con un `flock` sobre la carpeta y un renombrado. En un sistema de archivos
+    sin ninguna de las dos cosas la orden fallaría al guardar.
+  - `aspect` es `9:16` o `16:9`, como en `video.json`, y no `1080x1920`. La voz se nombra en `voice_ref` por su nombre.
+
 ### SP-14 — ElevenLabs con httpx a través del proxy de la nube (2026-12-24)
 
 **Alcance:** una sesión de nube del entorno que inyecta la clave; dos llamadas de pago con la voz Fernando Martínez
