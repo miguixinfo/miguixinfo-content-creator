@@ -350,6 +350,24 @@ El ensamblador del motor v1 produce `[start_s, end_s, text, paragraph, word_offs
 sin cierre tras 24 horas cuenta como gastada. Con dos máquinas a la vez el tope puede superarse como mucho en una
 operación por máquina.
 
+`mcc brain compare <format|hook> --project <p> [--platform <red>] [--length-class <short|largo>] [--metric <m>]`
+(historia 3.4) no escribe nada. `--metric` es un campo numérico de la medición (`views` si falta). Lee
+`videos/*/metrics/<account_id>.jsonl`; la red es la de la cuenta.
+
+- `data`: `project_id`, `niche`, `field`, `metric`, `groups[]`, `unmeasured`, `excluded[]` e `incomplete`.
+- `groups[]`, uno por red y tipo: `niche`, `platform`, `length_class`, `result` (`suficiente` o `insuficiente`),
+  `unmeasured` y `options[]` (`value`, `median`, `count`, `min`, `max`, `insufficient`, `videos[]`), de mayor a menor
+  mediana. No se nombra ganador.
+- `excluded[]`: `video_id` y `reason`. De una línea o archivo, además `account_id` y `line` (o `null`):
+  `unreadable_line`, `unreadable_file`, `unknown_account`, `missing_source`, `missing_date`, `invalid_date`,
+  `invalid_age`, `invalid_value`; añaden `MEASUREMENT_EXCLUDED` e `incomplete: true`. De un vídeo: `no_measurement`
+  (con `platform`), `no_network` y `no_niche`; no son datos rotos. `no_niche` pone `incomplete: true`. Un
+  `video.json` que no se lee, o un archivo donde va `metrics/` o `publications/`, va en `warnings` con su código e
+  `incomplete: true`. La orden sale con 0.
+- `--platform` solo deja fuera sin avisar un vídeo cuyas mediciones y publicaciones son todas de otras redes. La
+  cuenta ilegible de una medición o publicación sale como `unknown_account`; un vídeo sin red, como `no_network`, que
+  con filtro añade aviso e `incomplete: true`.
+
 ## Publicación y medición (E05)
 
 **`publications/<account_id>.json`**
@@ -377,7 +395,8 @@ class Publisher(Protocol):
 red puede implementar los dos puertos.
 
 **Medición (JSONL)**: `publication_id`, `window_day` (2, 7 o 28), `age_days`, `fetched_at`, `views`, `reach`, `likes`,
-`comments`, `shares`, `saves`, `avg_watch_s`, `retention_pct`, `followers`, `missing` (campo y motivo).
+`comments`, `shares`, `saves`, `avg_watch_s`, `retention_pct`, `followers`, `missing` (campo y motivo) y `source`
+(de dónde sale; sin ella o sin `fetched_at` la línea no es un hecho, INV-9).
 
 ## Sincronización (E06)
 

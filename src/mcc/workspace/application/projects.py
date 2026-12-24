@@ -124,6 +124,14 @@ class Manifests(Protocol):
         """The accounts that have a publication of the video, in order."""
         ...
 
+    def metric_accounts(self, project_id: str, folder: str) -> list[str]:
+        """The accounts that have a `metrics/<account_id>.jsonl` in the video, in order."""
+        ...
+
+    def metrics(self, project_id: str, folder: str, account_id: str) -> bytes | None:
+        """That file, or None if there is none."""
+        ...
+
     def paused(self) -> bool:
         """Whether the whole store is paused; also when that cannot be told."""
         ...

@@ -47,7 +47,7 @@ from mcc.workspace.domain.project import (
     STORE_FILE,
     is_project_id,
 )
-from mcc.workspace.domain.video import PUBLICATIONS, VIDEO_FILE, VIDEOS
+from mcc.workspace.domain.video import METRICS, PUBLICATIONS, VIDEO_FILE, VIDEOS
 
 MODELS: Mapping[str, type[BaseModel]] = {
     STORE_FILE: StoreModel,
@@ -252,10 +252,40 @@ class FileManifests:
                 for entry in publications.iterdir()
                 if entry.suffix == ".json" and is_project_id(entry.stem) and entry.is_file()
             )
-        except (FileNotFoundError, NotADirectoryError):
+        except FileNotFoundError:
             return []
         except OSError as error:
+            # A file where the folder goes too: its publications must not look like none.
             raise _unreadable(publications) from error
+
+    def metric_accounts(self, project_id: str, folder: str) -> list[str]:
+        metrics = self._metrics_folder(project_id, folder)
+        try:
+            return sorted(e.stem for e in metrics.iterdir() if e.suffix == ".jsonl")
+        except FileNotFoundError:
+            return []
+        except OSError as error:
+            raise _unreadable(metrics) from error
+
+    def metrics(self, project_id: str, folder: str, account_id: str) -> bytes | None:
+        target = self._metrics_file(project_id, folder, account_id)
+        content = _current(target)
+        if content is not None and len(content) > MAX_BYTES:
+            raise _unreadable(target)
+        return content
+
+    def _metrics_folder(self, project_id: str, folder: str) -> Path:
+        metrics = Path(self.video(project_id, folder).path(METRICS))
+        # A linked folder would answer with the measurements of another video.
+        if metrics.resolve() != metrics:
+            raise _outside(str(metrics))
+        return metrics
+
+    def _metrics_file(self, project_id: str, folder: str, account_id: str) -> Path:
+        target = self._metrics_folder(project_id, folder) / f"{account_id}.jsonl"
+        if PurePosixPath(account_id).name != account_id or target.resolve() != target:
+            raise _outside(str(target))
+        return target
 
     def paused(self) -> bool:
         try:
