@@ -8,6 +8,7 @@ from mcc.shared.application.health import (
 )
 from mcc.shared.domain.envelope import CommandResult, Envelope, ErrorInfo, Meta
 from mcc.shared.domain.errors import (
+    ALREADY_EXISTS,
     CONFIG_INVALID,
     CONTENT_ROOT_IN_GIT,
     CONTENT_ROOT_MISSING,
@@ -17,6 +18,11 @@ from mcc.shared.domain.errors import (
     EXIT_OK,
     EXIT_USAGE,
     INTERNAL_ERROR,
+    INVALID_IDENTIFIER,
+    MANIFEST_INVALID,
+    PATH_OUTSIDE_PROJECT,
+    PROJECT_NOT_FOUND,
+    SCHEMA_TOO_NEW,
     SKILL_INVALID,
     TOOL_MISSING,
     USAGE_ERROR,
@@ -25,8 +31,10 @@ from mcc.shared.domain.errors import (
     exit_code_for,
 )
 from mcc.shared.domain.health import InstallHint, Probe
+from mcc.shared.domain.schema import SchemaDocument
 
 __all__ = [
+    "ALREADY_EXISTS",
     "CONFIG_INVALID",
     "CONTENT_ROOT_IN_GIT",
     "CONTENT_ROOT_MISSING",
@@ -36,6 +44,11 @@ __all__ = [
     "EXIT_OK",
     "EXIT_USAGE",
     "INTERNAL_ERROR",
+    "INVALID_IDENTIFIER",
+    "MANIFEST_INVALID",
+    "PATH_OUTSIDE_PROJECT",
+    "PROJECT_NOT_FOUND",
+    "SCHEMA_TOO_NEW",
     "SKILL_INVALID",
     "TOOL_MISSING",
     "USAGE_ERROR",
@@ -50,6 +63,7 @@ __all__ = [
     "Probe",
     "ProcessResult",
     "ProcessRunner",
+    "SchemaDocument",
     "ToolCheck",
     "exit_code_for",
 ]

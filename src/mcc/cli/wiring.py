@@ -14,7 +14,8 @@ from mcc.cli.adapters.outbound.skill_folders import SkillFolders
 from mcc.cli.application.doctor import run_doctor
 from mcc.cli.application.skills import SkillLinksCheck, lint_skills
 from mcc.cli.application.version import report_version
-from mcc.shared.api import CommandResult
+from mcc.shared.api import CommandResult, SchemaDocument
+from mcc.shared.wiring import contract_documents as shared_documents
 from mcc.shared.wiring import (
     export_contracts,
     health_checks,
@@ -34,12 +35,17 @@ def create_app() -> typer.Typer:
 
     app = build_app(
         lambda: report_version(source),
-        export_contracts,
+        lambda directory: export_contracts(directory, workspace.contract_documents()),
         _doctor,
         lint,
-        {"config": workspace.config_commands()},
+        {"config": workspace.config_commands(), "project": workspace.project_commands()},
     )
     return app
+
+
+def contract_documents() -> tuple[SchemaDocument, ...]:
+    """Every file of `schemas/`: those of `shared` and those of each module (AD-8)."""
+    return (*shared_documents(), *workspace.contract_documents())
 
 
 def _doctor(profile: str) -> CommandResult:

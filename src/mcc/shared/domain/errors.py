@@ -12,6 +12,8 @@ EXIT_OK: Final = 0
 EXIT_INTERNAL: Final = 1
 EXIT_USAGE: Final = 2
 EXIT_INVALID: Final = 3
+EXIT_NOT_FOUND: Final = 4
+EXIT_CONFLICT: Final = 5
 EXIT_ENVIRONMENT: Final = 7
 
 EXIT_MEANINGS: Final[Mapping[int, str]] = {
@@ -19,8 +21,8 @@ EXIT_MEANINGS: Final[Mapping[int, str]] = {
     EXIT_INTERNAL: "Error interno",
     EXIT_USAGE: "Uso incorrecto",
     EXIT_INVALID: "Validación o configuración",
-    4: "No existe",
-    5: "Conflicto: revisión, transición, sincronización o ejecutor",
+    EXIT_NOT_FOUND: "No existe",
+    EXIT_CONFLICT: "Conflicto: revisión, transición, sincronización o ejecutor",
     6: "Falta autorización o presupuesto",
     EXIT_ENVIRONMENT: "Falta una herramienta o el sitio no es el adecuado",
     8: "Falló un servicio externo",
@@ -38,6 +40,12 @@ CONTENT_ROOT_NOT_FOUND: Final = "CONTENT_ROOT_NOT_FOUND"
 CONTENT_ROOT_NOT_WRITABLE: Final = "CONTENT_ROOT_NOT_WRITABLE"
 CONTENT_ROOT_IN_GIT: Final = "CONTENT_ROOT_IN_GIT"
 WORK_DIR_NOT_USABLE: Final = "WORK_DIR_NOT_USABLE"
+INVALID_IDENTIFIER: Final = "INVALID_IDENTIFIER"
+MANIFEST_INVALID: Final = "MANIFEST_INVALID"
+SCHEMA_TOO_NEW: Final = "SCHEMA_TOO_NEW"
+PATH_OUTSIDE_PROJECT: Final = "PATH_OUTSIDE_PROJECT"
+PROJECT_NOT_FOUND: Final = "PROJECT_NOT_FOUND"
+ALREADY_EXISTS: Final = "ALREADY_EXISTS"
 
 
 @dataclass(frozen=True)
@@ -58,6 +66,12 @@ CATALOG: Final = (
     CatalogEntry(CONTENT_ROOT_NOT_WRITABLE, EXIT_INVALID),
     CatalogEntry(CONTENT_ROOT_IN_GIT, EXIT_INVALID),
     CatalogEntry(WORK_DIR_NOT_USABLE, EXIT_INVALID),
+    CatalogEntry(INVALID_IDENTIFIER, EXIT_INVALID),
+    CatalogEntry(MANIFEST_INVALID, EXIT_INVALID),
+    CatalogEntry(SCHEMA_TOO_NEW, EXIT_INVALID),
+    CatalogEntry(PATH_OUTSIDE_PROJECT, EXIT_INVALID),
+    CatalogEntry(PROJECT_NOT_FOUND, EXIT_NOT_FOUND),
+    CatalogEntry(ALREADY_EXISTS, EXIT_CONFLICT),
 )
 
 

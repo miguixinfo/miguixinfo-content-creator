@@ -102,3 +102,17 @@ variable de entorno, `~/.config/mcc/config.toml` (claves `content_root`, `host_r
 | `MCC_SCRATCH_DIR` | Trabajo temporal | carpeta temporal del sistema |
 | `MCC_CHROME_PATH` | Navegador para revisar fotogramas | detección automática |
 | `MCC_SECRET_<REF>` | Credencial en una máquina sin llavero; `config show` solo dice que existe | ninguno |
+
+## Proyectos
+
+```bash
+uv run mcc project create viajes --kind footage --niche viajes --dry-run
+uv run mcc project create viajes --kind footage --niche viajes
+uv run mcc project list
+uv run mcc project show viajes
+uv run mcc project validate
+```
+
+El identificador va en `kebab-case` y `--kind` es `generated`, `footage` o `mixed`; el material `footage` queda como
+`local_only`. Repetir la misma orden no cambia nada; el mismo identificador con otros datos sale con código 5.
+`validate` nombra el archivo y el campo de cada manifiesto no válido, sin tocarlo.

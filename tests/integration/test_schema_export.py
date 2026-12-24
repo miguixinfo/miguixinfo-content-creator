@@ -11,7 +11,12 @@ import jsonschema
 from tests.support.contracts import assert_contract
 
 MCC = str(Path(sysconfig.get_path("scripts")) / "mcc")
-FILES = ["cli-envelope.schema.json", "error-codes.json"]
+FILES = [
+    "cli-envelope.schema.json",
+    "error-codes.json",
+    "project.schema.json",
+    "store.schema.json",
+]
 
 
 def export(cwd: Path, *args: str) -> tuple[int, dict[str, Any]]:
@@ -37,7 +42,8 @@ def test_an_empty_folder_gets_two_valid_files(tmp_path: Path) -> None:
 
     assert exit_code == 0
     assert document["command"] == "schema export"
-    assert document["data"] == {"changed": True, "directory": "schemas", "files": FILES}
+    data = document["data"]
+    assert (data["changed"], data["directory"], sorted(data["files"])) == (True, "schemas", FILES)
     files = contents(tmp_path / "schemas")
     assert sorted(files) == FILES
     jsonschema.Draft202012Validator.check_schema(json.loads(files["cli-envelope.schema.json"]))
