@@ -8,7 +8,15 @@ from collections.abc import Mapping
 from typing import Annotated, Any, Final, Literal
 
 import yaml
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, JsonValue, ValidationError
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    JsonValue,
+    ValidationError,
+)
 
 from mcc.brain.application.cards import BadCard, Parsed
 from mcc.brain.domain.cards import STATES
@@ -31,6 +39,13 @@ Name = Annotated[str, Field(max_length=120), AfterValidator(_one_line)]
 Summary = Annotated[str, Field(max_length=300), AfterValidator(_one_line)]
 
 
+def _integer(value: object) -> object:
+    # `true` and `1.0` equal 1 and would pass for it.
+    if type(value) is not int:
+        raise ValueError("debe ser un número entero")
+    return value
+
+
 class _Strict(BaseModel):
     # A misspelt field would be ignored in silence.
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -45,7 +60,7 @@ class ScopeModel(_Strict):
 class CardModel(_Strict):
     """The header of a knowledge card."""
 
-    schema_version: Literal[1]
+    schema_version: Annotated[Literal[1], BeforeValidator(_integer)]
     name: Name
     status: str = Field(json_schema_extra={"enum": _STATUSES})
     updated: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")

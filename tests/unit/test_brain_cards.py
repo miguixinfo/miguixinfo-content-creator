@@ -80,6 +80,7 @@ def test_today_is_a_valid_date() -> None:
         ({"name": '"  "'}, "name"),
         ({"summary": 3}, "summary"),
         ({"schema_version": 2}, "schema_version"),
+        ({"schema_version": "true"}, "schema_version"),
         ({"expires_after_days": 91}, "expires_after_days"),
         ({"expires_after_days": 0}, "expires_after_days"),
         ({"expires_after_day": 30}, "expires_after_day"),
@@ -157,6 +158,8 @@ def test_a_learning_or_a_method_without_term_is_never_stale() -> None:
         ("- Uno de 10 https://example.com\n- Otro de 20\n  con 30 más\n1. Sin cifras", [2, 3]),
         ("| a | 10 | https://example.com |\n| b | 20 | |", [2]),
         ("<!-- 10 -->\nTreinta, son 30. [x](../a-2.md)", [2]),
+        ("```x``` en línea\nSon 30.", [2]),
+        ("Un `<!--` suelto.\nSon 30.", [2]),
     ],
 )
 def test_a_figure_without_an_external_source_is_an_estimate(body: str, lines: list[int]) -> None:
@@ -174,6 +177,7 @@ def test_a_figure_without_an_external_source_is_an_estimate(body: str, lines: li
         "Authorization: Bearer abc123def456",
         "https://usuario:clave@example.com/x",
         "token: Ab3dEf6hIj9lMn2p",
+        "eyJhbGciOiJIUzI1.eyJzdWIiOiIxMjM0",
         '**API key**: "Ab3dEf6hIj9lMn2p"',
         "https://example.com/?access_token=Ab3dEf6hIj9lMn2p",
     ],
@@ -202,3 +206,11 @@ def test_a_credential_makes_the_card_invalid_without_repeating_it(secret: str) -
 def test_a_long_link_and_a_voice_identifier_pass(harmless: str) -> None:
     assert not looks_secret(harmless)
     assert read(text(HEADER, f"{harmless}\n"))
+
+
+@pytest.mark.parametrize("unit", ["sk-", "eyJ-", "<!--", "`", "](", "token=a "])
+def test_a_hostile_body_does_not_hang_the_checks(unit: str) -> None:
+    body = unit * (200_000 // len(unit))
+
+    looks_secret(body)
+    unsourced_lines(body)

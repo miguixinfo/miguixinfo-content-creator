@@ -225,6 +225,25 @@ posteriores están en
     justo antes del relevo.
   - Pendiente: la reserva (`reserva-*.mp4`) no tiene ficha y no entra; el informe la nombra.
 
+- 2026-12-24 — Historia 3.1, cerebro, pasos 1 a 3 (lo añadido a contracts-outline.md está pendiente de que el
+  arquitecto lo confirme). `brain index` (paso 4) no cabía en una PR revisable y va aparte.
+  - `name` es el nombre visible y el identificador es el del archivo. «La misma orden» son `name`, `summary` y
+    `scope`: lo que se cambie después a mano (texto, estado, fecha) no convierte la repetición en conflicto. Nicho y
+    voz de un proyecto tienen un solo archivo, así que otro nombre es un nombre ocupado.
+  - La cabecera no admite campos desconocidos: una errata como `expires_after_day` no puede pasar en silencio.
+  - Un aprendizaje nunca caduca aunque declare plazo; un método o una voz solo si lo declaran.
+  - El plazo se cuenta en días UTC: con 90 todavía vale y con 91 pide revisión. «Futura» es posterior a hoy en UTC.
+  - Cifras: cada fila de una tabla cuenta por separado. Un número pegado a letras (`v2`, `MP4`) no es una cifra, ni
+    un año de 2010 a 2039 tras «en», «desde», «del» o «año».
+  - Credenciales: además de lo que dice la historia, JWT y claves privadas PEM. Se mira el archivo entero.
+  - En un proyecto archivado no se crean fichas (`INVALID_TRANSITION`), como los vídeos.
+  - `mcc.workspace.api` ofrece `brain_folder`, `repository_brain`, `read_yaml` y `write_yaml`. En `brain/` no se
+    sigue ningún enlace, ni siquiera dentro de la misma carpeta. El ámbito general exige un repositorio con `.git`,
+    para que la carpeta actual de otro sitio (por ejemplo, un proyecto del almacén) no pase por `brain/` general;
+    sus turnos usan `MCC_STATE_DIR` y no necesita almacén.
+  - Códigos nuevos, de salida 3: `CARD_INVALID` y `BRAIN_NOT_FOUND`.
+  - `pyproject.toml` no cambia: el contrato de capas ya incluía `brain`.
+
 ## Resultados de spikes
 
 Cada spike añade aquí su fecha, lo que se probó, el resultado y la decisión que sale de él.

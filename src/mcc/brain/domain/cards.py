@@ -1,5 +1,6 @@
 """A knowledge card: its types, scopes, states and terms (E03-REQ-03, 06; INV-9.1)."""
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
@@ -86,3 +87,26 @@ def is_stale(card_type: CardType, updated: date, term: int | None, today: date) 
     if term is None:
         term = MAX_TERM_DAYS if card_type in EXPIRING else None
     return term is not None and (today - updated).days > term
+
+
+# A file name and a scope value, so that neither ever holds a separator.
+ID_PATTERN: Final = r"^[a-z0-9]+(-[a-z0-9]+)*$"
+ID_LENGTH: Final = 64
+_FOLDERS: Final[Mapping[CardType, str]] = {
+    CardType.METHOD: "methods",
+    CardType.PLATFORM: "platforms",
+    CardType.TOOL: "tools",
+    CardType.NICHE: "niches",
+    CardType.LEARNING: "learnings",
+}
+
+
+def is_card_id(value: str) -> bool:
+    return len(value) <= ID_LENGTH and re.fullmatch(ID_PATTERN, value) is not None
+
+
+def card_file(card_type: CardType, card_id: str, in_project: bool) -> str:
+    """Where a card goes in its `brain/`. A project has one niche and one voice."""
+    if card_type == CardType.VOICE or (in_project and card_type == CardType.NICHE):
+        return f"{card_type}.md"
+    return f"{_FOLDERS[card_type]}/{card_id}.md"

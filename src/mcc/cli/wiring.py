@@ -43,6 +43,7 @@ def create_app() -> typer.Typer:
         {
             "account": workspace.account_commands(),
             "asset": workspace.asset_commands(),
+            "brain": brain.brain_commands(project_root),
             "config": workspace.config_commands(),
             "index": workspace.index_commands(),
             "migrate": migration.migrate_commands(),

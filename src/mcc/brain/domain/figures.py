@@ -7,12 +7,13 @@ paragraph or list item carries an `http` or `https` link. In doubt it is marked.
 import re
 from typing import Final
 
-_FENCE: Final = re.compile(r"\s*(`{3,}|~{3,})")
+# A backtick later on the same line makes it inline code, not a fence.
+_FENCE: Final = re.compile(r"\s*(`{3,}(?=[^`]*$)|~{3,})")
 _HEADING: Final = re.compile(r" {0,3}#{1,6}(\s|$)")
 _ITEM: Final = re.compile(r"\s*([-*+]|\d{1,9}[.)])\s+")
 _ROW: Final = re.compile(r"\s*\|")
-_COMMENT: Final = re.compile(r"<!--.*?(-->|\Z)", re.DOTALL)
-_CODE: Final = re.compile(r"(`+).+?\1")
+_COMMENT: Final = re.compile(r"<!--(?:(?!<!--).)*?-->", re.DOTALL)
+_CODE: Final = re.compile(r"(?<!`)(`{1,3})(?!`)[^`]*\1")
 _SOURCE: Final = re.compile(r"https?://[^\s)>\]]", re.IGNORECASE)
 _MONTH: Final = (
     "(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre"
@@ -22,7 +23,7 @@ _MONTH: Final = (
 _NOT_FIGURES: Final = tuple(
     re.compile(pattern, re.IGNORECASE)
     for pattern in (
-        r"\]\([^)\s]*(\s+\"[^\"]*\")?\)",
+        r"\]\([^)\s\]]{0,2000}(\s+\"[^\"]{0,300}\")?\)",
         r"https?://[^\s)>\]]+",
         r"\b\d{4}-\d{2}(-\d{2})?\b",
         r"\b\d{1,2}/\d{1,2}/\d{2,4}\b",

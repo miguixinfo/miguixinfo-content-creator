@@ -228,9 +228,34 @@ render final que devuelve a revisión un vídeo aprobado anota solo `video.revie
 
 ## Cerebro (E03)
 
-Cabecera de cada ficha: `name`, `status`, `updated`, `summary`, `expires_after_days` (90 en redes, herramientas y
-nichos), `scope` (`project_id`, `platform`; solo aprendizajes). El importador traduce los nombres antiguos
-(`nombre`, `estado`, `actualizado`, `resumen`, `nicho`, `red`). Los valores de `status` se conservan.
+Una ficha es un Markdown con cabecera YAML entre dos líneas `---`, de 256 KiB como mucho
+(`schemas/knowledge-card.schema.json`; no admite otros campos):
+
+| Campo | Significado |
+|---|---|
+| `schema_version` | `1` |
+| `name`, `summary` | Una línea; como mucho 120 y 300 caracteres |
+| `status` | Según el tipo (abajo) |
+| `updated` | `AAAA-MM-DD`, no futura en UTC |
+| `expires_after_days` | Opcional, desde 1. En redes, herramientas y nichos, 90 como mucho y por defecto |
+| `scope` | Solo aprendizajes: `project_id` (el que guarda la ficha), `platform` y `niche` (o `null`) |
+
+Estados: nichos `candidato`, `probando`, `activo`, `descartado`; redes, herramientas, métodos y voz `por-decidir`,
+`en-uso`, `descartada`; aprendizajes `hipotesis`, `indicio`, `probado`, `descartado`. Una ficha nueva nace en el
+primero. El importador traduce los nombres antiguos (`nombre`, `estado`, `actualizado`, `resumen`, `nicho`, `red`)
+y conserva los valores de `status`.
+
+| Tipo | En `brain/` (general) | En `projects/<p>/brain/` |
+|---|---|---|
+| `method` | `methods/<id>.md` | no admite |
+| `platform`, `tool` | `platforms/<id>.md`, `tools/<id>.md` | igual |
+| `niche` | `niches/<id>.md` | `niche.md` |
+| `voice` | no admite | `voice.md` |
+| `learning` | no admite | `learnings/<id>.md` |
+
+`mcc brain new <tipo> <id> --summary <texto> (--project <p> | --general) [--name] [--platform] [--niche]
+[--dry-run]` devuelve `data.changed` y `data.card` (`type`, `name`, `status`, `updated`, `summary`, `path`
+relativa); con `--dry-run`, además `data.plan.creates`. `--platform` y `--niche` son solo de `learning`.
 
 ## Vídeo generado (E04)
 
