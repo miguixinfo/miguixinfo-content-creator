@@ -590,3 +590,64 @@ tienen que estar en el proyecto.
 veces lo cobrado), contando solo el texto y no el vecino. La reserva usa esa cifra y se liquida con `character-cost`;
 si falta la cabecera o se pierde la respuesta, se queda la reserva. No conviene bajar la estimación a 0,44: solo se ha
 medido esta voz y este modelo en esta cuenta.
+
+### SP-4 — Determinismo de HyperFrames (2026-12-24)
+
+**Provisional: falta la mitad del Mac (pendiente de Miguel).** Lo que sigue vale solo para el contenedor de la nube.
+
+**Método.** Una composición inventada de 2 s (60 fotogramas): degradados que giran, texto con desenfoque, ruido en un
+`canvas` con la semilla calculada a partir del número de fotograma y un tono de 440 Hz generado con ffmpeg. GSAP se
+carga del paquete instalado, no de una CDN. Con `DO_NOT_TRACK=1` y `HYPERFRAMES_NO_TELEMETRY=1`, dos renders por cada
+número de procesos:
+
+```
+hyperframes render <carpeta> -o <salida>.mp4 -f 30 -q delivery -w <4 o 1>
+ffmpeg -i <salida>.mp4 -map 0:v:0 -f framemd5 <video>.md5    # y -map 0:a:0 para el audio
+```
+
+Se comparan las huellas línea a línea y, en `yuv420p`, la diferencia máxima por píxel. Cada render confirmó sus
+procesos en el registro. El navegador se indica con `HYPERFRAMES_BROWSER_PATH`. El programa no entra en el
+repositorio: está, con la carpeta para el Mac, en `mcc-spikes/sp4-hyperframes/` de los archivos del proyecto.
+
+**Versiones (contenedor).** Linux x86_64, 4 CPU; Node 22.24.0; hyperframes 0.10.59 (pide Node ≥ 22.19.0); gsap 3.15.0;
+ffmpeg 6.1.1; Chrome for Testing 159.0.8154.112, preinstalado, dibujando por software. Salida H.264 1080x1920 a 30 fps
+con audio AAC.
+
+El navegador se probó de dos formas, porque cambian el modo de captura: `chrome-headless-shell` (modo `beginframe`) y
+el Chrome completo de `/opt/pw-browsers/chromium` (modo `screenshot`, porque `beginframe` falla en él).
+
+| Máquina y captura | Comparación (dos renders) | Fotogramas distintos | Dif. máxima por píxel (0-255) | Bloques de audio distintos |
+|---|---|---|---|---|
+| Contenedor, `beginframe` | 4 procesos contra 4 | 0 de 60 | 0 | 0 de 94 |
+| Contenedor, `beginframe` | 1 proceso contra 1 | 0 de 60 | 0 | 0 de 94 |
+| Contenedor, `screenshot` | 4 procesos contra 4 | 0 de 60 | 0 | 0 de 94 |
+| Contenedor, `screenshot` | 1 proceso contra 1 | 0 de 60 | 0 | 0 de 94 |
+| Mac de Miguel | 4 contra 4 y 1 contra 1 | pendiente de Miguel | pendiente de Miguel | pendiente de Miguel |
+
+**Reparto del trabajo (1 contra 4 procesos).**
+
+| Máquina y captura | Fotogramas distintos | Dif. máxima por píxel (0-255) | Bloques de audio distintos |
+|---|---|---|---|
+| Contenedor, `beginframe` | 0 de 60 | 0 | 0 de 94 |
+| Contenedor, `screenshot` | 0 de 60 | 0 | 0 de 94 |
+| Mac de Miguel | pendiente de Miguel | pendiente de Miguel | pendiente de Miguel |
+
+Además, los MP4 salieron idénticos byte a byte (mismo `sha256`), también entre los dos modos de captura.
+
+**Aviso: `Math.random` sí depende del reparto.** Como control de que la comparación detecta diferencias, se repitió con
+el ruido sacado de `Math.random()` (modo `beginframe`, una tanda). HyperFrames lo sustituye por un generador con
+semilla, así que dos renders con los mismos procesos siguieron siendo iguales, pero **1 y 4 procesos dieron 49
+fotogramas distintos de 60, con diferencia máxima 214**. Comparar dos renders iguales no detecta este caso.
+
+**Consecuencia para NFR-4 y AD-18 (provisional): se mantienen, con huellas exactas y sin margen.** Condiciones que
+salen de la prueba, para las historias 6 y 8:
+
+- Todo lo que cambia de un fotograma a otro se calcula a partir del tiempo, nunca de cuántas veces se ha llamado a un
+  generador: nada de `Math.random` al dibujar.
+- Conviene que `vNNN.json` guarde el número de procesos, el navegador y su versión, y el modo de captura.
+- El tipo de letra es una entrada: para `sans-serif`, HyperFrames descargó Inter de Google Fonts y la guardó en
+  `~/.cache/hyperframes`. La composición debe traer sus tipos de letra.
+
+**No probado.** La igualdad entre máquinas (NFR-4 no la pide), WebGL, vídeo o imágenes como fuente, composiciones
+largas y contenedores distintos (otra versión de Chrome puede dar otros fotogramas).
+
