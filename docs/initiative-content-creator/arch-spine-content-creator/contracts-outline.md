@@ -375,7 +375,7 @@ Historia 4.4. El esquema es estricto (`schemas/script.schema.json`): sin campos 
 |---|---|
 | `schema_version` | `1` |
 | `title` | 1 a 200 caracteres |
-| `paragraphs[]` | 1 a 200, de hasta 5.000 caracteres, sin espacios en los extremos, con alguna frase y terminados en `.?!:,` |
+| `paragraphs[]` | 1 a 200, de hasta 5.000 caracteres, sin espacios en los extremos, con alguna letra o número y terminados en `.?!:,` |
 | `voice.provider`, `voice_ref`, `model` | `elevenlabs`; `fernando` o `tony`; el modelo. Obligatorios |
 | `voice.settings`, `speed`, `seed`, `single_take` | Opcionales. `settings` no vacío y sin `speed`; `speed` de 0,7 a 1,2; `single_take` `false` |
 | `phrase_split`, `engine` | `v1` |
@@ -412,8 +412,21 @@ una letra por elemento, tiempos que no retroceden ni se solapan y letras iguales
 El ensamblador del motor v1 produce `[start_s, end_s, text, paragraph, word_offsets_s]` y `FIN = duration_s`.
 
 `index` y `paragraph` cuentan desde 0; `start_s`, `end_s` y `word_offsets_s` (desde el inicio de la frase) con 3
-decimales; `duration_s`, fin del audio más 0,3 s con 2. Claves ordenadas y sangría de 2. Con varias tomas, cada párrafo
-empieza donde acaba el audio anterior.
+decimales; `duration_s` con 2. Claves ordenadas y sangría de 2.
+
+Los tiempos son los de `voz.py`:
+
+- El corte `v1` se aplica al texto de cada petición. En una sola toma, unos signos que sigan a otro párrafo pueden
+  formar una frase propia (`...`).
+- Una palabra (separada por un espacio; un segundo espacio cuenta como otra, al tiempo de la anterior) empieza en su
+  primera letra o número, y una frase acaba en el último de su última palabra que tenga alguno. Sin ninguno, vale el
+  inicio de la palabra.
+- Cada toma se recorta de 0,04 s antes de su primera letra o número (sin bajar de 0) a 0,12 s después del último (sin
+  pasar del audio), cortando en `int(t*44100)` muestras; sus tiempos se desplazan ese inicio. La función recibe las
+  muestras decodificadas a 44.100 Hz de cada toma.
+- Tras cada toma, también la última, van `int(44100*0.32)` muestras de silencio. `duration_s` es el total de muestras
+  entre 44.100 más 0,3 s.
+- Única diferencia: un signo suelto anterior a la primera letra, que `voz.py` deja en negativo, sale en 0.
 
 **`voice/review.json`**: `take`, `seed`, `verdict` (`clean` o `review`), `findings[]` (`phrase`, `kind`: `mismatch` o
 `slow_word`, `heard[]`, `at_s`), `reviewer`, `model_sha256`.

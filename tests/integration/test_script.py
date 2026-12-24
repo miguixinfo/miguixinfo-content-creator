@@ -1,6 +1,8 @@
 """E04-REQ-02.8, 02.9, 02.10, INV-11 and INV-13: `mcc script validate` and the proof of a script."""
 
 import json
+import os
+import signal
 from pathlib import Path
 from typing import Any
 
@@ -149,6 +151,8 @@ WITHOUT_VOICE = {k: v for k, v in script().items() if k != "voice"}
         (voiced(single_take=1), "/voice/single_take"),
         (script(schema_version=2), "/schema_version"),
         (script(schema_version="1"), "/schema_version"),
+        (script(schema_version=True), "/schema_version"),
+        (script(schema_version=1.0), "/schema_version"),
         (script(title=""), "/title"),
         (script(title="x" * 201), "/title"),
         (script(paragraphs=[]), "/paragraphs"),
@@ -156,6 +160,8 @@ WITHOUT_VOICE = {k: v for k, v in script().items() if k != "voice"}
         (script(paragraphs=["Sí.", "sin punto"]), "/paragraphs/1"),
         (script(paragraphs=["Puntos…"]), "/paragraphs/0"),
         (script(paragraphs=["..."]), "/paragraphs/0"),
+        (script(paragraphs=["— ."]), "/paragraphs/0"),
+        (script(paragraphs=["Sí.", "¿—?"]), "/paragraphs/1"),
         (script(paragraphs=["Sí. "]), "/paragraphs/0"),
         (script(paragraphs=[" Sí."]), "/paragraphs/0"),
         (script(paragraphs=[""]), "/paragraphs/0"),
@@ -220,6 +226,37 @@ def test_a_script_that_cannot_be_read_is_refused(machine: Machine, kind: str) ->
         path.write_bytes(json.dumps(script(), ensure_ascii=False).encode("latin-1"))
 
     video.refused(machine, 3, "SCRIPT_INVALID", *validate(video_id))
+
+
+def test_a_pipe_in_the_place_of_the_script_does_not_block(tmp_path: Path) -> None:
+    os.mkfifo(tmp_path / "script.json")
+
+    def late(*_: object) -> None:
+        raise AssertionError("it is still waiting")
+
+    previous = signal.signal(signal.SIGALRM, late)
+    signal.alarm(5)
+    try:
+        with pytest.raises(CommandError) as refused:
+            ScriptFile().read(str(tmp_path.resolve()))
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+
+    assert refused.value.code == "SCRIPT_INVALID"
+
+
+def test_a_script_behind_a_link_to_a_folder_is_not_read(tmp_path: Path) -> None:
+    root = tmp_path.resolve()
+    (root / "other").mkdir()
+    write(root / "other" / "script.json", script())
+    (root / "video").symlink_to(root / "other")
+
+    with pytest.raises(CommandError) as refused:
+        ScriptFile().read(str(root / "video"))
+
+    assert refused.value.code == "SCRIPT_INVALID"
+    assert "enlace" in refused.value.message
 
 
 def test_a_video_of_another_project_is_not_found(machine: Machine) -> None:

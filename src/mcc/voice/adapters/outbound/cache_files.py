@@ -1,6 +1,7 @@
 """The voice cache: `shared/voice-cache/`, paid content that is added to and never changed."""
 
 import contextlib
+import fcntl
 import os
 import stat
 import tempfile
@@ -36,6 +37,8 @@ class FileVoiceCache:
         """
         path = self._folder / name
         try:
+            # Before and after: nothing is created through a link.
+            self._require_folder(path)
             self._folder.mkdir(parents=True, exist_ok=True)
             self._require_folder(path)
             handle, temporary = tempfile.mkstemp(dir=self._folder, prefix=f".{name}.")
@@ -98,10 +101,23 @@ def _add(temporary: Path, target: Path) -> bool:
         return False
     except OSError:
         # A file system without hard links: the voice is paid and still has to be kept.
+        return _add_locked(temporary, target)
+    return True
+
+
+def _add_locked(temporary: Path, target: Path) -> bool:
+    """Looking and renaming under a lock on the folder, so that only one writer wins. The
+    rename is atomic: a reader sees the whole file or none."""
+    handle = os.open(target.parent, os.O_RDONLY)
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX)
         if os.path.lexists(target):
             return False
         temporary.replace(target)
-    return True
+        return True
+    finally:
+        # Closing it releases the lock.
+        os.close(handle)
 
 
 def _sync(folder: Path) -> None:

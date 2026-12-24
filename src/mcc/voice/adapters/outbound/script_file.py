@@ -10,6 +10,7 @@ from typing import Annotated, Any, Final, Literal, Self
 from pydantic import (
     AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     StringConstraints,
@@ -65,6 +66,8 @@ def _safe(value: str) -> str:
 def _paragraph(value: str) -> str:
     if value[-1] not in CUT_SIGNS:
         raise _refuse(f"no termina en un signo de corte ({' '.join(CUT_SIGNS)})")
+    if not any(char.isalnum() for char in value):
+        raise _refuse("no tiene ninguna letra ni número")
     if PHRASE.search(value) is None:
         raise _refuse("no tiene ninguna frase")
     return value
@@ -124,6 +127,13 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
 
 
+def _integer(value: object) -> object:
+    # `true` and `1.0` equal 1 and would pass for it.
+    if type(value) is not int:
+        raise _refuse("no es un número entero")
+    return value
+
+
 class VoiceModel(_Strict):
     provider: Literal["elevenlabs"]
     voice_ref: Literal["fernando", "tony"]
@@ -143,7 +153,7 @@ class VoiceModel(_Strict):
 class ScriptModel(_Strict):
     """`script.json` of a video."""
 
-    schema_version: Literal[1]
+    schema_version: Annotated[Literal[1], BeforeValidator(_integer)]
     title: Text
     paragraphs: list[Paragraph] = Field(min_length=1, max_length=_MAX_PARAGRAPHS)
     voice: VoiceModel

@@ -3,7 +3,12 @@
 import base64
 import hashlib
 import json
+import multiprocessing
 import os
+import signal
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -253,4 +258,84 @@ def test_without_hard_links_the_voice_is_still_kept_and_nothing_replaced(
     assert cache.write(NAME, "Hola.", entry()) is True
     assert cache.write(NAME, "Hola.", json.dumps(body("Hola.", b"other")).encode()) is False
     assert (folder / NAME).read_bytes() == entry()
+    assert [path.name for path in folder.iterdir()] == [NAME]
+
+
+@contextmanager
+def within(seconds: int) -> Iterator[None]:
+    """Fails instead of hanging."""
+
+    def late(*_: object) -> None:
+        raise AssertionError("it is still waiting")
+
+    previous = signal.signal(signal.SIGALRM, late)
+    signal.alarm(seconds)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def test_a_pipe_in_the_place_of_an_entry_does_not_block(folder: Path) -> None:
+    folder.mkdir(parents=True)
+    os.mkfifo(folder / NAME)
+
+    with within(5), pytest.raises(CommandError) as refused:
+        FileVoiceCache(str(folder)).read(NAME, "Hola.")
+
+    assert refused.value.code == "VOICE_CACHE_INVALID"
+
+
+@pytest.mark.parametrize("missing", ["voice-cache", "below/voice-cache"])
+def test_nothing_is_created_through_a_link(tmp_path: Path, missing: str) -> None:
+    root = tmp_path.resolve()
+    (root / "outside").mkdir()
+    (root / "shared").symlink_to(root / "outside")
+
+    with pytest.raises(CommandError) as refused:
+        FileVoiceCache(str(root / "shared" / missing)).write(NAME, "Hola.", entry())
+
+    assert refused.value.code == "VOICE_CACHE_INVALID"
+    assert list((root / "outside").iterdir()) == []
+
+
+def _write_at_once(folder: str, number: int, start: Any, results: Any) -> None:
+    def link(source: object, target: object) -> None:
+        raise PermissionError("no hard links here")
+
+    exists = os.path.lexists
+
+    def slow(path: Any) -> bool:
+        # Widens the gap between looking and putting the file in place.
+        found = exists(path)
+        time.sleep(0.05)
+        return found
+
+    # Only this process: it is a fork of the tests.
+    patched = pytest.MonkeyPatch()
+    patched.setattr(os, "link", link)
+    patched.setattr(os.path, "lexists", slow)
+    body_ = json.dumps(body("Hola.", f"writer {number}".encode())).encode()
+    start.wait()
+    results.put((number, FileVoiceCache(folder).write(NAME, "Hola.", body_)))
+
+
+def test_without_hard_links_only_one_of_several_processes_writes(folder: Path) -> None:
+    context = multiprocessing.get_context("fork")
+    start, results = context.Barrier(6), context.Queue()
+    processes = [
+        context.Process(target=_write_at_once, args=(str(folder), number, start, results))
+        for number in range(6)
+    ]
+    for process in processes:
+        process.start()
+    for process in processes:
+        process.join(timeout=30)
+
+    outcomes = dict(results.get(timeout=5) for _ in processes)
+
+    (winner,) = [number for number, wrote in outcomes.items() if wrote]
+    voice = read_entry((folder / NAME).read_bytes(), "Hola.")
+    assert voice.audio == f"writer {winner}".encode()
     assert [path.name for path in folder.iterdir()] == [NAME]
