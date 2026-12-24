@@ -186,6 +186,26 @@ Consulta e índice (historia 2.8):
   (`MCC_STATE_DIR/index-<store_id>.sqlite`, o `null` si el almacén está vacío); `data.plan.rebuilds` en el ensayo.
 - Un `MCC_STATE_DIR` dentro del almacén da `WORK_DIR_NOT_USABLE`, igual que un índice que no se puede escribir.
 
+Importación del sistema antiguo (historia 2.9, `mcc.migration`; desaparece tras el relevo):
+
+- `migrate legacy --from <carpeta> [--dry-run]`. Lee `diario/RUTINA.md`, `diario/cola.json`,
+  `publicacion/publicados-instagram.json`, `cerebro/videos/*.json` y los MP4 que nombran; nunca escribe en la carpeta.
+  No hay `--actor`: los eventos van con `migration`.
+- `data`: `changed`, `source`, `project` y `account` (`outcome`: `created` o `existing`; la cuenta, además, `enabled`
+  y `runner`), `authorization` (`outcome`: `created`, `existing`, `revoked_kept`, `kept_archived` o
+  `not_in_source`; `source`), `budgets[]` (`provider`, `unit`, `outcome`), `videos[]`, `files_without_card[]` (MP4
+  de `diario/` que ninguna ficha usa) y, en el ensayo, `plan.creates`.
+- `videos[]`: `source` (la ficha) y `outcome`: `imported`, `existing`, `source_changed`, `kept_changed`, `conflict`
+  o `excluded`; los no excluidos llevan `status`, `publication` (`published`, `queued`, `sent_unknown` o `none`),
+  `video_id` (`null` en el ensayo de un vídeo nuevo), `folder`, `mp4` (`path`, `size_bytes`, `sha256` o `null`),
+  `reason` y `differences[]`. Un excluido lleva `reason` y, a veces, `field`; nunca el valor.
+- Cada excluido añade el aviso `RECORD_EXCLUDED` y la orden sale con 0. `LEGACY_SOURCE_INVALID` (3): falta o no se
+  entiende `RUTINA.md`, la cola o el registro de publicados. `SOURCE_OVERLAPS_STORE` (3): el almacén o una carpeta de
+  trabajo se cruzan con la carpeta antigua. En los dos casos no se escribe nada.
+- `video.json: legacy` de un vídeo importado: `source`, `publication`, `url`, `format`, `hook` y `video` (ruta del MP4
+  en la carpeta antigua). Evento nuevo: `video.imported` (`from: none`, `source`: la ficha).
+- `mcc.workspace.api` gana `write_roots`, `adopt_project` y `adopt_video`, que solo añaden lo que falta.
+
 **`renders/vNNN.json`**: `render_id`, `version`, `kind` (`preview` o `final`), `parent_render_id`, `profile`,
 `inputs[]` (`path`, `sha256`), `engine`, `tools` (nombre y versión), `width`, `height`, `fps`, `duration_s`,
 `loudness_lufs`, `size_bytes`, `sha256`, `created_at`, `host_id`.

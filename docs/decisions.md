@@ -190,6 +190,29 @@ posteriores están en
   - Un `store_id` que no sirva como nombre de archivo, o un almacén con proyectos y sin `store.json`, dan
     `MANIFEST_INVALID`.
 
+- 2026-12-24 — Historia 2.9, importar el sistema antiguo:
+  - La importación solo añade lo que falta. Un vídeo que ya existe nunca se reescribe: si `mcc` lo cambió
+    (`revision` mayor que 1) sale como `kept_changed`; si cambió el origen, como `source_changed`. Una autorización
+    retirada no se vuelve a conceder, un tope o un límite que ya estén no se sustituyen y una cuenta desasociada a mano
+    no se vuelve a asociar. Consecuencia: un vídeo que entró como `archived` porque faltaba su MP4 no se recupera al
+    repetir.
+  - El MP4 se copia (por trozos) a `renders/v001.mp4`: la aprobación solo vale sobre un archivo del vídeo. Se busca en
+    la ruta de la cola, en `diario/` y en la raíz con el nombre del registro de publicados, sin recorrer carpetas. Si
+    el registro tiene su huella y no coincide, no se toma (`mp4_differs_from_published`).
+  - Publicado o en cola y con MP4: `approved` con `standing`. Con MP4 pero ni publicado ni en cola, o sin autorización
+    vigente, o con el proyecto en pausa: `review`. Sin MP4: `archived`.
+  - La autorización y los topes llevan como fecha el día del encargo (00:00 en Madrid). Sin la frase del encargo en
+    `RUTINA.md` no se concede nada; sin las cifras no hay topes. El límite de 20 h sale de `cola.py` y es una
+    constante; la credencial de la cuenta se llama `INSTAGRAM_PRINCIPAL`.
+  - No se copian textos de publicación, identificadores de la red, contenedores ni notas de las fichas. Un título,
+    formato o gancho con forma de credencial excluye la ficha.
+  - El almacén puede estar dentro de `--from` solo en una carpeta vacía o que ya sea un almacén, fuera de `cerebro/`,
+    `diario/`, `estudio/` y `publicacion/`.
+  - **Obligatorio para E05, antes de activar la publicación:** los vídeos ya publicados entran como `approved` y todavía
+    sin `publications/`. Hay que importar las publicaciones (`legacy.publication` dice cuáles) antes de poner
+    `publishing.enabled`, o se publicarían otra vez (INV-7).
+  - Pendiente: la reserva (`reserva-*.mp4`) no tiene ficha y no entra; el informe la nombra.
+
 ## Resultados de spikes
 
 Cada spike añade aquí su fecha, lo que se probó, el resultado y la decisión que sale de él.

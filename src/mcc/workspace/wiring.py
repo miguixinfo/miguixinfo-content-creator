@@ -30,6 +30,7 @@ from mcc.workspace.adapters.outbound.machine import (
 from mcc.workspace.adapters.outbound.manifests import FileManifests, manifest_schemas
 from mcc.workspace.adapters.outbound.renders import FileRenders
 from mcc.workspace.application.accounts import Accounts
+from mcc.workspace.application.adoption import Adoption
 from mcc.workspace.application.approvals import Approvals
 from mcc.workspace.application.config import StoreCheck, Workspace, show_config
 from mcc.workspace.application.index import VideoIndex
@@ -42,6 +43,12 @@ from mcc.workspace.application.videos import (
     RecordedEvidence,
     Videos,
     check_videos,
+)
+from mcc.workspace.domain.adoption import (
+    AdoptedProject,
+    AdoptedVideo,
+    ProjectSeed,
+    VideoSeed,
 )
 from mcc.workspace.domain.approval import Approver, VideoApproval
 from mcc.workspace.domain.config import default_folders
@@ -59,6 +66,8 @@ CONFIG_FILE = Path(".config/mcc/config.toml")
 
 __all__ = [
     "account_commands",
+    "adopt_project",
+    "adopt_video",
     "asset_commands",
     "can_send",
     "config_commands",
@@ -71,6 +80,7 @@ __all__ = [
     "spending_limit",
     "video_approval",
     "video_commands",
+    "write_roots",
 ]
 
 
@@ -126,6 +136,30 @@ def _approvals() -> Approvals:
 
 def _video_index() -> VideoIndex:
     return VideoIndex(_projects(), SqliteIndex)
+
+
+def _adoption() -> Adoption:
+    return Adoption(
+        _projects(),
+        FileEventLog,
+        FileRenders(),
+        _new_video_id,
+        _new_render_id,
+        _new_event_id,
+        _now,
+    )
+
+
+def write_roots() -> tuple[str, tuple[str, ...]]:
+    return _adoption().write_roots()
+
+
+def adopt_project(seed: ProjectSeed, *, request_id: str, dry_run: bool) -> AdoptedProject:
+    return _adoption().project(seed, request_id, dry_run)
+
+
+def adopt_video(seed: VideoSeed, *, request_id: str, dry_run: bool) -> AdoptedVideo:
+    return _adoption().video(seed, request_id, dry_run)
 
 
 def index_commands() -> typer.Typer:

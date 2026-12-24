@@ -14,6 +14,7 @@ from mcc.cli.adapters.outbound.skill_folders import SkillFolders
 from mcc.cli.application.doctor import run_doctor
 from mcc.cli.application.skills import SkillLinksCheck, lint_skills
 from mcc.cli.application.version import report_version
+from mcc.migration import wiring as migration
 from mcc.shared.api import CommandResult, SchemaDocument
 from mcc.shared.wiring import contract_documents as shared_documents
 from mcc.shared.wiring import (
@@ -43,6 +44,7 @@ def create_app() -> typer.Typer:
             "asset": workspace.asset_commands(),
             "config": workspace.config_commands(),
             "index": workspace.index_commands(),
+            "migrate": migration.migrate_commands(),
             "project": workspace.project_commands(),
             "video": workspace.video_commands(),
         },

@@ -77,7 +77,7 @@ containers = ["mcc"]
 exhaustive = true
 layers = [
     "cli",
-    "(migration)",
+    "migration",
     "(brain) | (trends)",
     "(metrics)",
     "(publishing)",

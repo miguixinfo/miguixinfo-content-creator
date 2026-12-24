@@ -108,6 +108,12 @@
     },
     "RENDER_SUPERSEDED": {
       "exit_code": 5
+    },
+    "LEGACY_SOURCE_INVALID": {
+      "exit_code": 3
+    },
+    "SOURCE_OVERLAPS_STORE": {
+      "exit_code": 3
     }
   }
 }
