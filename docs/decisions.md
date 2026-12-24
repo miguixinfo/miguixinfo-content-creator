@@ -138,6 +138,29 @@ posteriores están en
     nombres inocentes como `author` o `keyword`: se prefiere rechazar de más.
   - Códigos nuevos: `VIDEO_NOT_FOUND` (salida 4), `EVIDENCE_MISSING` e `INVALID_FACT` (salida 3).
 
+- 2026-12-24 — Historia 2.7, aprobación ligada a la huella (pendiente de que el arquitecto confirme lo que añade a
+  contracts-outline.md):
+  - `video approve` exige `--render` con el render final que se ha visto. Sin él, un render registrado entre la
+    revisión y la orden quedaría aprobado sin que nadie lo viera. `--by` (`owner` o `standing`) también es
+    obligatorio.
+  - La huella la calcula `mcc` del archivo al aprobar y otra vez en cada `video_approval`. Los archivos solo se
+    abren para leer, por trozos, y nunca a través de un enlace.
+  - `renders[]` gana `kind` (obligatorio: hasta ahora ninguna orden escribía entradas) y `video.json` gana
+    `decisions[]` (opcional). `schema_version` sigue en 1. El historial de decisiones va en el manifiesto porque un
+    evento puede perderse.
+  - Aprobar o rechazar lo que no está en `review` sale con código 5, también al repetir la orden: E02-REQ-05.6 se
+    antepone a la repetición sin cambios de AD-4. Registrar otra vez el mismo render sí es repetir.
+  - `standing` usa la misma regla que `publishing_approval` (decisión de la historia 2.5) sobre alguna cuenta del
+    proyecto. Como aún no hay orden que active la publicación, hoy solo pasa con una cuenta activada a mano. Retirar
+    la autorización invalida la aprobación que salió de ella.
+  - En un proyecto en pausa Miguel puede aprobar y rechazar, pero `video_approval` responde que no hasta que se
+    reanude. Uno archivado no admite decisiones ni renders.
+  - Un render final nuevo solo cambia el estado de un vídeo `approved`; en los demás se registra sin moverlo, para
+    no saltarse el control de calidad. `transition approved review` sigue rechazado.
+  - Códigos nuevos: `AUTHORIZATION_REQUIRED` (salida 6), `RENDER_NOT_FOUND` (4), `RENDER_UNREADABLE` (3),
+    `RENDER_CHANGED` y `RENDER_SUPERSEDED` (5).
+  - Límite conocido: quien edite a mano el archivo, `renders[]`, `approval` y `decisions[]` a la vez no se detecta.
+
 ## Resultados de spikes
 
 Cada spike añade aquí su fecha, lo que se probó, el resultado y la decisión que sale de él.

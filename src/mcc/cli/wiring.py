@@ -40,6 +40,7 @@ def create_app() -> typer.Typer:
         lint,
         {
             "account": workspace.account_commands(),
+            "asset": workspace.asset_commands(),
             "config": workspace.config_commands(),
             "project": workspace.project_commands(),
             "video": workspace.video_commands(),

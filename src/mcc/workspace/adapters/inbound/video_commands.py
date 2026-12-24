@@ -8,6 +8,7 @@ import typer
 from mcc.shared.api import Actor, CommandResult
 from mcc.workspace.application.permissions import Order
 from mcc.workspace.application.videos import Fact
+from mcc.workspace.domain.approval import Approver
 from mcc.workspace.domain.video import Aspect, LengthClass, NewVideo, VideoKind, VideoStatus
 
 VideoId = Annotated[str, typer.Argument(help="Identificador `vid_…` del vídeo.")]
@@ -22,6 +23,8 @@ def video_app(
     transition: Callable[[Order, str, VideoStatus], CommandResult],
     add_fact: Callable[[Order, str, Fact], CommandResult],
     set_hypothesis: Callable[[Order, str, str, str], CommandResult],
+    approve: Callable[[Order, str, str, Approver, str | None], CommandResult],
+    reject: Callable[[Order, str, str], CommandResult],
 ) -> typer.Typer:
     app = typer.Typer(rich_markup_mode=None, help="Vídeos de un proyecto.")
 
@@ -140,6 +143,38 @@ def video_app(
         order = Order(project_id, actor, _request_id(context), dry_run)
         fact = Fact(claim, tuple(url or ()), tuple(date or ()), checked_by)
         return add_fact(order, video_id, fact)
+
+    @app.command("approve")
+    def approve_command(
+        context: typer.Context,
+        video_id: VideoId,
+        project_id: ProjectId,
+        render_id: Annotated[
+            str, typer.Option("--render", help="`rnd_…` del render final que se ha visto.")
+        ],
+        approver: Annotated[Approver, typer.Option("--by", help="De quién es el permiso.")],
+        source: Annotated[
+            str | None, typer.Option("--source", help="Dónde lo dio Miguel; con `owner`.")
+        ] = None,
+        actor: Author = Actor.AGENT,
+        dry_run: DryRun = False,
+    ) -> CommandResult:
+        """Aprueba el render final que se ha visto de un vídeo en revisión."""
+        order = Order(project_id, actor, _request_id(context), dry_run)
+        return approve(order, video_id, render_id, approver, source)
+
+    @app.command("reject")
+    def reject_command(
+        context: typer.Context,
+        video_id: VideoId,
+        project_id: ProjectId,
+        reason: Annotated[str, typer.Option("--reason", help="Por qué se rechaza.")],
+        actor: Author = Actor.AGENT,
+        dry_run: DryRun = False,
+    ) -> CommandResult:
+        """Rechaza un vídeo en revisión, con su motivo."""
+        order = Order(project_id, actor, _request_id(context), dry_run)
+        return reject(order, video_id, reason)
 
     return app
 

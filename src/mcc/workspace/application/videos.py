@@ -101,9 +101,30 @@ class Fact:
     checked_by: str | None
 
 
-# The new document and the event that records it, decided from the manifest just read;
+@dataclass(frozen=True)
+class Reading:
+    """What a change is decided from, all read while the turn is held."""
+
+    manifests: Manifests
+    project: Document
+    folder: ManifestStore
+    video: Document
+
+
+@dataclass(frozen=True)
+class Change:
+    """The new document and what its event says."""
+
+    document: Document
+    event_type: str
+    before: str
+    after: str
+    source: str | None = None
+    reason: str | None = None
+
+
 # None when nothing would change.
-Decision = Callable[[Document], tuple[Document, str, str, str, str | None] | None]
+Decision = Callable[[Reading], Change | None]
 
 
 @dataclass(frozen=True)
@@ -149,7 +170,7 @@ class Videos:
                     )
                 document = existing
             else:
-                _require_not_archived(new.project_id, project)
+                require_not_archived(new.project_id, project)
                 if order.dry_run:
                     folder.check(VIDEO_FILE, document)
                 else:
@@ -167,11 +188,11 @@ class Videos:
         return CommandResult(data=data, text=text, warnings=sync_warnings(*written))
 
     def show(self, project_id: str, video_id: str) -> CommandResult:
-        _require_video_id(video_id)
+        require_video_id(video_id)
         manifests, _ = self.projects.open_project(project_id, writes=False)
         manifests.root().read(STORE_FILE)
         project = self.projects.snapshot(manifests.project(project_id), project_id).document
-        folder, snapshot = _find(manifests, project_id, video_id, project["kind"])
+        folder, snapshot = find(manifests, project_id, video_id, project["kind"])
         path = folder.path("")
         lines = [f"{key}: {value}" for key, value in snapshot.document.items()]
         return CommandResult(
@@ -180,7 +201,8 @@ class Videos:
         )
 
     def transition(self, order: Order, video_id: str, target: VideoStatus) -> CommandResult:
-        def decide(video: Document) -> tuple[Document, str, str, str, str | None] | None:
+        def decide(reading: Reading) -> Change | None:
+            video = reading.video
             current = VideoStatus(video["status"])
             # Asking for what is already there is not a change (AD-4).
             if current == target:
@@ -198,9 +220,9 @@ class Videos:
                     )
                 raise _missing(evidence, current, target, hint)
             document = video | {"status": target.value}
-            return document, STATUS_EVENTS[target], current, target, None
+            return Change(document, STATUS_EVENTS[target], current, target)
 
-        data, warnings, before = self._change(order, video_id, decide)
+        data, warnings, before = self.change(order, video_id, decide)
         if order.dry_run:
             data["plan"] = {"from": before, "to": target.value}
         if before == target:
@@ -218,7 +240,8 @@ class Videos:
         _check_hypothesis(learning_id, variable)
         wanted = {"learning_id": learning_id, "variable": variable}
 
-        def decide(video: Document) -> tuple[Document, str, str, str, str | None] | None:
+        def decide(reading: Reading) -> Change | None:
+            video = reading.video
             experiment = video["experiment"] or {"format": None, "hook": None}
             if experiment | wanted == video["experiment"]:
                 return None
@@ -231,9 +254,9 @@ class Videos:
                     details={"from": status, "allowed": []},
                 )
             document = video | {"experiment": experiment | wanted}
-            return document, HYPOTHESIS_SET, status, status, None
+            return Change(document, HYPOTHESIS_SET, status, status)
 
-        data, warnings, _ = self._change(order, video_id, decide)
+        data, warnings, _ = self.change(order, video_id, decide)
         if order.dry_run:
             data["plan"] = {"experiment": wanted}
         text = "Hipótesis registrada." if data["changed"] else "No se ha escrito nada."
@@ -242,7 +265,8 @@ class Videos:
     def add_fact(self, order: Order, video_id: str, fact: Fact) -> CommandResult:
         entry = _fact_entry(fact, datetime.now(UTC))
 
-        def decide(video: Document) -> tuple[Document, str, str, str, str | None] | None:
+        def decide(reading: Reading) -> Change | None:
+            video = reading.video
             if entry in video["facts"]:
                 return None
             status = video["status"]
@@ -254,20 +278,20 @@ class Videos:
                     details={"from": status, "allowed": []},
                 )
             document = video | {"facts": [*video["facts"], entry]}
-            return document, FACT_ADDED, status, status, fact.urls[0]
+            return Change(document, FACT_ADDED, status, status, fact.urls[0])
 
-        data, warnings, _ = self._change(order, video_id, decide)
+        data, warnings, _ = self.change(order, video_id, decide)
         text = "Dato registrado." if data["changed"] else "No se ha escrito nada."
         return CommandResult(data=data, text=text, warnings=warnings)
 
-    def _change(
+    def change(
         self, order: Order, video_id: str, decide: Decision
     ) -> tuple[Document, tuple[WarningInfo, ...], str]:
         """Read, decide, replace only if still the one read, and record it.
 
         Returns the data of the answer, its warnings and the status that was read.
         """
-        _require_video_id(video_id)
+        require_video_id(video_id)
         project_id, dry_run = order.project_id, order.dry_run
         manifests, settings = self.projects.open_project(project_id, writes=not dry_run)
         manifests.root().read(STORE_FILE)
@@ -276,13 +300,12 @@ class Videos:
         changed = False
         with self._turn(order, settings, project_store):
             project = self.projects.snapshot(project_store, project_id).document
-            folder, snapshot = _find(manifests, project_id, video_id, project["kind"])
+            folder, snapshot = find(manifests, project_id, video_id, project["kind"])
             document = snapshot.document
             before: str = document["status"]
-            if decided := decide(document):
-                _require_not_archived(project_id, project)
-                document, event_type, from_state, to_state, source = decided
-                document = document | {"revision": snapshot.document["revision"] + 1}
+            if decided := decide(Reading(manifests, project, folder, document)):
+                require_not_archived(project_id, project)
+                document = decided.document | {"revision": snapshot.document["revision"] + 1}
                 if dry_run:
                     folder.check(VIDEO_FILE, document)
                 else:
@@ -295,12 +318,13 @@ class Videos:
                         at=self.now(),
                         host_id=host_id,
                         actor=order.actor,
-                        type=event_type,
+                        type=decided.event_type,
                         subject_id=video_id,
-                        from_state=from_state,
-                        to_state=to_state,
+                        from_state=decided.before,
+                        to_state=decided.after,
                         request_id=order.request_id,
-                        source=source,
+                        reason=decided.reason,
+                        source=decided.source,
                     )
                     log = self.events(project_store.path(""))
                     warnings = sync_warnings(written) + record(log, event)
@@ -328,9 +352,9 @@ def check_videos(
         return items, [error]
     for name in names:
         try:
-            folder, snapshot = _load_video(manifests, project_id, name, project_kind)
+            folder, snapshot = load_video(manifests, project_id, name, project_kind)
             if snapshot.document["id"] in seen:
-                raise _duplicate(folder)
+                raise duplicate(folder)
         except CommandError as error:
             failures.append(error)
             continue
@@ -339,7 +363,7 @@ def check_videos(
     return items, failures
 
 
-def _find(
+def find(
     manifests: Manifests, project_id: str, video_id: str, project_kind: str
 ) -> tuple[ManifestStore, Snapshot]:
     """The video of this project with that identifier (INV-13.2).
@@ -349,11 +373,11 @@ def _find(
     """
     found: list[tuple[ManifestStore, Snapshot]] = []
     for name in manifests.video_folders(project_id):
-        folder, snapshot = _load_video(manifests, project_id, name, project_kind)
+        folder, snapshot = load_video(manifests, project_id, name, project_kind)
         if snapshot.document["id"] == video_id:
             found.append((folder, snapshot))
     if len(found) > 1:
-        raise _duplicate(found[1][0])
+        raise duplicate(found[1][0])
     if not found:
         raise CommandError(
             VIDEO_NOT_FOUND,
@@ -364,13 +388,13 @@ def _find(
     return found[0]
 
 
-def _load_video(
+def load_video(
     manifests: Manifests, project_id: str, name: str, project_kind: str
 ) -> tuple[ManifestStore, Snapshot]:
     folder = manifests.video(project_id, name)
     snapshot = folder.load(VIDEO_FILE)
     if snapshot is None:
-        raise _folder_problem(folder, "video.json", "no se puede leer")
+        raise folder_problem(folder, "video.json", "no se puede leer")
     _require_own_folder(folder, snapshot.document, project_id, name, project_kind)
     return folder, snapshot
 
@@ -380,19 +404,19 @@ def _require_own_folder(
 ) -> None:
     """That the manifest belongs where it is: its project, its folder and its kind."""
     if video["project_id"] != project_id:
-        raise _folder_problem(folder, "project_id", "no es el proyecto de su carpeta")
+        raise folder_problem(folder, "project_id", "no es el proyecto de su carpeta")
     date = name[:8]
     if not is_folder_date(date) or name != folder_name(date, video["slug"]):
-        raise _folder_problem(folder, "slug", "la carpeta no es `<aaaammdd>-<slug>`")
+        raise folder_problem(folder, "slug", "la carpeta no es `<aaaammdd>-<slug>`")
     if not is_kind_of_project(project_kind, video["kind"]):
-        raise _folder_problem(folder, "kind", f"el proyecto es `{project_kind}`")
+        raise folder_problem(folder, "kind", f"el proyecto es `{project_kind}`")
 
 
-def _duplicate(folder: ManifestStore) -> CommandError:
-    return _folder_problem(folder, "id", "hay otro vídeo con el mismo identificador")
+def duplicate(folder: ManifestStore) -> CommandError:
+    return folder_problem(folder, "id", "hay otro vídeo con el mismo identificador")
 
 
-def _folder_problem(folder: ManifestStore, field: str, reason: str) -> CommandError:
+def folder_problem(folder: ManifestStore, field: str, reason: str) -> CommandError:
     path = folder.path(VIDEO_FILE)
     return CommandError(
         MANIFEST_INVALID,
@@ -437,7 +461,7 @@ def _missing(
     )
 
 
-def _require_not_archived(project_id: str, project: Document) -> None:
+def require_not_archived(project_id: str, project: Document) -> None:
     if project["status"] == Status.ARCHIVED:
         raise CommandError(
             INVALID_TRANSITION,
@@ -447,7 +471,7 @@ def _require_not_archived(project_id: str, project: Document) -> None:
         )
 
 
-def _require_video_id(video_id: str) -> None:
+def require_video_id(video_id: str) -> None:
     # The value is not repeated: it could be a secret typed in the wrong place.
     if not is_video_id(video_id):
         raise CommandError(

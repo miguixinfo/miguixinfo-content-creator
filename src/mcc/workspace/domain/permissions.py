@@ -277,6 +277,23 @@ class PublishingApproval:
         return not self.allowed
 
 
+def _covering(
+    project: Mapping[str, Any], account_id: str, video_format: str | None
+) -> list[Mapping[str, Any]]:
+    """The authorizations in force for the account that cover the format."""
+    return [
+        e
+        for e in _in_force(project["authorizations"], account_id)
+        if EVERY_FORMAT in e["scope"] or video_format in e["scope"]
+    ]
+
+
+def standing_source(project: Mapping[str, Any], account_id: str, video_format: str | None) -> str:
+    """Where the permission comes from; only for an account that `publishing_approval` allows."""
+    source: str = _covering(project, account_id, video_format)[-1]["source"]
+    return source
+
+
 def publishing_approval(
     project: Mapping[str, Any],
     account: Mapping[str, Any],
@@ -293,11 +310,7 @@ def publishing_approval(
         return PublishingApproval(Refusal.CREDENTIAL_INVALID)
     if not known_timezone:
         return PublishingApproval(Refusal.TIMEZONE_INVALID)
-    covering = [
-        e
-        for e in _in_force(project["authorizations"], account["account_id"])
-        if EVERY_FORMAT in e["scope"] or video_format in e["scope"]
-    ]
+    covering = _covering(project, account["account_id"], video_format)
     # Should two disagree, the one that asks Miguel wins.
     standing = bool(covering) and all(e["mode"] == Mode.STANDING for e in covering)
     return PublishingApproval(None if standing else Refusal.NO_STANDING_AUTHORIZATION)

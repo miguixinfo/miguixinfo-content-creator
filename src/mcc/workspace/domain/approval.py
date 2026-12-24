@@ -1,0 +1,130 @@
+"""Renders, and the approval of exactly the one that was seen (E02-REQ-05, AD-9, INV-6)."""
+
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+from pathlib import PurePosixPath
+from typing import Any, Final
+
+# The only folder of a video that holds renders (AD-18).
+RENDERS: Final = "renders"
+RENDER_ID_PATTERN: Final = r"^rnd_[0-9A-HJKMNP-TV-Z]{26}$"
+
+
+class RenderKind(StrEnum):
+    PREVIEW = "preview"
+    FINAL = "final"
+
+
+class Approver(StrEnum):
+    """Whose permission an approval is: Miguel's word or a standing authorization."""
+
+    OWNER = "owner"
+    STANDING = "standing"
+
+
+class ApprovalRefusal(StrEnum):
+    """Why a video does not count as approved; the blocks of sending keep their own values."""
+
+    STORE_PAUSED = "store_paused"
+    PROJECT_PAUSED = "project_paused"
+    PROJECT_ARCHIVED = "project_archived"
+    NOT_APPROVED = "not_approved"
+    APPROVAL_MISMATCH = "approval_mismatch"
+    NO_STANDING_AUTHORIZATION = "no_standing_authorization"
+    RENDER_MISSING = "render_missing"
+    RENDER_OUTSIDE = "render_outside"
+    RENDER_UNREADABLE = "render_unreadable"
+    RENDER_CHANGED = "render_changed"
+
+
+@dataclass(frozen=True)
+class VideoApproval:
+    """Allowed only if `reason` is None; only then is there a file to use."""
+
+    reason: ApprovalRefusal | None
+    render_id: str | None = None
+    sha256: str | None = None
+    path: str | None = None
+
+    @property
+    def allowed(self) -> bool:
+        return self.reason is None
+
+
+def is_render_id(value: str) -> bool:
+    return re.fullmatch(RENDER_ID_PATTERN, value) is not None
+
+
+def render_path(value: str) -> str | None:
+    """`renders/…` written one way only; None if it may lead anywhere else."""
+    path = PurePosixPath(value)
+    if "\0" in value or path.is_absolute() or ".." in path.parts:
+        return None
+    if len(path.parts) < 2 or path.parts[0] != RENDERS:
+        return None
+    return path.as_posix()
+
+
+def current_final(renders: Sequence[Mapping[str, Any]]) -> Mapping[str, Any] | None:
+    """The final render with the highest version: the only one that can be approved."""
+    finals = [r for r in renders if r["kind"] == RenderKind.FINAL]
+    return max(finals, key=lambda r: r["version"], default=None)
+
+
+def next_version(renders: Sequence[Mapping[str, Any]]) -> int:
+    return max((r["version"] for r in renders), default=0) + 1
+
+
+def decision(
+    verdict: str,
+    at: str,
+    actor: str | None,
+    render_id: str | None,
+    sha256: str | None,
+    *,
+    approved_by: str | None = None,
+    source: str | None = None,
+    reason: str | None = None,
+) -> dict[str, Any]:
+    """One entry of `decisions[]`."""
+    return {
+        "decision": verdict,
+        "at": at,
+        "actor": actor,
+        "render_id": render_id,
+        "sha256": sha256,
+        "approved_by": approved_by,
+        "source": source,
+        "reason": reason,
+    }
+
+
+def with_earlier_approval(video: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """`decisions[]`, holding the approval that is about to be withdrawn.
+
+    One written by hand or imported may not be there yet.
+    """
+    decisions: list[dict[str, Any]] = list(video.get("decisions", []))
+    approval = video["approval"]
+    if approval is None:
+        return decisions
+    kept = any(
+        d["decision"] == "approved"
+        and (d["render_id"], d["sha256"], d["at"])
+        == (approval["render_id"], approval["sha256"], approval["approved_at"])
+        for d in decisions
+    )
+    if kept:
+        return decisions
+    entry = decision(
+        "approved",
+        approval["approved_at"],
+        None,
+        approval["render_id"],
+        approval["sha256"],
+        approved_by=approval["approved_by"],
+        source=approval["source"],
+    )
+    return [*decisions, entry]
