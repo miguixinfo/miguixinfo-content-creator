@@ -118,5 +118,10 @@ Los requisitos son literales del PRD; la PO solo añade la etiqueta `(OKR-N)` al
 - Open question: OQ-4, ¿cuántos días dura la prueba en paralelo? Valor de trabajo: 7. La cierra Miguel antes del relevo.
 - Open question: OQ-5, ¿está creado el canal de YouTube y con qué cuenta? Valor de trabajo: E05 se cierra con Instagram y deja YouTube probado en ensayo. La cierra Miguel.
 - Open question: OQ-6, ¿qué segunda cuenta o nicho se prueba? Valor de trabajo: un proyecto de prueba sin publicar. La cierra Miguel.
-- Open question: OQ-13, ¿se mide también a 1 y 24 horas? Valor de trabajo: no. La cierra la PO al refinar esta épica.
+- Decision: 2026-12-24. OQ-13: no se mide a 1 ni a 24 horas; se mantienen 2, 7 y 28 días.
 - Open question: OQ-14, ¿puede Miguel añadir `instagram_manage_insights` a la credencial de Meta? Valor de trabajo: se miden me gusta y comentarios. La cierra Miguel, cuanto antes.
+- Decision: 2026-12-24. Una cuenta solo se enciende con `mcc publish enable`, que nace en la historia 10 y se ejecuta con el sí de Miguel para esa cuenta. Ninguna otra historia activa `publishing.enabled`.
+- Decision: 2026-12-24. La historia 8 pasa a `hitl: true`: Miguel da el sí para empezar la prueba en paralelo.
+- Decision: 2026-12-24. En la prueba en paralelo el ensayo diario no usa la red. Contra la cuenta real se hace un solo ensayo de subida, porque Meta bloqueó la aplicación el 2026-12-23 tras unos 15 en dos días. La arquitectura (fase 3) pide `prepare` cada día; el arquitecto debe corregirla.
+- Decision: 2026-12-24. Toda llamada real a una red pide `--execute`, también las de solo lectura.
+- Assumption: las historias añaden órdenes que contracts-outline.md no nombra: `publish enable` y `disable`, `account set-limits`, `video set-reserve`, `migrate shadow-run` y `migrate relief-check`. El arquitecto las confirma.
