@@ -538,7 +538,13 @@ Con esas cifras se ajusta la espera de AD-14.
     que falló, como pide E04-REQ-12.1, aunque lo anterior siga contado; `retryable` `false` dice que no se repita solo.
   - Los turnos son `flock` en `MCC_STATE_DIR`: uno por vídeo (espera 900 s) y uno por entrada de la caché (360 s).
     Solo valen en una máquina.
-  - Si el disco se llena entre la comprobación y el guardado, la voz pagada se pierde; el gasto queda anotado.
+  - Si la voz pagada no se puede guardar en la caché (disco lleno, enlace), el error lo dice, `spent_credits` la
+    cuenta y `retryable` es `false`. Como último recurso la respuesta se escribe en
+    `videos/<v>/voice/unstored-<request_id>-<entrada>` (`details.recovery_path`); puesta a mano con el nombre de su
+    entrada no se vuelve a pagar. Si tampoco se puede, se pierde y repetirla la vuelve a pagar. La copia no se borra
+    ni se usa sola.
+  - Antes de pagar, `voice take --execute` y `mcc doctor` miden y limitan una señal de prueba con la cadena exacta.
+  - Un audio decodificado más corto que el último tiempo de sus letras es `VOICE_CACHE_INVALID`.
   - Cada párrafo va con `previous_text` y `next_text`, como en `voz.py`; no entran en la clave.
   - ffmpeg solo lee su entrada estándar (`-protocol_whitelist pipe`), el MP3 se fuerza (`-f mp3`), corre sin
     *shell*, con 300 s de límite, entorno mínimo y hasta 30 minutos de audio. Mismos bytes solo con la misma versión
@@ -546,11 +552,14 @@ Con esas cifras se ajusta la espera de AD-14.
   - Si la voz es silencio no se inventa ganancia (`voz.py` le sumaría unos 56 dB).
   - **Comprobado** (2026-12-24, sobre una copia en `/tmp` de la caché, sin proveedor): en los guiones 10, 11, 12, 20,
     21 y 22 todo sale de la caché, 0 créditos, y `timings.json` y el WAV son iguales a los de `voz.py`, byte a byte.
-  - **Pendiente:** con el algoritmo actual el pico real medido va de -1,3 a -0,8 dBTP, por encima de los -1,5 dBTP de
-    la arquitectura (el limitador actúa sobre el pico de muestra). No se cambia aquí: la clave es no alterar lo que
-    ya suena (AD-28). Lo tiene que resolver la historia del render final o el perfil de salida.
-  - CI: el trabajo `python` instala ffmpeg (aprobado por Miguel para esta historia). `macos-weekly` no se toca: allí
-    los tests de audio fallarán hasta que se le añada ffmpeg.
+  - **Decisión abierta (Miguel o el arquitecto):** con el algoritmo actual el pico real medido va de **-1,3 a
+    -0,8 dBTP** en los seis guiones heredados y es de **0,0 dBTP** en un guion sintético de tres párrafos, frente a los
+    **-1,5 dBTP** de la arquitectura; el volumen queda entre -14,3 y -14,0 LUFS. El limitador actúa sobre el pico de
+    muestra. El mapa de migración dice «Mismo algoritmo» (AD-28) y la historia del render final falla por encima de
+    -1,0 dBTP, así que ese render puede fallar con esta voz. El algoritmo no se cambia en esta PR.
+  - CI: el trabajo `python` instala ffmpeg (aprobado por Miguel para esta historia). `macos-weekly.yml` no instala
+    ffmpeg: la ejecución semanal en macOS **fallará en los tests de audio** hasta que Miguel apruebe añadirlo (ruta
+    protegida, no se toca aquí).
 
 ### SP-14 — ElevenLabs con httpx a través del proxy de la nube (2026-12-24)
 

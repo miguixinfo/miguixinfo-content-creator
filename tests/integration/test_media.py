@@ -208,3 +208,31 @@ def test_the_studio_profile_names_what_is_missing(
 
     assert code == 7
     assert document["error"]["details"]["missing"] == missing
+
+
+def test_a_filter_that_does_not_run_is_found_by_trying_it(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Listed by name and yet unable to run, as an old `alimiter` without `latency`."""
+    listed = "\n".join(f" ..C {name} A->A x" for name in ("alimiter", "ebur128", "volume"))
+    stub = tmp_path / "ffmpeg"
+    stub.write_text(
+        "#!/bin/sh\n"
+        'case "$*" in\n'
+        f"  *-filters*) echo '{listed}' ;;\n"
+        "  *latency=1*) exit 1 ;;\n"
+        f'  *) exec "{ffmpeg()}" "$@" ;;\n'
+        "esac\n",
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+
+    with pytest.raises(CommandError) as raised:
+        audio_tool().require()
+    code, document = doctor(capsys)
+
+    assert raised.value.code == "AUDIO_TOOL_FAILED"
+    assert "No se ha pagado" in raised.value.hint
+    assert code == 7
+    assert document["error"]["details"]["missing"] == ["ffmpeg-filters"]

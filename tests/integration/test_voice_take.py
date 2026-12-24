@@ -5,14 +5,18 @@ ElevenLabs.
 """
 
 import base64
+import errno
 import hashlib
 import io
 import json
 import multiprocessing
+import shutil
+import tempfile
 import time
 import wave
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from multiprocessing.queues import Queue
+from multiprocessing.synchronize import Event
 from pathlib import Path
 from typing import Any
 
@@ -470,13 +474,18 @@ def test_without_room_to_store_nothing_is_reserved_or_sent(
 ) -> None:
     """E04-REQ-12.3. As a function, since these tests may run as root."""
 
-    def read_only(*args: object, **kwargs: object) -> None:
-        raise PermissionError("read only")
-
     fake = serve()
-    video_id, _ = new(machine)
+    video_id, folder = new(machine)
     budget(machine)
-    # After the setup: `tempfile` is one module for the whole process.
+    # `tempfile` is one module for the whole process: only the folder under test fails.
+    refused = cached(machine) if where is cache_files else folder / "voice"
+    real = tempfile.mkstemp
+
+    def read_only(*args: Any, **kwargs: Any) -> tuple[int, str]:
+        if kwargs.get("dir") == refused:
+            raise PermissionError("read only")
+        return real(*args, **kwargs)
+
     monkeypatch.setattr(where.tempfile, "mkstemp", read_only)
 
     failed(machine, 3, "CONTENT_ROOT_NOT_WRITABLE", *take(video_id, "--execute"))
@@ -531,6 +540,138 @@ def test_without_ffmpeg_nothing_is_paid(
     assert fake.requests == [] and not (machine.folder("uno") / "spend").exists()
 
 
+# A paid voice that cannot be stored.
+
+
+def full_disk(monkeypatch: pytest.MonkeyPatch) -> None:
+    def full(*args: object) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(cache_files, "_add", full)
+
+
+def paid_and_not_stored(document: dict[str, Any], spent: int) -> str:
+    data, error = document["data"], document["error"]
+    assert (data["changed"], data["spent_credits"]) == (True, spent), document
+    assert error["retryable"] is False
+    assert "pagada y no guardada" in error["hint"].lower()
+    assert "repetirla la vuelve a pagar" in error["hint"]
+    assert "No se ha pagado" not in json.dumps(document, ensure_ascii=False)
+    hint: str = error["hint"]
+    return hint
+
+
+def test_a_paid_voice_on_a_full_disk_is_counted_and_a_copy_is_left_to_recover(
+    machine: Machine, serve: Serve, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = serve()
+    video_id, folder = new(machine)
+    budget(machine)
+    with monkeypatch.context() as patch:
+        full_disk(patch)
+        document = failed(machine, 3, "CONTENT_ROOT_NOT_WRITABLE", *take(video_id, "--execute"))
+
+    hint = paid_and_not_stored(document, 7)
+    copy = Path(document["error"]["details"]["recovery_path"])
+    assert copy.parent == folder / "voice" and str(copy) in hint
+    stored = json.loads(copy.read_bytes())
+    assert base64.b64decode(stored["audio_base64"]) == tone()
+
+    copy.rename(cached(machine) / name_of(PARAGRAPHS[0]))
+    machine.ok(*take(video_id, "--execute"))
+
+    assert [spoken(r) for r in fake.requests] == PARAGRAPHS
+
+
+def test_a_paid_voice_with_no_room_for_a_copy_says_so(
+    machine: Machine, serve: Serve, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(*args: object) -> bool:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    full_disk(monkeypatch)
+    monkeypatch.setattr(take_files.VoiceFolder, "write", full)
+    serve()
+    video_id, _ = new(machine)
+    budget(machine)
+
+    document = failed(machine, 3, "CONTENT_ROOT_NOT_WRITABLE", *take(video_id, "--execute"))
+
+    hint = paid_and_not_stored(document, 7)
+    assert "No se ha podido dejar una copia" in hint
+    assert "recovery_path" not in document["error"]["details"]
+
+
+def test_a_cache_that_becomes_a_link_during_the_call_is_not_said_to_be_free(
+    machine: Machine, serve: Serve, tmp_path: Path
+) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        shutil.rmtree(cached(machine))
+        cached(machine).symlink_to(outside)
+        return voice_of(spoken(request))
+
+    serve(answer)
+    video_id, _ = new(machine)
+    budget(machine)
+
+    document = failed(machine, 3, "VOICE_CACHE_INVALID", *take(video_id, "--execute"))
+
+    paid_and_not_stored(document, 7)
+    assert list(outside.iterdir()) == []
+
+
+def test_a_broken_voice_found_after_paying_another_is_not_said_to_be_free(
+    machine: Machine, serve: Serve
+) -> None:
+    def answer(request: httpx.Request) -> httpx.Response:
+        keep(machine, PARAGRAPHS[1], b"{")
+        return voice_of(spoken(request))
+
+    serve(answer)
+    video_id, _ = new(machine)
+    budget(machine)
+
+    document = failed(machine, 3, "VOICE_CACHE_INVALID", *take(video_id, "--execute"))
+
+    assert document["data"]["spent_credits"] == 7
+    assert "No se ha pagado" not in document["error"]["hint"]
+    assert "7 créditos" in document["error"]["hint"]
+
+
+def test_an_answer_without_its_cost_counts_what_was_reserved(
+    machine: Machine, serve: Serve
+) -> None:
+    serve(lambda request: httpx.Response(200, json=body(spoken(request), tone())))
+    video_id, _ = new(machine, ["Hola a todos."])
+    budget(machine)
+
+    data = machine.ok(*take(video_id, "--execute"))["data"]
+
+    assert data["spent_credits"] == len("Hola a todos.")
+
+
+def test_the_warnings_of_what_was_paid_are_kept_when_a_later_call_fails(
+    machine: Machine, serve: Serve
+) -> None:
+    def answer(request: httpx.Request) -> httpx.Response:
+        if spoken(request) == PARAGRAPHS[0]:
+            return voice_of(spoken(request), cost="90")
+        return httpx.Response(503)
+
+    serve(answer)
+    video_id, _ = new(machine)
+    budget(machine)
+
+    document = failed(machine, 8, "PROVIDER_UNAVAILABLE", *take(video_id, "--execute"))
+
+    assert "SPEND_OVERRUN" in document["error"]["details"]["warnings"]
+    assert "74" in document["error"]["hint"]
+    assert document["data"]["spent_credits"] == 90
+
+
 # A stored voice that cannot be used.
 
 CUT = b'{"audio_base64": "AA'
@@ -567,6 +708,26 @@ def test_a_paid_answer_that_is_no_audio_is_kept_and_never_paid_again(
 
     assert len(fake.requests) == 1 and first["data"]["spent_credits"] == 7
     assert "Se ha pagado" in first["error"]["hint"]
+
+
+@pytest.mark.parametrize("stored", [True, False], ids=["stored", "just-paid"])
+def test_an_audio_shorter_than_its_times_is_refused_and_left_as_it_is(
+    machine: Machine, serve: Serve, stored: bool
+) -> None:
+    short = tone(0.5)
+    fake = serve(lambda request: voice_of(spoken(request), short))
+    video_id, folder = new(machine, [PARAGRAPHS[2]])
+    budget(machine)
+    if stored:
+        keep(machine, PARAGRAPHS[2], json.dumps(body(PARAGRAPHS[2], short)).encode())
+
+    document = failed(machine, 3, "VOICE_CACHE_INVALID", *take(video_id, "--execute"))
+
+    assert len(fake.requests) == (0 if stored else 1)
+    assert "más corto" in document["error"]["message"]
+    kept = json.loads((cached(machine) / name_of(PARAGRAPHS[2])).read_bytes())
+    assert base64.b64decode(kept["audio_base64"]) == short
+    assert not (folder / "voice" / "take-01.wav").exists()
 
 
 # The script.
@@ -683,6 +844,42 @@ def test_two_orders_at_once_pay_each_text_once(
 
     assert found == [0, 0]
     assert log.read_text(encoding="utf-8").splitlines() == ["Hola a todos."]
+
+
+def _held_order(video_id: str, writing: Event, done: Event) -> None:
+    """An order that stays writing its video, with no text of the cache held any more."""
+    real = take_files.VoiceFolder.write
+
+    def slow(self: take_files.VoiceFolder, folder: str, files: Mapping[str, bytes]) -> bool:
+        writing.set()
+        done.wait(timeout=60)
+        return real(self, folder, files)
+
+    take_files.VoiceFolder.write = slow  # type: ignore[method-assign]
+    wiring._transport = Fake(lambda request: voice_of(spoken(request))).transport
+    raise SystemExit(execute(create_app(), take(video_id, "--execute")))
+
+
+def test_a_second_order_of_the_same_video_waits_its_turn(
+    machine: Machine, serve: Serve, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = serve()
+    video_id, _ = new(machine, ["Hola a todos."])
+    budget(machine)
+    context = multiprocessing.get_context("fork")
+    writing, done = context.Event(), context.Event()
+    first = context.Process(target=_held_order, args=(video_id, writing, done))
+    first.start()
+    try:
+        assert writing.wait(timeout=60)
+        monkeypatch.setattr(wiring, "_VIDEO_WAIT_S", 0.2)
+
+        document = failed(machine, 5, "WRITE_LOCKED", *take(video_id, "--execute"))
+    finally:
+        done.set()
+        first.join(timeout=60)
+
+    assert document["data"] is None and first.exitcode == 0 and fake.requests == []
 
 
 def test_the_voice_in_the_cache_is_the_answer_of_the_provider(

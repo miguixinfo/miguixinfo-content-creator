@@ -4,10 +4,12 @@ The same input gives the same output with the same build of ffmpeg on the same k
 processor; another one may differ in the last bits.
 """
 
+import math
 import os
 import re
 import shutil
 import subprocess
+from array import array
 from pathlib import Path
 from typing import Final
 
@@ -86,6 +88,20 @@ class Ffmpeg:
         )
         return done.stdout
 
+    def self_test(self) -> None:
+        """Measures and limits half a second of tone, with the chain that levels the voices:
+        a filter can be listed and still refuse an option."""
+        period = array("f", (0.1 * math.sin(2 * math.pi * i / 100) for i in range(100)))
+        tone = period.tobytes() * (SAMPLE_RATE // 200)
+        self.require()
+        try:
+            self.measure(tone)
+            limited = self.limit(tone, 0.0)
+        except CommandError as error:
+            raise _unfit() from error
+        if len(limited) != len(tone):
+            raise _unfit()
+
     def _checked(
         self, source: list[str], target: list[str], content: bytes
     ) -> subprocess.CompletedProcess[bytes]:
@@ -110,6 +126,15 @@ class Ffmpeg:
             )
         except (OSError, subprocess.TimeoutExpired):
             raise _failed() from None
+
+
+def _unfit() -> CommandError:
+    return CommandError(
+        AUDIO_TOOL_FAILED,
+        "Este `ffmpeg` no puede igualar el volumen de una voz.",
+        "No se ha pagado nada. Instala un ffmpeg reciente y compruébalo con "
+        "`mcc doctor --profile studio`.",
+    )
 
 
 def _failed() -> CommandError:

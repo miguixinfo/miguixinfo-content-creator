@@ -4,7 +4,7 @@ from mcc.media.adapters.outbound.ffmpeg import Ffmpeg
 from mcc.media.application.health import FiltersCheck
 from mcc.media.application.level import level
 from mcc.media.domain.audio import Levelled, wav_bytes
-from mcc.shared.api import HealthCheck, InstallHint, ProcessRunner, ToolCheck
+from mcc.shared.api import CommandError, HealthCheck, InstallHint, ProcessRunner, ToolCheck
 
 
 class AudioTool:
@@ -12,8 +12,8 @@ class AudioTool:
         self._ffmpeg = Ffmpeg()
 
     def require(self) -> None:
-        """Fails now if the tool is missing, before anything is paid."""
-        self._ffmpeg.require()
+        """Fails now if the tool is missing or cannot level, before anything is paid."""
+        self._ffmpeg.self_test()
 
     def decode(self, content: bytes) -> bytes:
         return self._ffmpeg.decode(content)
@@ -29,10 +29,18 @@ def audio_tool() -> AudioTool:
     return AudioTool()
 
 
+def _levels() -> bool:
+    try:
+        audio_tool().require()
+    except CommandError:
+        return False
+    return True
+
+
 def health_checks(runner: ProcessRunner) -> tuple[HealthCheck, ...]:
     """Profile `studio`: what it takes to make a video."""
     install = InstallHint("sudo apt-get install -y ffmpeg", "brew install ffmpeg")
     return (
         ToolCheck("ffmpeg", install, runner, version_argument="-version", profile="studio"),
-        FiltersCheck(install, runner),
+        FiltersCheck(install, runner, _levels),
     )

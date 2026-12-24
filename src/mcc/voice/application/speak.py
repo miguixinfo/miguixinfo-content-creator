@@ -75,11 +75,17 @@ class Speaker:
             # Raised out of any `except`, so that no earlier exception goes along.
             raise error
         speech = answer
+        unkept: CommandError | None = None
         try:
             if keep is not None:
                 keep(speech)
+        except CommandError as error:
+            unkept = error
         finally:
             warnings = list(self._close(grant, speech.cost))
+        if unkept is not None:
+            # What closing its cost says goes with why it was not kept.
+            raise _flagged(unkept, tuple(warnings))
         if isinstance(credential, ProxyInjected):
             warnings.append(
                 WarningInfo(

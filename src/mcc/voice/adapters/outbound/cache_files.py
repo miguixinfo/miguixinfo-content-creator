@@ -151,7 +151,7 @@ def _invalid(path: Path, reason: str) -> CommandError:
     return CommandError(
         VOICE_CACHE_INVALID,
         f"La voz guardada «{path}» no sirve: {reason}.",
-        "No se ha pagado ni cambiado nada. Recupera una copia buena o apártala a mano antes "
-        "de volver a pagarla.",
+        # Whether something was paid is for whoever asked to say: the cache cannot know.
+        "Recupera una copia buena o apártala a mano antes de volver a pagarla.",
         details={"path": str(path)},
     )

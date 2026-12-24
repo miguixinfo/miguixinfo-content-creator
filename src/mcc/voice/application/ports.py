@@ -45,7 +45,7 @@ class AudioEngine(Protocol):
     """Decoding and levelling; samples are those of `mcc.media`."""
 
     def require(self) -> None:
-        """Fails if it cannot work at all."""
+        """Fails if it cannot work at all, tried on a signal of its own."""
         ...
 
     def decode(self, content: bytes) -> bytes: ...
