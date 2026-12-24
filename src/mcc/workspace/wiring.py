@@ -11,7 +11,14 @@ from zoneinfo import ZoneInfo
 
 import typer
 
-from mcc.shared.api import Actor, CommandResult, HealthCheck, InstallHint, SchemaDocument
+from mcc.shared.api import (
+    Actor,
+    CommandResult,
+    HealthCheck,
+    InstallHint,
+    SchemaDocument,
+    WarningInfo,
+)
 from mcc.workspace.adapters.inbound.account_commands import account_app
 from mcc.workspace.adapters.inbound.asset_commands import asset_app
 from mcc.workspace.adapters.inbound.config_commands import config_app
@@ -48,7 +55,7 @@ from mcc.workspace.application.measurements import Measurements, ProjectVideos
 from mcc.workspace.application.permissions import Order, Permissions
 from mcc.workspace.application.profiles import Profiles, ProjectProfile
 from mcc.workspace.application.projects import Projects
-from mcc.workspace.application.status import ProjectStatus, SendStatus
+from mcc.workspace.application.status import ProjectChange, ProjectStatus, SendStatus
 from mcc.workspace.application.videos import (
     EvidenceCheck,
     Fact,
@@ -81,9 +88,11 @@ __all__ = [
     "contract_documents",
     "health_checks",
     "index_commands",
+    "note_change",
     "project_commands",
     "project_ids",
     "project_profile",
+    "project_video_ids",
     "project_videos",
     "publishing_approval",
     "read_yaml",
@@ -150,6 +159,11 @@ def project_profile(project_id: str) -> ProjectProfile:
 def project_videos(project_id: str) -> ProjectVideos:
     """The videos of a project with their measurements, read only."""
     return Measurements(_projects()).read(project_id)
+
+
+def project_video_ids(project_id: str) -> frozenset[str]:
+    """The identifiers of the videos of a project, read only."""
+    return Measurements(_projects()).ids(project_id)
 
 
 def project_ids() -> list[str]:
@@ -287,6 +301,11 @@ def video_commands() -> typer.Typer:
 
 def can_send(project_id: str) -> SendStatus:
     return _project_status().can_send(project_id)
+
+
+def note_change(project_id: str, change: ProjectChange) -> tuple[WarningInfo, ...]:
+    """Only for a change that is already written in that project."""
+    return _project_status().note(project_id, change)
 
 
 def publishing_approval(

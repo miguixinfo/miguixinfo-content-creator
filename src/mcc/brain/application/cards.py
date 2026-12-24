@@ -1,12 +1,13 @@
 """Read one card, or say which file and field are wrong (E03-REQ-03.6, 03.8)."""
 
 import re
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any, Protocol
 
 from mcc.brain.domain.cards import Card, CardType, header_problem
+from mcc.brain.domain.grade import UNTRIED, backing_videos
 from mcc.shared.api import CARD_INVALID, CommandError, looks_secret
 
 CREDENTIAL = "contiene un texto con forma de credencial; escribe solo su nombre"
@@ -72,7 +73,29 @@ def read_card(
         parsed.body,
         parsed.first_body_line,
         _summary_line(parsed.text),
+        tuple(header.get("evidence") or ()),
     )
+
+
+# The identifiers of the videos of a project.
+VideoIds = Callable[[str], frozenset[str]]
+
+
+def with_videos(card: Card, video_ids: VideoIds) -> Card:
+    """The card, marked if a video of the proofs of its grade is not in its project.
+
+    Only that it is there: the medians are not computed again. A project whose videos
+    cannot be listed has none.
+    """
+    if card.card_type != CardType.LEARNING or card.effective_status == UNTRIED:
+        return card
+    try:
+        found = video_ids(str((card.scope or {})["project_id"]))
+    except CommandError:
+        found = frozenset()
+    if backing_videos(card.evidence) <= found:
+        return card
+    return replace(card, videos_missing=True)
 
 
 def _summary_line(text: str) -> int:

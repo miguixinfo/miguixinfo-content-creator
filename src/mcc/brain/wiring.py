@@ -12,11 +12,18 @@ from mcc.brain.adapters.outbound.folders import Folders
 from mcc.brain.application.adopt_card import AdoptCard
 from mcc.brain.application.compare import CompareVideos
 from mcc.brain.application.context import ProjectContext
+from mcc.brain.application.grade import GradeLearning, GradeOrder
 from mcc.brain.application.index_cards import IndexCards
 from mcc.brain.application.new_card import NewCard, NewCards
 from mcc.brain.domain.cards import AdoptedCard, CardSeed
 from mcc.shared.api import CommandResult, SchemaDocument
-from mcc.workspace.api import project_ids, project_profile, project_videos
+from mcc.workspace.api import (
+    note_change,
+    project_ids,
+    project_profile,
+    project_video_ids,
+    project_videos,
+)
 
 __all__ = [
     "adopt_card",
@@ -50,16 +57,25 @@ def brain_commands(repository: Callable[[], Path]) -> typer.Typer:
     """`repository` is the one of the current folder, as for `skills lint`."""
 
     def new(order: NewCard, dry_run: bool) -> CommandResult:
-        return NewCards(Folders(repository), CardFiles(), _today).create(order, dry_run)
+        return NewCards(Folders(repository), CardFiles(), _today, project_video_ids).create(
+            order, dry_run
+        )
 
     def index(project_id: str | None, dry_run: bool) -> CommandResult:
-        return IndexCards(Folders(repository), CardFiles(), _today).index(project_id, dry_run)
+        return IndexCards(Folders(repository), CardFiles(), _today, project_video_ids).index(
+            project_id, dry_run
+        )
 
     def context(
         project_id: str, platform: str | None, limit: int, cursor: str | None
     ) -> CommandResult:
         order = ProjectContext(
-            Folders(repository), CardFiles(), _today, project_profile, project_ids
+            Folders(repository),
+            CardFiles(),
+            _today,
+            project_profile,
+            project_ids,
+            project_video_ids,
         )
         return order.context(project_id, platform, limit, cursor)
 
@@ -69,7 +85,19 @@ def brain_commands(repository: Callable[[], Path]) -> typer.Typer:
         order = CompareVideos(project_videos, _now)
         return order.compare(project_id, field, metric, platform, length_class)
 
-    return brain_app(new, index, context, compare)
+    def grade(order: GradeOrder) -> CommandResult:
+        use_case = GradeLearning(
+            Folders(repository),
+            CardFiles(),
+            _today,
+            _now,
+            project_videos,
+            note_change,
+            project_video_ids,
+        )
+        return use_case.grade(order)
+
+    return brain_app(new, index, context, compare, grade)
 
 
 def contract_documents() -> tuple[SchemaDocument, ...]:

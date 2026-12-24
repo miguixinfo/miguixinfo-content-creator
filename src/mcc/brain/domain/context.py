@@ -11,10 +11,9 @@ from typing import Any, Final
 from urllib.parse import unquote
 
 from mcc.brain.domain.cards import CardType
+from mcc.brain.domain.grade import UNTRIED
 from mcc.brain.domain.index import Entry
 
-# What a learning is worth wherever it has not been tried.
-UNTRIED: Final = "hipotesis"
 # A shorter name is too often a piece of another word: it only counts as whole words.
 _PART_LENGTH: Final = 4
 DEFAULT_LIMIT: Final = 200
@@ -78,7 +77,9 @@ def item(
         scope = card.scope or {}
         learned_niche, learned_platform = scope.get("niche"), scope.get("platform")
         found |= {
-            "status": grade(card.status, learned_niche, learned_platform, niche, platforms),
+            "status": grade(
+                card.effective_status, learned_niche, learned_platform, niche, platforms
+            ),
             "declared_status": card.status,
             "niche": learned_niche,
             "platform": learned_platform,

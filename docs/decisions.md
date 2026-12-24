@@ -400,3 +400,36 @@ Con esas cifras se ajusta la espera de AD-14.
     `measured_by_mcc` con su aviso. Si le falta alguna, se añade detrás. `brain compare` toma, a igual distancia del
     día 7, la primera línea que tiene la métrica: la de `mcc` si la tiene, y si no, la antigua.
   - Las fichas sin nicho quedan fuera (`no_niche`): no se supone que sean del nicho del proyecto.
+
+- 2026-12-24 — Historia 3.5, grados de un aprendizaje (lo añadido a contracts-outline.md está pendiente de que el
+  arquitecto lo confirme):
+  - Las cifras las calcula `mcc` con `brain compare` sobre los vídeos del proyecto, de la red del aprendizaje y del
+    `--length-class` pedido. De la comparación solo cuentan las dos opciones: una tercera con pocos vídeos no impide
+    el cambio; que falte vídeo en una de las dos, sí.
+  - Un grado vale solo si la última prueba lo recoge, es del mismo proyecto, red y nicho que dice la ficha y sus
+    cifras siguen llegando al umbral. Si no, es `hipotesis` en `context`, `index`, `brain new` y `grade`.
+  - `probado` exige 10 vídeos por opción en total y 5 que no estén en la prueba del `indicio`, con ventaja en el total y
+    en esos nuevos. No se mira la fecha del vídeo: «nuevo» es que no estaba en la prueba.
+  - Desde `indicio` o `probado`, tanto `probado` como `descartado` comparan lo mismo que la última prueba; para
+    comparar otra cosa hay que volver antes a `hipotesis`.
+  - Repetir el grado que ya tiene, con la misma comparación, no cambia nada, aunque haya vídeos nuevos.
+  - Un aprendizaje sin red no se puede graduar con datos, ni uno de un nicho distinto del del proyecto.
+  - `--to hipotesis` sobre un grado escrito a mano lo corrige y deja su prueba.
+  - Un proyecto en pausa admite cambios de grado; uno archivado, no.
+  - Al escribir, la cabecera se vuelve a generar: se pierden sus comentarios. `updated` no cambia.
+  - Límite conocido: quien escriba a mano el estado y una prueba coherente a la vez no se detecta.
+  - Qué se comprueba al leer un grado (`context`, `index`, `brain new` y `grade`): que la última prueba y las que la
+    preceden hasta `hipotesis` estén completas (`field`, `metric`, `length_class`, opciones, medianas y vídeos), que
+    las dos opciones sean distintas y ninguna `(sin anotar)`, que no compartan vídeos, que `new` sea parte del total y
+    no esté en la prueba del `indicio`, que cada `from`→`to` sea posible y encadene, que sus cifras lleguen al umbral y
+    que cada vídeo de esas pruebas siga en el proyecto (`evidence_video_missing` en el aviso). Un `video.json` ilegible
+    cuenta como ausente.
+  - Qué **no** se comprueba: no se recalculan medianas ni se mira si el vídeo tiene esa opción, esa red o esa medición.
+    No se detectan una prueba coherente inventada a mano ni medianas que han quedado viejas. Una comprobación completa
+    (algo como `mcc brain grade --recheck`) es un posible seguimiento, sin construir.
+  - `grade` sobre un grado cuya prueba está incompleta o es imposible sale con `CARD_INVALID` y el campo
+    (`evidence.<n>.<campo>`); solo admite `--to hipotesis`.
+  - El umbral de 1,5 se compara en decimal, tal como se escriben las medianas: 3,3 frente a 2,2 llega.
+  - Una afirmación descartada no vuelve del revés en el mismo aprendizaje (`swapped_claim`).
+  - Pregunta abierta para el arquitecto: la cabecera y la plantilla no declaran qué opciones afirma un aprendizaje, así
+    que `--better` y `--than` no se pueden contrastar con ellas. ¿Deben declararse al crear la ficha?

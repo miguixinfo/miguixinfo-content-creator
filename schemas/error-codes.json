@@ -120,6 +120,12 @@
     },
     "BRAIN_NOT_FOUND": {
       "exit_code": 3
+    },
+    "LEARNING_NOT_FOUND": {
+      "exit_code": 4
+    },
+    "THRESHOLD_NOT_MET": {
+      "exit_code": 3
     }
   }
 }

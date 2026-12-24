@@ -125,7 +125,8 @@ def test_repeating_changes_nothing_and_a_taken_name_is_a_conflict(box: Sandbox) 
 
     exit_code, document = box.run(*LEARNING)
     assert (exit_code, document["data"]["changed"]) == (0, False)
-    assert document["data"]["card"]["status"] == "indicio"
+    # A grade written by hand has no proof, so it counts as `hipotesis` (E03-REQ-10.9).
+    assert document["data"]["card"]["status"] == "hipotesis"
 
     for change in (("--summary", "Otro."), ("--platform", "youtube"), ("--name", "Otro")):
         exit_code, document = box.run(*LEARNING, *change)
