@@ -4,10 +4,12 @@ Most cases run the application in this process, which is much faster than launch
 those about processes and locks launch the real command.
 """
 
+import errno
 import fcntl
 import hashlib
 import json
 import os
+import stat
 import subprocess
 import sys
 import sysconfig
@@ -22,9 +24,13 @@ import pytest
 import yaml
 
 from mcc.cli.api import create_app, execute
-from mcc.shared.api import CommandError
+from mcc.shared.api import Actor, CommandError, Event
+from mcc.workspace.adapters.outbound import manifests as manifest_files
+from mcc.workspace.adapters.outbound.events import FileEventLog
 from mcc.workspace.adapters.outbound.locks import FileLocks, lock_file
-from mcc.workspace.adapters.outbound.manifests import FileManifests, ManifestFolder
+from mcc.workspace.adapters.outbound.manifests import Disk, FileManifests, ManifestFolder
+from mcc.workspace.api import SendBlock, can_send
+from mcc.workspace.application.projects import Written
 from tests.support.contracts import assert_contract, load
 
 MCC = str(Path(sysconfig.get_path("scripts")) / "mcc")
@@ -216,9 +222,9 @@ def change_behind_the_back(monkeypatch: pytest.MonkeyPatch, change: Callable[[Pa
 
     def late(
         self: ManifestFolder, name: str, document: Mapping[str, Any], fingerprint: str
-    ) -> None:
+    ) -> Written:
         change(Path(self.path(name)))
-        replace(self, name, document, fingerprint)
+        return replace(self, name, document, fingerprint)
 
     monkeypatch.setattr(ManifestFolder, "replace", late)
 
@@ -436,3 +442,155 @@ def test_the_real_command_answers_in_text_too(machine: Machine) -> None:
 
     assert done.returncode == 0, done.stderr
     assert "uno" in done.stdout and "paused" in done.stdout
+
+
+def meanwhile(monkeypatch: pytest.MonkeyPatch, other: Callable[[], None]) -> None:
+    """Holds the next order right before its first swap and lets `other` run."""
+    sync = Disk.sync
+
+    def held(self: Disk, handle: int) -> None:
+        monkeypatch.setattr(Disk, "sync", sync)
+        other()
+        sync(self, handle)
+
+    monkeypatch.setattr(Disk, "sync", held)
+
+
+def as_another_machine(machine: Machine, *orders: tuple[str, ...]) -> Callable[[], None]:
+    """Real processes with a `MCC_STATE_DIR` of their own, so no lock is shared."""
+    env = machine.env | {
+        "MCC_STATE_DIR": str(machine.state.parent / "state-mac"),
+        "MCC_HOST_ID": "mac",
+    }
+
+    def run() -> None:
+        for order in orders:
+            done = subprocess.run(
+                [MCC, "project", *order], env=env, capture_output=True, text=True, timeout=60
+            )
+            assert done.returncode == 0, done.stdout
+
+    return run
+
+
+CREATE = ("create", "uno", "--kind", "generated")
+
+
+def test_a_late_creation_does_not_undo_the_pause_of_another_machine(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    left: list[dict[str, str]] = []
+    other = as_another_machine(machine, CREATE, ("pause", "uno"))
+
+    def run() -> None:
+        other()
+        # Without the temporary file of the order that is being held.
+        left.append({p: d for p, d in tree(machine.store).items() if not p.endswith(".tmp")})
+
+    meanwhile(monkeypatch, run)
+
+    exit_code, document = machine.run("project", *CREATE)
+
+    assert (exit_code, document["error"]["code"]) == (5, "REVISION_CONFLICT")
+    assert tree(machine.store) == left[0]
+    assert can_send("uno").block == SendBlock.PROJECT_PAUSED
+    # Asked again, it finds the project and leaves it paused.
+    assert machine.ok("project", *CREATE)["data"]["changed"] is False
+    assert machine.status() == "paused"
+
+
+def test_two_machines_that_create_the_same_project_write_it_once(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    machine.create("dos")
+    meanwhile(monkeypatch, as_another_machine(machine, CREATE))
+
+    document = machine.ok("project", *CREATE)
+
+    assert document["data"]["changed"] is False
+    assert machine.status() == "active"
+
+
+@pytest.fixture
+def folder_sync_fails(monkeypatch: pytest.MonkeyPatch) -> Callable[[], None]:
+    def start() -> None:
+        sync = Disk.sync
+
+        def failing(self: Disk, handle: int) -> None:
+            if stat.S_ISDIR(os.fstat(handle).st_mode):
+                raise OSError(errno.EIO, "no")
+            sync(self, handle)
+
+        monkeypatch.setattr(Disk, "sync", failing)
+
+    return start
+
+
+def test_a_change_whose_folder_cannot_be_synced_is_recorded_and_warns(
+    machine: Machine, folder_sync_fails: Callable[[], None]
+) -> None:
+    machine.create()
+    folder_sync_fails()
+
+    document = machine.ok("project", "pause", "uno")
+
+    assert [warning["code"] for warning in document["warnings"]] == ["WRITE_NOT_SYNCED"]
+    assert document["data"]["changed"] is True
+    assert machine.status() == "paused"
+    assert [event["to"] for event in machine.events()] == ["paused"]
+
+
+def test_a_creation_whose_folder_cannot_be_synced_warns(
+    machine: Machine, folder_sync_fails: Callable[[], None]
+) -> None:
+    folder_sync_fails()
+
+    document = machine.ok("project", *CREATE)
+
+    assert [warning["code"] for warning in document["warnings"]] == ["WRITE_NOT_SYNCED"] * 2
+    assert document["data"]["changed"] is True
+    assert machine.status() == "active"
+
+
+def event(at: str) -> Event:
+    return Event(
+        event_id="evt_" + "0" * 26,
+        at=at,
+        host_id="nube",
+        actor=Actor.AGENT,
+        type="project.paused",
+        subject_id="uno",
+        from_state="active",
+        to_state="paused",
+        request_id="req",
+    )
+
+
+def test_the_day_of_the_file_is_the_one_in_utc(tmp_path: Path) -> None:
+    folder = tmp_path.resolve()
+
+    FileEventLog(str(folder)).append(event("2026-12-24T23:30:00-05:00"))
+
+    assert [path.name for path in (folder / "events").iterdir()] == ["20261225-nube.jsonl"]
+
+
+def test_a_link_put_in_place_of_the_history_after_the_check_is_not_followed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path.resolve() / "uno"
+    (folder / "events").mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.write_text("intacto")
+    check = manifest_files.is_writable_inside
+
+    def then_linked(inside: Path, target: Path) -> bool:
+        answer = check(inside, target)
+        target.symlink_to(outside)
+        return answer
+
+    monkeypatch.setattr("mcc.workspace.adapters.outbound.events.is_writable_inside", then_linked)
+
+    with pytest.raises(OSError):
+        FileEventLog(str(folder)).append(event("2026-12-24T10:00:00+00:00"))
+
+    assert outside.read_text() == "intacto"

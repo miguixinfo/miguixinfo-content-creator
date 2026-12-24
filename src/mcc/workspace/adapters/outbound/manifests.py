@@ -28,7 +28,7 @@ from mcc.shared.api import (
     SchemaDocument,
 )
 from mcc.workspace.adapters.outbound.manifest_models import EventModel, ProjectModel, StoreModel
-from mcc.workspace.application.projects import Snapshot
+from mcc.workspace.application.projects import Snapshot, Written
 from mcc.workspace.domain.project import (
     PAUSE_FILE,
     PROJECT_FILE,
@@ -49,6 +49,21 @@ MAX_BYTES = 1024 * 1024
 MAX_ALIASES = 10
 
 
+class _DuplicateKey(ValueError):
+    def __init__(self, key: str) -> None:
+        super().__init__(key)
+        # It goes into an answer in UTF-8, whatever the file holds.
+        self.key = key.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def _unique(keys: list[tuple[str, str]]) -> None:
+    seen: set[tuple[str, str]] = set()
+    for key in keys:
+        if key in seen:
+            raise _DuplicateKey(key[1])
+        seen.add(key)
+
+
 class _Loader(yaml.SafeLoader):
     """`safe_load` with few aliases, where a date stays the text that was written."""
 
@@ -60,6 +75,12 @@ class _Loader(yaml.SafeLoader):
             if self.aliases > MAX_ALIASES:
                 raise yaml.YAMLError("too many aliases")
         return super().compose_node(parent, index)
+
+    def compose_mapping_node(self, anchor: Any) -> yaml.MappingNode:
+        # Checked as written, before merge keys bring in others: the last one would win.
+        node = super().compose_mapping_node(anchor)
+        _unique([(k.tag, k.value) for k, _ in node.value if isinstance(k, yaml.ScalarNode)])
+        return node
 
 
 _Loader.yaml_implicit_resolvers = {
@@ -89,6 +110,15 @@ def _text(dumper: yaml.SafeDumper, value: str) -> yaml.ScalarNode:
 _Dumper.add_representer(str, _text)
 
 
+def _object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    _unique([("str", key) for key, _ in pairs])
+    return dict(pairs)
+
+
+def _from_json(text: str) -> Any:
+    return json.loads(text, object_pairs_hook=_object)
+
+
 def _to_yaml(document: Mapping[str, Any]) -> str:
     return yaml.dump(dict(document), Dumper=_Dumper, allow_unicode=True, sort_keys=False)
 
@@ -100,7 +130,7 @@ def _to_json(document: Mapping[str, Any]) -> str:
 Parser = Callable[[str], Any]
 Dumper = Callable[[Mapping[str, Any]], str]
 FORMATS: Mapping[str, tuple[Parser, Dumper]] = {
-    ".json": (json.loads, _to_json),
+    ".json": (_from_json, _to_json),
     ".yaml": (_from_yaml, _to_yaml),
 }
 
@@ -193,28 +223,44 @@ class ManifestFolder:
             return None
         return Snapshot(_checked(target, name, content), _fingerprint(content))
 
-    def replace(self, name: str, document: Mapping[str, Any], fingerprint: str) -> None:
+    def replace(self, name: str, document: Mapping[str, Any], fingerprint: str) -> Written:
         target, content = self._prepare(name, document)
 
-        def unchanged() -> None:
+        def unchanged() -> bool:
             current = _current(target)
             if current is None or _fingerprint(current) != fingerprint:
                 raise _conflict(target)
+            return True
 
         try:
-            # Checked as late as possible: right before the file is swapped in.
-            _replace(self._disk, target, content, unchanged)
+            return _replace(self._disk, target, content, unchanged)
         except OSError as error:
             raise _not_writable(target) from error
 
     def check(self, name: str, document: Mapping[str, Any]) -> None:
         self._prepare(name, document)
 
-    def write(self, name: str, document: Mapping[str, Any]) -> None:
+    def create(self, name: str, document: Mapping[str, Any]) -> Written:
         target, content = self._prepare(name, document)
+
+        def absent() -> bool:
+            # Another machine, which no lock of this one holds back, may have written it.
+            current = _current(target)
+            if current is not None and current != content:
+                raise _conflict(target)
+            return current is None
+
+        return self._write(target, content, absent)
+
+    def write(self, name: str, document: Mapping[str, Any]) -> Written:
+        """Puts the manifest there whatever it holds; an order uses `create` or `replace`."""
+        target, content = self._prepare(name, document)
+        return self._write(target, content, lambda: True)
+
+    def _write(self, target: Path, content: bytes, before: Callable[[], bool]) -> Written:
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
-            _replace(self._disk, target, content)
+            return _replace(self._disk, target, content, before)
         except OSError as error:
             raise _not_writable(target) from error
 
@@ -302,10 +348,11 @@ def _content(path: Path) -> bytes:
         os.close(handle)
 
 
-def _replace(
-    disk: Disk, target: Path, content: bytes, before: Callable[[], None] = lambda: None
-) -> None:
+def _replace(disk: Disk, target: Path, content: bytes, before: Callable[[], bool]) -> Written:
     """Write aside, check what was written and swap it in (E02-REQ-07).
+
+    `before` is asked as late as possible, right before the swap: it raises if the file is
+    not what the caller expects, and answers False if there is nothing left to write.
 
     A process that dies on the way leaves the previous file whole and, at most, a temporary
     one that nothing reads.
@@ -324,11 +371,17 @@ def _replace(
         temporary.chmod(mode)
         if temporary.read_bytes() != content:
             raise OSError(errno.EIO, "what was read back is not what was written")
-        before()
+        if not before():
+            return Written(changed=False)
         disk.replace(temporary, target)
     finally:
         temporary.unlink(missing_ok=True)
-    _sync_folder(disk, target.parent)
+    try:
+        _sync_folder(disk, target.parent)
+    except OSError:
+        # The new file is already in place: saying that it was not written would be false.
+        return Written(synced=False)
+    return Written()
 
 
 def _sync_folder(disk: Disk, folder: Path) -> None:
@@ -356,6 +409,8 @@ def _checked(target: Path, name: str, content: bytes) -> dict[str, Any]:
         document = parse(content.decode("utf-8"))
         # What JSON cannot hold could not be answered to anyone.
         json.dumps(document, allow_nan=False, ensure_ascii=False).encode("utf-8")
+    except _DuplicateKey as error:
+        raise _invalid(target, error.key, "la clave está repetida") from error
     # PyYAML lets `KeyError` and `AttributeError` out for a value that belies its tag.
     except (
         ValueError,

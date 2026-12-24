@@ -15,6 +15,7 @@ from mcc.shared.api import (
     PROJECT_NOT_FOUND,
     CommandError,
     CommandResult,
+    WarningInfo,
 )
 from mcc.workspace.application.config import Workspace
 from mcc.workspace.domain.config import CONTENT_ROOT, STATE_DIR, Setting
@@ -28,6 +29,7 @@ from mcc.workspace.domain.project import (
 )
 
 Document = dict[str, Any]
+WRITE_NOT_SYNCED = "WRITE_NOT_SYNCED"
 
 
 @dataclass(frozen=True)
@@ -36,6 +38,15 @@ class Snapshot:
 
     document: Document
     fingerprint: str
+
+
+@dataclass(frozen=True)
+class Written:
+    """What a write did."""
+
+    changed: bool = True
+    # False if the file is in place but its folder could not be synced: a cut may lose it.
+    synced: bool = True
 
 
 class ManifestStore(Protocol):
@@ -54,19 +65,23 @@ class ManifestStore(Protocol):
         """`read`, keeping what `replace` needs to tell whether the file changed."""
         ...
 
-    def replace(self, name: str, document: Mapping[str, Any], fingerprint: str) -> None:
-        """`write`, only if the file is still the one that was read (E02-REQ-08).
+    def replace(self, name: str, document: Mapping[str, Any], fingerprint: str) -> Written:
+        """Swap in a valid manifest, only if the file is still the one read (E02-REQ-08).
 
         Otherwise it is left as it is and `REVISION_CONFLICT` is raised.
         """
         ...
 
     def check(self, name: str, document: Mapping[str, Any]) -> None:
-        """Raise what `write` would raise, without writing."""
+        """Raise what `create` would raise for a document that is not valid or writable."""
         ...
 
-    def write(self, name: str, document: Mapping[str, Any]) -> None:
-        """Replace the manifest in one step, only if the document is valid."""
+    def create(self, name: str, document: Mapping[str, Any]) -> Written:
+        """`replace`, only if there is no file yet.
+
+        With the very same content already there nothing is written; with any other,
+        `REVISION_CONFLICT` is raised.
+        """
         ...
 
 
@@ -121,20 +136,21 @@ class Projects:
                 project.path(PROJECT_FILE),
             )
         ):
-            creates, document = self._create(manifests, new, dry_run)
-        data: Document = {"changed": bool(creates) and not dry_run, "project": document}
+            creates, document, written = self._create(manifests, new, dry_run)
+        changed = any(write.changed for write in written)
+        data: Document = {"changed": changed, "project": document}
         if dry_run:
             data["plan"] = {"creates": creates}
             text = f"Se crearía: {', '.join(creates)}." if creates else "No se crearía nada."
-        elif creates:
+        elif changed:
             text = f"Proyecto «{new.project_id}» creado."
         else:
             text = f"El proyecto «{new.project_id}» ya existía: no cambia nada."
-        return CommandResult(data=data, text=text)
+        return CommandResult(data=data, text=text, warnings=sync_warnings(*written))
 
     def _create(
         self, manifests: Manifests, new: NewProject, dry_run: bool
-    ) -> tuple[list[str], Document]:
+    ) -> tuple[list[str], Document, list[Written]]:
         """What is missing for the project and its manifest; writes it unless `dry_run`."""
         # Everything is read and checked before the first write.
         store = manifests.root()
@@ -160,10 +176,10 @@ class Projects:
         # Every write is checked before the first one, so that a refusal leaves nothing.
         for folder, name, content in writes:
             folder.check(name, content)
+        written = []
         if not dry_run:
-            for folder, name, content in writes:
-                folder.write(name, content)
-        return creates, document
+            written = [folder.create(name, content) for folder, name, content in writes]
+        return creates, document, written
 
     def list_all(self) -> CommandResult:
         manifests = self._open_to_read()
@@ -253,6 +269,14 @@ class Projects:
         root = settings[CONTENT_ROOT].value
         assert root is not None  # the guard rejects a missing store
         return self.manifests(root), settings
+
+
+def sync_warnings(*written: Written) -> tuple[WarningInfo, ...]:
+    message = (
+        "El cambio está escrito, pero no se ha podido asegurar en disco: un corte ahora "
+        "podría perderlo. Compruébalo y revisa el almacén."
+    )
+    return tuple(WarningInfo(WRITE_NOT_SYNCED, message) for w in written if not w.synced)
 
 
 def _state_dir(settings: Mapping[str, Setting]) -> str:

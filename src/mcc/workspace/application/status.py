@@ -17,7 +17,7 @@ from mcc.shared.api import (
     Event,
     WarningInfo,
 )
-from mcc.workspace.application.projects import Projects
+from mcc.workspace.application.projects import Projects, sync_warnings
 from mcc.workspace.domain.config import HOST_ID
 from mcc.workspace.domain.project import (
     PROJECT_FILE,
@@ -75,7 +75,7 @@ class ProjectStatus:
             if changes and dry_run:
                 store.check(PROJECT_FILE, document)
             elif changes:
-                store.replace(PROJECT_FILE, document, snapshot.fingerprint)
+                written = store.replace(PROJECT_FILE, document, snapshot.fingerprint)
                 host_id = settings[HOST_ID].value
                 assert host_id is not None  # the store was opened to write
                 event = Event(
@@ -89,7 +89,7 @@ class ProjectStatus:
                     to_state=target,
                     request_id=request_id,
                 )
-                warnings = self._record(store.path(""), event)
+                warnings = sync_warnings(written) + self._record(store.path(""), event)
         data = {"changed": changes and not dry_run, "project": document}
         if dry_run:
             data["plan"] = {"from": current.value, "to": target.value}
