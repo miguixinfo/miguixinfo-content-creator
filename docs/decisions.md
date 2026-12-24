@@ -79,10 +79,11 @@ medias. Que no se perdieran líneas en el archivo común **no** permite comparti
 archivo de eventos por máquina y ninguna regla depende de un bloqueo.
 
 **Consecuencia para AD-14: sigue igual, con una espera provisional de 360 s** entre escribir el intento y releerlo.
-No sale de una medida: es un margen conservador sobre los valores por defecto que documenta rclone para
+No sale de una medida: es un margen provisional sobre los valores por defecto que documenta rclone para
 `mount` (caché de carpetas de 5 min y subida diferida de 5 s), que **no se han comprobado** en este montaje. La
-espera no da exclusión mutua: la protección principal sigue siendo un solo ejecutor por cuenta (AD-13) y la
-consulta a la red antes de `commit`. Con como mucho una publicación por orden, 6 minutos son asumibles.
+espera no da exclusión mutua. AD-13 solo compara el papel de la máquina, así que dos ejecuciones de nube a la vez
+pasan las dos: ese caso descansa en la relectura y en la consulta a la red antes de `commit`, y **sigue sin medir**.
+Con como mucho una publicación por orden, 6 minutos son asumibles.
 
 **Pendiente (con dos sesiones de nube):**
 
