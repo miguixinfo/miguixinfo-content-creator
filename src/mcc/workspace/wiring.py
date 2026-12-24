@@ -15,9 +15,11 @@ from mcc.shared.api import Actor, CommandResult, HealthCheck, InstallHint, Schem
 from mcc.workspace.adapters.inbound.account_commands import account_app
 from mcc.workspace.adapters.inbound.asset_commands import asset_app
 from mcc.workspace.adapters.inbound.config_commands import config_app
+from mcc.workspace.adapters.inbound.index_commands import index_app
 from mcc.workspace.adapters.inbound.project_commands import project_app
 from mcc.workspace.adapters.inbound.video_commands import video_app
 from mcc.workspace.adapters.outbound.events import FileEventLog
+from mcc.workspace.adapters.outbound.index import SqliteIndex
 from mcc.workspace.adapters.outbound.locks import FileLocks
 from mcc.workspace.adapters.outbound.machine import (
     HostIdFile,
@@ -30,6 +32,7 @@ from mcc.workspace.adapters.outbound.renders import FileRenders
 from mcc.workspace.application.accounts import Accounts
 from mcc.workspace.application.approvals import Approvals
 from mcc.workspace.application.config import StoreCheck, Workspace, show_config
+from mcc.workspace.application.index import VideoIndex
 from mcc.workspace.application.permissions import Order, Permissions
 from mcc.workspace.application.projects import Projects
 from mcc.workspace.application.status import ProjectStatus, SendStatus
@@ -42,6 +45,7 @@ from mcc.workspace.application.videos import (
 )
 from mcc.workspace.domain.approval import Approver, VideoApproval
 from mcc.workspace.domain.config import default_folders
+from mcc.workspace.domain.index import Query
 from mcc.workspace.domain.permissions import (
     Mode,
     NewAccount,
@@ -60,6 +64,7 @@ __all__ = [
     "config_commands",
     "contract_documents",
     "health_checks",
+    "index_commands",
     "project_commands",
     "publishing_approval",
     "register_render",
@@ -117,6 +122,17 @@ def _videos() -> Videos:
 
 def _approvals() -> Approvals:
     return Approvals(_videos(), FileRenders(), _new_render_id)
+
+
+def _video_index() -> VideoIndex:
+    return VideoIndex(_projects(), SqliteIndex)
+
+
+def index_commands() -> typer.Typer:
+    def rebuild(dry_run: bool) -> CommandResult:
+        return _video_index().rebuild(dry_run)
+
+    return index_app(rebuild)
 
 
 def register_render(
@@ -177,7 +193,12 @@ def video_commands() -> typer.Typer:
     def reject(order: Order, video_id: str, reason: str) -> CommandResult:
         return _approvals().reject(order, video_id, reason)
 
-    return video_app(create, show, transition, add_fact, set_hypothesis, approve, reject)
+    def list_videos(query: Query, cursor: str | None) -> CommandResult:
+        return _video_index().list_videos(query, cursor)
+
+    return video_app(
+        create, show, transition, add_fact, set_hypothesis, approve, reject, list_videos
+    )
 
 
 def can_send(project_id: str) -> SendStatus:

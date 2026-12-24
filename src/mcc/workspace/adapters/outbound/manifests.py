@@ -10,6 +10,7 @@ import json
 import os
 import stat
 import tempfile
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -42,8 +43,9 @@ from mcc.workspace.domain.project import (
     PROJECTS,
     SCHEMA_VERSION,
     STORE_FILE,
+    is_project_id,
 )
-from mcc.workspace.domain.video import VIDEO_FILE, VIDEOS
+from mcc.workspace.domain.video import PUBLICATIONS, VIDEO_FILE, VIDEOS
 
 MODELS: Mapping[str, type[BaseModel]] = {
     STORE_FILE: StoreModel,
@@ -62,6 +64,8 @@ NEW_FILE_MODE = 0o644
 # A manifest is a page or two. These bound what a hostile one can cost.
 MAX_BYTES = 1024 * 1024
 MAX_ALIASES = 10
+# A file written less than this ago may change again without its date showing it.
+SETTLE_NS = 2_000_000_000
 
 
 class _DuplicateKey(ValueError):
@@ -201,10 +205,13 @@ class FileManifests:
             raise _outside(name)
         return ManifestFolder(Path(self.store) / group / name, self.disk)
 
-    def video_folders(self, project_id: str) -> list[str]:
+    def video_folders(
+        self, project_id: str, unreadable: list[CommandError] | None = None
+    ) -> list[str]:
         """The folders of a project that hold a video manifest, in order.
 
-        Unlike `lexists`, it raises when it cannot tell: a video must not look missing.
+        Unlike `lexists`, it raises when it cannot tell: a video must not look missing. With
+        `unreadable`, the failure of one folder goes there and the others are still found.
         """
         folder = Path(self._named(PROJECTS, project_id).path(VIDEOS))
         if folder.resolve() != folder:
@@ -222,9 +229,29 @@ class FileManifests:
             except (FileNotFoundError, NotADirectoryError):
                 continue
             except OSError as error:
-                raise _unreadable(entry) from error
+                if unreadable is None:
+                    raise _unreadable(entry) from error
+                unreadable.append(_unreadable(entry))
+                continue
             found.append(entry.name)
         return found
+
+    def publication_accounts(self, project_id: str, folder: str) -> list[str]:
+        video = Path(self.video(project_id, folder).path(""))
+        publications = video / PUBLICATIONS
+        # A linked folder would answer with the publications of another video.
+        if publications.resolve() != publications:
+            raise _outside(str(publications))
+        try:
+            return sorted(
+                entry.stem
+                for entry in publications.iterdir()
+                if entry.suffix == ".json" and is_project_id(entry.stem) and entry.is_file()
+            )
+        except (FileNotFoundError, NotADirectoryError):
+            return []
+        except OSError as error:
+            raise _unreadable(publications) from error
 
     def paused(self) -> bool:
         try:
@@ -265,6 +292,23 @@ class ManifestFolder:
     def read(self, name: str) -> dict[str, Any] | None:
         snapshot = self.load(name)
         return None if snapshot is None else snapshot.document
+
+    def stamp(self, name: str) -> str | None:
+        target = self._inside(name)
+        try:
+            status = target.stat()
+        except (FileNotFoundError, NotADirectoryError):
+            return None
+        except OSError as error:
+            raise _unreadable(target) from error
+        if time.time_ns() - status.st_mtime_ns < SETTLE_NS:
+            return ""
+        # The change time and the file number catch a rewrite that keeps date and size.
+        parts = (status.st_mtime_ns, status.st_size, status.st_ctime_ns, status.st_ino)
+        return ":".join(str(part) for part in parts)
+
+    def present(self, name: str) -> bool:
+        return os.path.lexists(self._inside(name))
 
     def load(self, name: str) -> Snapshot | None:
         target = self._inside(name)
