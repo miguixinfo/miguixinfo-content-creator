@@ -17,7 +17,8 @@ class SynthesisFailed(Exception):
         # Whether it may have been charged: False only if the provider did not get the
         # request or refused it.
         self.charged = charged
-        # What the provider said it charged, if it did.
+        # What the provider said it charged, if it did; with `charged`, it counts only if it is
+        # more than what was reserved.
         self.cost = cost
 
 

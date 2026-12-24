@@ -424,9 +424,11 @@ reservar. ElevenLabs usa `<REF>` = `ELEVENLABS`: `POST /v1/text-to-speech/{voice
 `output_format=mp3_44100_128`; el cuerpo lleva `text`, `model_id` y, solo si existen, `voice_settings`, `seed`,
 `previous_text` y `next_text`. De la respuesta: `audio_base64`, `alignment` y la cabecera `character-cost`. Se estima
 un crédito por carácter de `text`. Errores: `AUTH_REJECTED` (8, 401 o 403) y `PROVIDER_UNAVAILABLE` (8), con
-`details.status`, `credential_ref` y, si es una palabra corta, `provider_status`. Se libera la reserva si no hubo
-conexión o con 400, 401, 402, 403, 404, 413, 422 o 429; en cualquier otro fallo cuenta lo reservado. Avisos:
-`CREDENTIAL_PROXY`, `SPEND_ASSUMED`, `SPEND_NOT_SETTLED` y `SPEND_OVERRUN`.
+`details.status`, `credential_ref` y, si es un código conocido, `provider_status`. Se libera la reserva si no hubo
+conexión o con 400, 401, 402, 403, 404, 413, 422 o 429; en cualquier otro fallo cuenta lo reservado, o el
+`character-cost` si es mayor (entonces `details.warnings` lleva `SPEND_OVERRUN`). Si algo queda contado, `retryable`
+es `false`: antes de pedirla otra vez se revisan la cuenta y el libro de gasto. Solo es `true` al no poder conectar y
+con un 429 sin coste. Avisos: `CREDENTIAL_PROXY`, `SPEND_ASSUMED`, `SPEND_NOT_SETTLED` y `SPEND_OVERRUN`.
 
 `mcc budget approve <quote_id> --project <p> --source <origen> [--actor] [--dry-run]`: `data.changed`, `data.quote`
 (`quote_id`, `provider`, `unit`, `amount`, `subject_id`, `approved_at`, `expires_at`, `source`) y, en el ensayo,

@@ -70,9 +70,9 @@ class Speaker:
         )
         answer = self._call(order, credential, grant)
         if isinstance(answer, SynthesisFailed):
-            self._close_failed(grant, answer)
+            error = _flagged(answer.error, self._close_failed(grant, answer))
             # Raised out of any `except`, so that no earlier exception goes along.
-            raise answer.error
+            raise error
         speech = answer
         warnings = list(self._close(grant, speech.cost))
         if isinstance(credential, ProxyInjected):
@@ -93,13 +93,17 @@ class Speaker:
         except SynthesisFailed as failure:
             return failure
 
-    def _close_failed(self, grant: BudgetGrant, failure: SynthesisFailed) -> None:
-        if failure.cost:
-            self.settle(grant, failure.cost)
-        elif failure.charged:
-            self.settle(grant, None)
-        else:
-            self.release(grant)
+    def _close_failed(
+        self, grant: BudgetGrant, failure: SynthesisFailed
+    ) -> tuple[WarningInfo, ...]:
+        cost = failure.cost
+        if failure.charged:
+            # No less than what was reserved, and more if the provider says so.
+            return self.settle(grant, cost if cost is not None and cost > grant.amount else None)
+        if cost:
+            return self.settle(grant, cost)
+        self.release(grant)
+        return ()
 
     def _close(self, grant: BudgetGrant, cost: Decimal | None) -> tuple[WarningInfo, ...]:
         try:
@@ -114,3 +118,16 @@ class Speaker:
             )
             return (*warnings, WarningInfo(SPEND_ASSUMED, message))
         return warnings
+
+
+def _flagged(error: CommandError, warnings: tuple[WarningInfo, ...]) -> CommandError:
+    """A failed envelope carries no warnings of its own: they go in the error."""
+    if not warnings:
+        return error
+    return CommandError(
+        error.code,
+        error.message,
+        " ".join([error.hint, *(warning.message for warning in warnings)]),
+        retryable=error.retryable,
+        details=error.details | {"warnings": [warning.code for warning in warnings]},
+    )

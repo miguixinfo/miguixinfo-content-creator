@@ -457,32 +457,32 @@ def counted(
 
 
 @pytest.mark.parametrize(
-    ("answer", "retryable"),
+    "answer",
     [
-        (raising(httpx.ReadTimeout), True),
-        (raising(httpx.WriteTimeout), True),
-        (raising(httpx.ReadError), True),
-        (raising(httpx.WriteError), True),
-        (raising(httpx.RemoteProtocolError), True),
-        (raising(RuntimeError), True),
-        (status(500), True),
-        (status(502, text="<html>"), True),
-        (status(503, headers={"character-cost": "1"}), True),
-        (status(408), True),
-        (status(302, headers={"location": "https://example.com/"}), False),
-        (status(409), False),
-        (status(200, text="{", headers={"character-cost": "52"}), False),
-        (status(200, content=b"\xff\xfe", headers={"character-cost": "52"}), False),
-        (status(200, json=[]), False),
-        (status(200, json={"audio_base64": "%%%", "alignment": body("a")["alignment"]}), False),
-        (status(200, json={"audio_base64": "", "alignment": body("a")["alignment"]}), False),
-        (status(200, json={"audio_base64": "YQ=="}), False),
-        (
-            status(
-                200,
-                json=body("ab") | {"alignment": body("ab")["alignment"] | {"characters": ["a"]}},
-            ),
-            False,
+        raising(httpx.ReadTimeout),
+        raising(httpx.WriteTimeout),
+        raising(httpx.ReadError),
+        raising(httpx.WriteError),
+        raising(httpx.RemoteProtocolError),
+        raising(RuntimeError),
+        status(500),
+        status(502),
+        status(502, text="<html>"),
+        status(503),
+        status(503, headers={"character-cost": "1"}),
+        status(504),
+        status(408),
+        status(302, headers={"location": "https://example.com/"}),
+        status(409),
+        status(200, text="{", headers={"character-cost": "52"}),
+        status(200, content=b"\xff\xfe", headers={"character-cost": "52"}),
+        status(200, json=[]),
+        status(200, json={"audio_base64": "%%%", "alignment": body("a")["alignment"]}),
+        status(200, json={"audio_base64": "", "alignment": body("a")["alignment"]}),
+        status(200, json={"audio_base64": "YQ=="}),
+        status(
+            200,
+            json=body("ab") | {"alignment": body("ab")["alignment"] | {"characters": ["a"]}},
         ),
     ],
 )
@@ -491,15 +491,52 @@ def test_a_lost_or_broken_answer_counts_what_was_reserved(
     uno: Path,
     serve: Serve,
     answer: Callable[[httpx.Request], httpx.Response],
-    retryable: bool,
 ) -> None:
-    """The ledger of a lost response."""
+    """The ledger of a lost response. What counts is never `retryable`: it would pay twice."""
     fake = serve(answer)
 
     error = counted(machine, uno, fake, "PROVIDER_UNAVAILABLE")
 
-    assert (exit_code_for(error.code), error.retryable) == (8, retryable)
+    assert (exit_code_for(error.code), error.retryable) == (8, False)
+    assert "la cuenta y el libro de gasto" in error.hint
     assert error.__context__ is None
+
+
+def cut_short(code: int, cost: str) -> Callable[[httpx.Request], httpx.Response]:
+    """Headers that arrive, and a body that does not."""
+
+    def chunks() -> Iterator[bytes]:
+        yield b"{"
+        raise httpx.ReadError("cut")
+
+    return lambda sent: httpx.Response(code, headers={"character-cost": cost}, content=chunks())
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        status(200, text="{", headers={"character-cost": "130"}),
+        status(500, headers={"character-cost": "130"}),
+        status(422, headers={"character-cost": "130"}),
+        cut_short(200, "130"),
+    ],
+    ids=["broken", "failed", "refused", "cut"],
+)
+def test_a_known_cost_above_the_reservation_counts_whole_on_a_failure(
+    machine: Machine,
+    uno: Path,
+    serve: Serve,
+    answer: Callable[[httpx.Request], httpx.Response],
+) -> None:
+    serve(answer)
+
+    error = failed("PROVIDER_UNAVAILABLE", lambda: speak(order()))
+
+    assert kinds(uno)[-1] == ("settled", 130, False)
+    assert spent(machine) == (130, 0)
+    assert not error.retryable
+    assert error.details["warnings"] == ["SPEND_OVERRUN"]
+    assert "30 credits" in error.hint
 
 
 @pytest.mark.parametrize("cost", [None, "", "abc", "-1", "1e3", "52, 52", "NaN", "9" * 12])
@@ -579,11 +616,36 @@ def test_what_the_provider_refused_or_never_got_is_released(
 
 
 def test_a_refusal_that_states_a_cost_is_charged(machine: Machine, uno: Path, serve: Serve) -> None:
-    serve(status(422, headers={"character-cost": "7"}))
+    serve(status(429, headers={"character-cost": "7"}))
 
-    failed("PROVIDER_UNAVAILABLE", lambda: speak(order()))
+    error = failed("PROVIDER_UNAVAILABLE", lambda: speak(order()))
 
     assert kinds(uno)[-1] == ("settled", 7, False)
+    assert not error.retryable
+    assert "No se ha cobrado" not in error.hint
+
+
+@pytest.mark.parametrize(
+    ("word", "says"),
+    [
+        ("quota_exceeded", "cuota"),
+        ("missing_permissions", "permiso"),
+        ("invalid_api_key", "Rechaza la credencial"),
+        ("something_new", "Rechaza la credencial"),
+    ],
+)
+def test_a_401_says_what_the_provider_means(
+    machine: Machine, uno: Path, serve: Serve, word: str, says: str
+) -> None:
+    serve(status(401, json={"detail": {"status": word, "message": "do not echo me"}}))
+
+    error = failed("AUTH_REJECTED", lambda: speak(order()))
+
+    said = f"{error.message} {error.hint} {error.details}"
+    assert says in error.message
+    assert ("Rechaza la credencial" in error.message) == (says == "Rechaza la credencial")
+    assert "do not echo me" not in said and "something_new" not in said
+    assert kinds(uno)[-1] == ("released", 100, False)
 
 
 def test_a_refused_key_names_the_reference(machine: Machine, uno: Path, serve: Serve) -> None:
@@ -718,7 +780,34 @@ def test_a_connection_lost_after_sending_counts(
     with server:
         error = failed("PROVIDER_UNAVAILABLE", lambda: speak(order()))
 
-    assert error.retryable
+    assert not error.retryable
+    assert received[0].startswith(b"POST /v1/text-to-speech/")
+    assert kinds(uno)[-1] == ("settled", 100, True)
+
+
+def drip_headers(connection: socket.socket) -> None:
+    """A header byte every so often: no single read ever times out."""
+    try:
+        connection.sendall(b"HTTP/1.1 200 OK\r\nx-slow: ")
+        for _ in range(60):
+            time.sleep(0.1)
+            connection.sendall(b"a")
+    except OSError:
+        return
+
+
+def test_the_deadline_covers_the_headers_too(
+    machine: Machine, uno: Path, quick: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(elevenlabs, "DEADLINE_S", 0.5)
+    server, received = listen(drip_headers)
+    monkeypatch.setattr(wiring, "_transport", lambda: Local(server.getsockname()[1]))
+    started = time.monotonic()
+    with server:
+        error = failed("PROVIDER_UNAVAILABLE", lambda: speak(order()))
+
+    assert time.monotonic() - started < 3
+    assert not error.retryable
     assert received[0].startswith(b"POST /v1/text-to-speech/")
     assert kinds(uno)[-1] == ("settled", 100, True)
 

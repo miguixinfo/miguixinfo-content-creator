@@ -489,13 +489,20 @@ Con esas cifras se ajusta la espera de AD-14.
     túnel del proxy o esperando conexión) o la rechazó: 400, 401, 402, 403, 404, 413, 422 y 429. Si aun así trae
     `character-cost` mayor que cero, se liquida con él.
   - Todo lo demás cuenta lo reservado (`assumed`) y no se repite solo: otros códigos (también 3xx, que no se siguen,
-    408, 409 y 5xx), cortes y tiempos agotados tras conectar, respuestas enormes o que no son una voz. `retryable` es
-    `true` en cortes, 408, 429, 5xx y fallos al conectar; `false` en un 200 que no es una voz (repetirlo lo pagaría).
+    408, 409 y 5xx), cortes y tiempos agotados tras conectar, respuestas enormes o que no son una voz. Si en un fallo
+    llega un `character-cost` válido mayor que lo reservado, se liquida con él y se avisa del exceso en el error
+    (`SPEND_OVERRUN`). Si algo queda contado, `retryable` es `false`, porque un agente que repitiera con otro
+    `request_id` pagaría dos veces; solo es `true` al no poder conectar y con un 429 sin coste.
+  - **Pendiente de que el arquitecto lo confirme:** E04-REQ-12.2 (historia 4) pide `retryable` `true` para un 503 y un
+    tiempo agotado. No se cumple así: ambos quedan contados. Hay que ajustar ese criterio antes de la historia 4.
   - Sin `character-cost` válida, el audio se entrega y cuenta lo reservado. Si no se puede cerrar la reserva, el audio
     también se entrega, con `SPEND_NOT_SETTLED`, y la reserva sigue contando.
-  - De un rechazo solo se repite `detail.status` si es una palabra corta; el mensaje y las cabeceras del proveedor no.
+  - De un rechazo solo se repite `detail.status` si es un código conocido; el mensaje y las cabeceras del proveedor
+    no. Un 401 o 403 con `quota_exceeded` o `missing_permissions` lo dice en el mensaje en vez de dar la credencial por
+    mala; el código de error sigue siendo `AUTH_REJECTED` y la reserva se libera igual.
   - El destino es fijo (`https://api.elevenlabs.io`), la voz solo admite letras, números, `_` y `-`, y el texto
-    admite hasta 10.000 caracteres. Tiempos: 10 s para conectar, 120 s sin datos, 30 s para enviar y 300 s en total;
+    admite hasta 10.000 caracteres. Tiempos: 10 s para conectar, 120 s sin datos, 30 s para enviar y 300 s en total (conexión, cabeceras y
+    cuerpo; al vencer se cierra el *socket*);
     respuesta de hasta 32 MiB.
   - La prueba de «Test de CLI» de INV-2 e INV-5 usa una orden de prueba montada sobre `mcc`, porque `mcc voice take`
     es de la historia 4.
