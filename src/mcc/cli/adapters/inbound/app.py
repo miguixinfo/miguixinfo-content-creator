@@ -1,17 +1,22 @@
 """The root Typer application."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Annotated
 
 import typer
+from typer.main import get_command
 
+from mcc.cli.application.doctor import DEFAULT_PROFILE
 from mcc.shared.api import CommandResult
 
 
 def build_app(
     report_version: Callable[[], CommandResult],
     export_schemas: Callable[[Path], CommandResult],
+    doctor: Callable[[str], CommandResult],
+    lint_skills: Callable[[], CommandResult],
+    modules: Mapping[str, typer.Typer],
 ) -> typer.Typer:
     app = typer.Typer(
         add_completion=False,
@@ -37,6 +42,31 @@ def build_app(
             raise typer.BadParameter("expected either --version or a command")
         return None
 
+    @app.command("doctor")
+    def check_environment(
+        profile: Annotated[
+            str, typer.Option("--profile", help="Perfil de comprobaciones.")
+        ] = DEFAULT_PROFILE,
+    ) -> CommandResult:
+        """Comprueba el entorno y dice cómo instalar lo que falte."""
+        return doctor(profile)
+
+    skills = typer.Typer(rich_markup_mode=None, help="Skills propias (mcc-*).")
+    app.add_typer(skills, name="skills")
+
+    @skills.callback()
+    def skills_group() -> None:
+        """Skills propias (mcc-*)."""
+
+    @skills.command("lint")
+    def lint() -> CommandResult:
+        """Comprueba las skills propias: cabecera, tamaño, enlace y citas."""
+        return lint_skills()
+
+    # The command groups that each module brings.
+    for name, group in modules.items():
+        app.add_typer(group, name=name)
+
     schema = typer.Typer(rich_markup_mode=None, help="Contratos versionados de la CLI.")
     app.add_typer(schema, name="schema")
 
@@ -54,3 +84,14 @@ def build_app(
         return export_schemas(directory)
 
     return app
+
+
+def command_paths(app: typer.Typer) -> frozenset[tuple[str, ...]]:
+    """Every group and command of the application, as the words that name it."""
+
+    def walk(node: object, path: tuple[str, ...]) -> Iterator[tuple[str, ...]]:
+        for name, child in getattr(node, "commands", {}).items():
+            yield (*path, name)
+            yield from walk(child, (*path, name))
+
+    return frozenset(walk(get_command(app), ()))

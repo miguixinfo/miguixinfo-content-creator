@@ -1,21 +1,61 @@
 """Composition root of the `mcc` command."""
 
 import io
+import platform
 import sys
 from collections.abc import Sequence
 
 import typer
 
-from mcc.cli.adapters.inbound.app import build_app
+from mcc.cli.adapters.inbound.app import build_app, command_paths
 from mcc.cli.adapters.inbound.runner import run
 from mcc.cli.adapters.outbound.package_version import PackageVersion
+from mcc.cli.adapters.outbound.skill_folders import SkillFolders
+from mcc.cli.application.doctor import run_doctor
+from mcc.cli.application.skills import SkillLinksCheck, lint_skills
 from mcc.cli.application.version import report_version
-from mcc.shared.wiring import export_contracts, ndjson_logging, serialize_envelope
+from mcc.shared.api import CommandResult, SchemaDocument
+from mcc.shared.wiring import contract_documents as shared_documents
+from mcc.shared.wiring import (
+    export_contracts,
+    health_checks,
+    ndjson_logging,
+    project_root,
+    serialize_envelope,
+)
+from mcc.workspace import wiring as workspace
 
 
 def create_app() -> typer.Typer:
     source = PackageVersion()
-    return build_app(lambda: report_version(source), export_contracts)
+
+    def lint() -> CommandResult:
+        # The cited `mcc` orders are checked against this same application.
+        return lint_skills(SkillFolders(project_root()), command_paths(app))
+
+    app = build_app(
+        lambda: report_version(source),
+        lambda directory: export_contracts(directory, workspace.contract_documents()),
+        _doctor,
+        lint,
+        {"config": workspace.config_commands(), "project": workspace.project_commands()},
+    )
+    return app
+
+
+def contract_documents() -> tuple[SchemaDocument, ...]:
+    """Every file of `schemas/`: those of `shared` and those of each module (AD-8)."""
+    return (*shared_documents(), *workspace.contract_documents())
+
+
+def _doctor(profile: str) -> CommandResult:
+    # Each module adds its own checks here.
+    checks = (
+        *health_checks(),
+        SkillLinksCheck(SkillFolders(project_root())),
+        *workspace.health_checks(),
+    )
+    return run_doctor(checks, profile, platform.system())
 
 
 def execute(app: typer.Typer, argv: Sequence[str]) -> int:
@@ -30,8 +70,13 @@ def execute(app: typer.Typer, argv: Sequence[str]) -> int:
 
 
 def main() -> None:
-    # The output is UTF-8 whatever the locale says.
-    for stream in (sys.stdout, sys.stderr):
+    # The output is UTF-8 whatever the locale says. Logs escape what UTF-8 cannot hold.
+    for stream, errors in ((sys.stdout, "strict"), (sys.stderr, "backslashreplace")):
         if isinstance(stream, io.TextIOWrapper):
-            stream.reconfigure(encoding="utf-8")
+            stream.reconfigure(encoding="utf-8", errors=errors)
     sys.exit(execute(create_app(), sys.argv[1:]))
+
+
+# `python -m mcc.cli.wiring`, for `make contracts` to use the interpreter it is given.
+if __name__ == "__main__":
+    main()

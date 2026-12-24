@@ -1,0 +1,210 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "DefaultsModel": {
+      "additionalProperties": true,
+      "properties": {
+        "format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Format"
+        },
+        "voice": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Voice"
+        },
+        "engine": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Engine"
+        },
+        "output_profile": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Output Profile"
+        }
+      },
+      "required": [
+        "format",
+        "voice",
+        "engine",
+        "output_profile"
+      ],
+      "title": "DefaultsModel",
+      "type": "object"
+    },
+    "SyncModel": {
+      "additionalProperties": true,
+      "properties": {
+        "backend": {
+          "const": "rclone",
+          "title": "Backend",
+          "type": "string"
+        },
+        "remote": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Remote"
+        },
+        "include_raw": {
+          "title": "Include Raw",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "backend",
+        "remote",
+        "include_raw"
+      ],
+      "title": "SyncModel",
+      "type": "object"
+    }
+  },
+  "additionalProperties": true,
+  "description": "`project.yaml`: state, permissions and budgets of a project.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "project_id": {
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "title": "Project Id",
+      "type": "string"
+    },
+    "name": {
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "generated",
+        "footage",
+        "mixed"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "location": {
+      "enum": [
+        "any",
+        "local_only"
+      ],
+      "title": "Location",
+      "type": "string"
+    },
+    "niche": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Niche"
+    },
+    "language": {
+      "minLength": 1,
+      "title": "Language",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "active",
+        "paused",
+        "archived"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "accounts": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Accounts",
+      "type": "array"
+    },
+    "authorizations": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Authorizations",
+      "type": "array"
+    },
+    "excluded_topics": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Excluded Topics",
+      "type": "array"
+    },
+    "defaults": {
+      "$ref": "#/$defs/DefaultsModel"
+    },
+    "budgets": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Budgets",
+      "type": "array"
+    },
+    "sync": {
+      "$ref": "#/$defs/SyncModel"
+    }
+  },
+  "required": [
+    "schema_version",
+    "project_id",
+    "name",
+    "kind",
+    "location",
+    "niche",
+    "language",
+    "status",
+    "accounts",
+    "authorizations",
+    "excluded_topics",
+    "defaults",
+    "budgets",
+    "sync"
+  ],
+  "title": "ProjectModel",
+  "type": "object"
+}
