@@ -109,4 +109,4 @@ Los requisitos son literales del PRD; la PO solo añade la etiqueta `(OKR-N)` al
 ## Notes
 
 - Decision: 2026-12-23. `mcc video trim` se construye en E10 con el recorte del panel: ningún requisito de E04 lo pide.
-- Open question: OQ-16, ¿qué licencia tiene la tipografía `estudio/assets/f.woff2`? Valor de trabajo: no se versiona; se lee del almacén. La cierra el agente.
+- Decision: 2026-12-24. OQ-16, cerrada por el agente: la cabecera de `estudio/assets/f.woff2` dice Bricolage Grotesque, con licencia SIL Open Font 1.1. No se versiona: por defecto sale de npm y, si el proyecto trae la suya, del almacén ([historia 6](tickets/story-script-to-composition.md)).
