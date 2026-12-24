@@ -168,6 +168,10 @@ def test_contract_declares_the_python_component() -> None:
         ".claude/hooks/",
         "pyproject.toml",
         "uv.lock",
+        "release-please-config.json",
+        ".release-please-manifest.json",
+        ".github/dependabot.yml",
+        ".github/pull_request_template.md",
     ]
     assert python["make_targets"] == ["check", "contracts", "media-guard", "hooks", "gitleaks"]
 
