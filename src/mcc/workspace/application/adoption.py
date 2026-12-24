@@ -4,12 +4,20 @@ Every write is a `create` or a `replace` of the manifest just read, under the sa
 any other order. Publishing is never enabled and nothing in the store is overwritten.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
-from mcc.shared.api import ALREADY_EXISTS, PROJECT_NOT_FOUND, Actor, CommandError, Event, shown
+from mcc.shared.api import (
+    ALREADY_EXISTS,
+    MANIFEST_INVALID,
+    PROJECT_NOT_FOUND,
+    Actor,
+    CommandError,
+    Event,
+    shown,
+)
 from mcc.workspace.application.history import EventLog, record
 from mcc.workspace.application.projects import Manifests, ManifestStore, Projects, Snapshot
 from mcc.workspace.domain import adoption, approval, permissions
@@ -25,6 +33,7 @@ from mcc.workspace.domain.project import (
     project_document,
 )
 from mcc.workspace.domain.video import (
+    METRICS,
     VIDEO_FILE,
     VIDEOS,
     NewVideo,
@@ -225,6 +234,64 @@ class Adoption:
             synced=written.synced,
             history_recorded=recorded,
         )
+
+    def measurements(
+        self,
+        project_id: str,
+        account_id: str,
+        date: str,
+        slug: str,
+        rows: Sequence[Mapping[str, Any]],
+        request_id: str,
+        dry_run: bool,
+    ) -> adoption.AdoptedMeasurements | None:
+        """Append the measurements that a video adopted from their source still lacks.
+
+        None if no video was adopted from it. Raises `MANIFEST_INVALID` if the stored file
+        cannot be read; nothing of it is ever rewritten (AD-22).
+        """
+        manifests, settings = self.projects.open_project(project_id, writes=not dry_run)
+        manifests.root().read(STORE_FILE)
+        project_store = manifests.project(project_id)
+        name = folder_name(date, slug)
+        folder = manifests.video(project_id, name)
+        with ExitStack() as locks:
+            if not dry_run:
+                locks.enter_context(self.projects.lock(settings, project_store.path(PROJECT_FILE)))
+            video = folder.read(VIDEO_FILE)
+            source = rows[0]["source"]
+            if video is None or (video.get("legacy") or {}).get("source") != source:
+                return None
+            previous = manifests.metrics(project_id, name, account_id)
+            appended = adoption.append_measurements(previous, rows)
+            if appended is None:
+                path = f"{folder.path(METRICS)}/{account_id}.jsonl"
+                raise CommandError(
+                    MANIFEST_INVALID,
+                    f"No se puede leer «{path}»; no se le añade nada.",
+                    "Corrige la línea rota; mcc no la ha cambiado.",
+                    details={"path": path},
+                )
+            found = adoption.AdoptedMeasurements(
+                appended.added, appended.changed, appended.measured_by_mcc
+            )
+            if not appended.added or dry_run:
+                return found
+            written = manifests.write_metrics(
+                project_id, name, account_id, appended.content, previous
+            )
+            recorded = True
+            if written.changed:
+                recorded = self._record(
+                    settings,
+                    project_store.path(""),
+                    request_id,
+                    adoption.MEASUREMENTS_IMPORTED,
+                    video["id"],
+                    (str(appended.before), str(appended.before + appended.added)),
+                    source,
+                )
+        return replace(found, synced=written.synced, history_recorded=recorded)
 
     def knowledge(
         self, project_id: str, path: str, status: str, source: str, request_id: str

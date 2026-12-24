@@ -4,11 +4,12 @@ What is here grants permissions and sets videos to `approved` without a review (
 it is not part of `mcc.workspace.api`.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from mcc.workspace.domain.adoption import (
     AccountSeed,
+    AdoptedMeasurements,
     AdoptedProject,
     AdoptedVideo,
     BudgetSeed,
@@ -21,6 +22,7 @@ from mcc.workspace.wiring import adoption
 
 __all__ = [
     "AccountSeed",
+    "AdoptedMeasurements",
     "AdoptedProject",
     "AdoptedVideo",
     "BudgetSeed",
@@ -28,6 +30,7 @@ __all__ = [
     "ProjectSeed",
     "VideoFile",
     "VideoSeed",
+    "adopt_measurements",
     "adopt_project",
     "adopt_video",
     "record_knowledge",
@@ -46,6 +49,19 @@ def adopt_project(seed: ProjectSeed, *, request_id: str, dry_run: bool) -> Adopt
 
 def adopt_video(seed: VideoSeed, *, request_id: str, dry_run: bool) -> AdoptedVideo:
     return adoption().video(seed, request_id, dry_run)
+
+
+def adopt_measurements(
+    project_id: str,
+    account_id: str,
+    date: str,
+    slug: str,
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    request_id: str,
+    dry_run: bool,
+) -> AdoptedMeasurements | None:
+    return adoption().measurements(project_id, account_id, date, slug, rows, request_id, dry_run)
 
 
 def record_knowledge(

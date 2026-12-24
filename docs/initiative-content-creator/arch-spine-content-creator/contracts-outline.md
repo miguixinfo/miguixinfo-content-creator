@@ -244,7 +244,7 @@ cada una. `data.knowledge[]` tiene una línea por archivo (y por carpeta que no 
   ámbito escrito, con la orden `mcc brain index`) y `EXPECTED_EXCLUSIONS` (cuántas quedan fuera por cada motivo
   esperado).
 - `videos/*.json`: el `outcome` y el `reason` de su línea de `videos[]`, la carpeta del vídeo como destino y
-  `not_copied` (`mediciones`, `notas`).
+  `not_copied` (`notas`).
 - Motivos de exclusión: `generated`, `replaced_by_mcc`, `replaced` (los tres esperados, sin `RECORD_EXCLUDED`), `unknown_file`,
   `unknown_folder`, `no_header`, `invalid_header`, `missing_field`, `unknown_field`, `invalid_field`,
   `duplicate_field`, `secret_like_value`, `secret_like_name`, `invalid_file_name`, `no_place_in_scope` (otro nicho que nombra la cuenta),
@@ -255,6 +255,21 @@ cada una. `data.knowledge[]` tiene una línea por archivo (y por carpeta que no 
 - La ficha importada añade `legacy` (`path`, `sha256`) a la cabecera. Evento nuevo: `knowledge.imported` (`subject_id`:
   la ruta dentro del proyecto; `from: none`, `to`: su estado; `source`: el archivo antiguo).
   `mcc.workspace.adoption_api` suma `record_knowledge`.
+
+Importación de las mediciones antiguas (historia 3.4). Cada `mediciones[]` de una ficha se añade como una línea de
+`videos/<v>/metrics/<account_id>.jsonl` (campos de «Medición», en E05) con `source` = la ficha, `publication_id: null`
+y `fetched_at` = publicación más `dia`, a las 00:00 de Madrid. Lo guardado no se reescribe.
+
+- La línea de `videos[]` de una ficha con mediciones añade `measurements`: `added`, `unchanged`, `changed[]` y
+  `measured_by_mcc[]` (días), `excluded[]` (`index` en la ficha, o `null` si es toda la lista; `reason`) e `invalid[]`
+  (`index` y `field`, el nombre antiguo; la cifra queda en `null`). Nunca el valor.
+- Motivos: `invalid_record`, `no_age`, `invalid_age`, `no_publication_date`, `future_date`, `invalid_field` (la lista),
+  `other_niche`, `no_niche`, `video_not_imported` y, si no se puede añadir, el código del error (cuenta en `failures`;
+  una línea guardada ilegible da `MANIFEST_INVALID`).
+- Avisos: `RECORD_EXCLUDED` (por ficha y motivo) y `MEASUREMENT_CHANGED`. Con `--dry-run`, `plan.creates` incluye los
+  archivos de mediciones de los vídeos nuevos.
+- Evento nuevo: `video.measurements_imported` (`from` y `to`: cuántas líneas de esa ficha había y hay; `source`: la
+  ficha). `mcc.workspace.adoption_api` suma `adopt_measurements`.
 
 Una ficha es un Markdown con cabecera YAML entre dos líneas `---`, de 256 KiB como mucho
 (`schemas/knowledge-card.schema.json`; no admite otros campos):

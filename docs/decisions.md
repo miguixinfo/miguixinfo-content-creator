@@ -372,7 +372,7 @@ Con esas cifras se ajusta la espera de AD-14.
     escribible, porque E02-REQ-04 rechaza un almacén que no lo sea.
 
 - 2026-12-24 — Historia 3.4, comparar vídeos (paso 1; lo añadido a contracts-outline.md está pendiente de que el
-  arquitecto lo confirme). La importación de las mediciones antiguas (E03-REQ-07.3 a 07.6) va en otra PR.
+  arquitecto lo confirme). El paso 2 es la entrada siguiente.
   - Mediana como `statistics.median`: el valor central o la media de los dos centrales, sin redondear; solo el texto
     de `--human` usa `:g`, como `cerebro.py`. A igual distancia del día 7 vale la primera línea (por cuenta y orden);
     a igual mediana, primero la opción del primer vídeo por carpeta.
@@ -383,3 +383,12 @@ Con esas cifras se ajusta la espera de AD-14.
   - A diferencia de `cerebro.py`, una cifra negativa, no finita, mayor que 10^12 o que no es un número, y una medición
     sin fuente o fecha, quedan fuera con su motivo.
   - El puerto de lectura es `mcc.workspace.api.project_videos`.
+- 2026-12-24 — Historia 3.4, importar las mediciones antiguas (paso 2; lo añadido a contracts-outline.md está
+  pendiente de que el arquitecto lo confirme):
+  - Sin fecha no hay línea (INV-9): una medición sin `dia`, de una ficha sin `publicado` o fechada en el futuro queda
+    fuera con su motivo y entra en una importación posterior si la ficha se corrige. E03-REQ-07.5 (`null` con motivo)
+    vale para las cifras, `window_day` y `publication_id`.
+  - Una medición se reconoce por su ficha, su `dia` y cuántas de ese `dia` van antes. Si cambia cualquier campo de la
+    línea que saldría ahora (también la fecha de publicación), se conserva la guardada.
+  - Si otra fuente (`mcc`, E05) ya midió ese día, la antigua no se añade: sale en `measured_by_mcc`.
+  - Las fichas sin nicho quedan fuera (`no_niche`): no se supone que sean del nicho del proyecto.

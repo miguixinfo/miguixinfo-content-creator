@@ -26,7 +26,7 @@ VIDEO_FOLDER: Final = "videos"
 FOLDERS: Final = (*CARD_FOLDERS, TEMPLATES, VIDEO_FOLDER)
 VOICE_FILE: Final = "herramientas/voz.md"
 # What a video file holds that does not come in with its video.
-NOT_COPIED: Final = ("mediciones", "notas")
+NOT_COPIED: Final = ("notas",)
 
 # What does not come in because something else does its job: reason and what that is.
 REPLACED: Final[dict[str, tuple[str, str | None]]] = {

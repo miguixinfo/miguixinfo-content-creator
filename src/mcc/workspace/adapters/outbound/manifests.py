@@ -273,6 +273,32 @@ class FileManifests:
             raise _unreadable(target)
         return content
 
+    def write_metrics(
+        self,
+        project_id: str,
+        folder: str,
+        account_id: str,
+        content: bytes,
+        previous: bytes | None,
+    ) -> Written:
+        target = self._metrics_file(project_id, folder, account_id)
+        if len(content) > MAX_BYTES or not _is_writable(target):
+            raise _not_writable(target)
+
+        def expected() -> bool:
+            current = _current(target)
+            if current == content:
+                return False
+            if current != previous:
+                raise _conflict(target)
+            return True
+
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            return _replace(self.disk, target, content, expected)
+        except OSError as error:
+            raise _not_writable(target) from error
+
     def _metrics_folder(self, project_id: str, folder: str) -> Path:
         metrics = Path(self.video(project_id, folder).path(METRICS))
         # A linked folder would answer with the measurements of another video.
