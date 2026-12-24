@@ -348,3 +348,25 @@ Con como mucho una publicación por orden, 6 minutos son asumibles.
 - Qué ve un lector de la segunda máquina durante un `os.replace`.
 
 Con esas cifras se ajusta la espera de AD-14.
+
+- 2026-12-24 — Historia 3.3, contexto de un proyecto (pendiente de que el arquitecto confirme lo añadido a
+  contracts-outline.md):
+  - `estimates` es un recuento, no las líneas: de una ficha ajena no sale nada de su texto.
+  - Un aprendizaje ajeno cuyo archivo, nombre, resumen, nicho o red nombre una cuenta de cualquier otro proyecto (el `handle`, el
+    identificador o este sin la red, sin mirar acentos ni separadores, y tras deshacer la codificación `%xx` y las
+    entidades HTML) no sale; el aviso `LEARNING_WITHHELD` solo dice
+    cuántos. En la duda se deja fuera: un nombre de cuenta que sea una palabra corriente retiene de más. No se buscan
+    cuentas ya desasociadas, ni letras de otros alfabetos que se parezcan (homóglifos): queda fuera de alcance.
+  - Si no se pueden leer el manifiesto o las cuentas de un proyecto ajeno, no sale ningún aprendizaje ajeno, tampoco
+    los de otros proyectos: podrían nombrar una de sus cuentas (`PROJECT_UNREADABLE`, que da la posición de la carpeta si
+    su nombre no es un identificador). Una cuenta propia ilegible o que falta es un error, como el `project.yaml`: sin ella no se
+    sabe qué redes valen.
+  - Pausar o archivar no cambia el contexto, ni el propio ni el que aportan otros proyectos: solo se lee.
+  - Nicho y red se comparan tal cual están escritos. Una ficha de red general es de una red si su identificador es la
+    red o empieza por ella y un guion (`instagram-reels`).
+  - Cada respuesta tiene tope (`--limit`, 200 por omisión y 500 como mucho) y sigue con `--cursor`, como `video list`.
+    Los generales y los propios van primero. Los avisos `CARD_INVALID` no se paginan.
+  - El texto de una ficha es dato: solo va en `items[]`. Los avisos de `context` no dan el motivo de una ficha no válida,
+    porque puede repetir un campo de su cabecera, ni un nombre de archivo que no esté en kebab-case.
+  - «Almacén de solo lectura» se prueba con todo lo de dentro sin permiso de escritura; la raíz sigue siendo
+    escribible, porque E02-REQ-04 rechaza un almacén que no lo sea.

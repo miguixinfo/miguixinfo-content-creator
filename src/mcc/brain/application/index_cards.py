@@ -49,7 +49,7 @@ class IndexCards:
         folder.check(INDEX)
         # Read before the cards: whoever writes it meanwhile is not overwritten.
         previous = folder.read(INDEX)
-        entries, rows, failures = self._scan(folder, project_id, base)
+        entries, rows, failures = scan_scope(self.codec, folder, project_id, base, self.today())
         content = render(rows, project_id).encode("utf-8")
         outdated = content != previous
 
@@ -70,7 +70,7 @@ class IndexCards:
         if dry_run:
             data["plan"] = {"writes": [path] if outdated else []}
 
-        warnings = tuple(_stale_warning(entry, base) for entry in entries if entry.stale)
+        warnings = tuple(stale_warning(entry, base) for entry in entries if entry.stale)
         # An archived project is only listed: time alone must not make the order fail.
         if folder.archived:
             if dry_run:
@@ -94,65 +94,76 @@ class IndexCards:
             )
         return CommandResult(data=data, text=text, warnings=(*warnings, *sync_warnings(*written)))
 
-    def _scan(
-        self, folder: TextStore, project_id: str | None, base: str
-    ) -> tuple[list[Entry], list[str], list[CommandError]]:
-        """The valid cards by path, their rows and what is wrong with the others."""
-        today = self.today()
-        found: list[tuple[Entry, str]] = []
-        failures: list[CommandError] = []
-        files: list[str] = []
-        for group in GROUPS:
-            try:
-                files += folder.names(group)
-                for name in folder.others(group):
-                    # The folders of cards are gone through on their own.
-                    if group or name not in (*GROUPS, TEMPLATES):
-                        failures.append(_unknown(name, base))
-            except CommandError as error:
-                failures.append(_at(error, base + group))
-        for file in sorted(files):
-            try:
-                entry = self._entry(folder, file, project_id, base, today)
-                if entry is None:
-                    continue
-                line = row(entry)
-                # What the escapes make of a text is looked at too.
-                if looks_secret(line):
-                    raise card_invalid(base + file, "summary", CREDENTIAL)
-                found.append((entry, line))
-            except CommandError as error:
-                failures.append(error)
-        return [entry for entry, _ in found], [line for _, line in found], failures
 
-    def _entry(
-        self, folder: TextStore, file: str, project_id: str | None, base: str, today: date
-    ) -> Entry | None:
-        """None if the file is gone since it was listed."""
-        path = base + file
-        # A name is shown in every answer, so it is looked at first.
-        if looks_secret(file):
-            raise _secret_name(file, base)
-        if not file.endswith(".md"):
-            raise card_invalid(path, None, "la extensión no es `.md` en minúsculas")
-        card_type = type_of(file, project_id is not None)
-        if card_type is None:
-            raise card_invalid(path, None, "no está en la carpeta de su tipo en este ámbito")
-        if not is_card_id(file.rpartition("/")[2].removesuffix(".md")):
-            raise card_invalid(path, None, "el nombre del archivo no está en kebab-case")
+def scan_scope(
+    codec: CardCodec,
+    folder: TextStore,
+    project_id: str | None,
+    base: str,
+    today: date,
+    groups: tuple[str, ...] = GROUPS,
+) -> tuple[list[Entry], list[str], list[CommandError]]:
+    """The valid cards of `groups` by path, their rows and what is wrong with the others."""
+    found: list[tuple[Entry, str]] = []
+    failures: list[CommandError] = []
+    files: list[str] = []
+    for group in groups:
         try:
-            content = folder.read(file)
+            files += folder.names(group)
+            for name in folder.others(group):
+                # The folders of cards are gone through on their own.
+                if group or name not in (*GROUPS, TEMPLATES):
+                    failures.append(_unknown(name, base))
         except CommandError as error:
-            raise _at(error, path) from error
-        if content is None:
-            return None
-        card = read_card(self.codec, content, path, card_type, project_id, today)
-        return Entry(
-            file,
-            card,
-            is_stale(card.card_type, card.updated, card.expires_after_days, today),
-            _estimates(card),
-        )
+            failures.append(_at(error, base + group))
+    for file in sorted(files):
+        try:
+            entry = _entry(codec, folder, file, project_id, base, today)
+            if entry is None:
+                continue
+            line = row(entry)
+            # What the escapes make of a text is looked at too.
+            if looks_secret(line):
+                raise card_invalid(base + file, "summary", CREDENTIAL)
+            found.append((entry, line))
+        except CommandError as error:
+            failures.append(error)
+    return [entry for entry, _ in found], [line for _, line in found], failures
+
+
+def _entry(
+    codec: CardCodec,
+    folder: TextStore,
+    file: str,
+    project_id: str | None,
+    base: str,
+    today: date,
+) -> Entry | None:
+    """None if the file is gone since it was listed."""
+    path = base + file
+    # A name is shown in every answer, so it is looked at first.
+    if looks_secret(file):
+        raise _secret_name(file, base)
+    if not file.endswith(".md"):
+        raise card_invalid(path, None, "la extensión no es `.md` en minúsculas")
+    card_type = type_of(file, project_id is not None)
+    if card_type is None:
+        raise card_invalid(path, None, "no está en la carpeta de su tipo en este ámbito")
+    if not is_card_id(file.rpartition("/")[2].removesuffix(".md")):
+        raise card_invalid(path, None, "el nombre del archivo no está en kebab-case")
+    try:
+        content = folder.read(file)
+    except CommandError as error:
+        raise _at(error, path) from error
+    if content is None:
+        return None
+    card = read_card(codec, content, path, card_type, project_id, today)
+    return Entry(
+        file,
+        card,
+        is_stale(card.card_type, card.updated, card.expires_after_days, today),
+        _estimates(card),
+    )
 
 
 def _estimates(card: Card) -> tuple[int, ...]:
@@ -209,7 +220,7 @@ def _archived_warning(path: str) -> WarningInfo:
     return WarningInfo(INDEX_NOT_REFRESHED, message)
 
 
-def _stale_warning(entry: Entry, base: str) -> WarningInfo:
+def stale_warning(entry: Entry, base: str) -> WarningInfo:
     updated = entry.card.updated.isoformat()
     message = f"«{base}{entry.file}» pide revisión: sus datos son del {updated}."
     return WarningInfo(STALE_CARD, message)
