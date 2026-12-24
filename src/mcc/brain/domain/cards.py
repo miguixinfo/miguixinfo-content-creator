@@ -53,6 +53,8 @@ class Card:
     body: str
     # The line of the file where the body starts, counted from 1.
     first_body_line: int
+    # The line of the header that says the summary.
+    summary_line: int = 1
 
 
 def header_problem(

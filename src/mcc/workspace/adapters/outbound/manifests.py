@@ -593,12 +593,28 @@ def _document(target: Path) -> bytes | None:
     except CommandError as error:
         if error.code != MANIFEST_INVALID:
             raise
+        if isinstance(error.__cause__, OSError):
+            raise _denied(target) from error
         raise CommandError(
             CARD_INVALID,
             f"Ficha no válida «{target}»: no es un archivo que se pueda leer.",
             "Quita lo que ocupa ese nombre; mcc no lo ha cambiado.",
             details={"path": str(target)},
         ) from error
+
+
+def _denied(path: Path) -> CommandError:
+    """A card or a folder of cards that the system does not let read."""
+    return CommandError(
+        CARD_INVALID,
+        f"No se puede leer «{path}».",
+        "Revisa los permisos de ese archivo o carpeta; mcc no lo ha cambiado.",
+        details={"path": str(path)},
+    )
+
+
+def _is_markdown(name: str) -> bool:
+    return name.lower().endswith(".md")
 
 
 @dataclass(frozen=True)
@@ -615,16 +631,31 @@ class TextFolder:
     disk: Disk = field(default_factory=Disk)
 
     def names(self, group: str) -> list[str]:
+        found = [entry.name for entry in self._entries(group) if _is_markdown(entry.name)]
+        if not group:
+            found = [name for name in found if name not in _NOTES]
+        return [f"{group}/{name}" if group else name for name in found]
+
+    def others(self, group: str) -> list[str]:
+        try:
+            found = [
+                entry.name
+                for entry in self._entries(group)
+                if not _is_markdown(entry.name) and (entry.is_symlink() or entry.is_dir())
+            ]
+        except OSError as error:
+            raise _denied(self._inside(group)) from error
+        return [f"{group}/{name}" if group else name for name in found]
+
+    def _entries(self, group: str) -> list[Path]:
+        """What a folder holds, by name; nothing if there is no such folder."""
         folder = self._inside(group)
         try:
-            found = sorted(entry.name for entry in folder.iterdir() if entry.suffix == ".md")
-            if not group:
-                found = [name for name in found if name not in _NOTES]
+            return sorted(folder.iterdir(), key=lambda entry: entry.name)
         except (FileNotFoundError, NotADirectoryError):
             return []
         except OSError as error:
-            raise _unreadable(folder) from error
-        return [f"{group}/{name}" if group else name for name in found]
+            raise _denied(folder) from error
 
     def read(self, name: str) -> bytes | None:
         return _document(self._inside(name))
