@@ -8,7 +8,7 @@ import jsonschema
 import pytest
 import yaml
 
-from mcc.migration.domain.secrets import looks_secret
+from mcc.shared.api import looks_secret_strict as looks_secret
 from mcc.workspace.adapters.outbound import renders
 from mcc.workspace.adapters.outbound.events import FileEventLog
 from mcc.workspace.api import video_approval

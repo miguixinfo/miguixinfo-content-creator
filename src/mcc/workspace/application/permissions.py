@@ -20,6 +20,7 @@ from mcc.shared.api import (
     CommandResult,
     Event,
     WarningInfo,
+    shown,
 )
 from mcc.workspace.application.accounts import (
     is_timezone,
@@ -263,7 +264,7 @@ def _invalid_value(field: str) -> CommandError:
 def _not_linked(project_id: str, account_id: str) -> CommandError:
     return CommandError(
         ACCOUNT_NOT_LINKED,
-        f"La cuenta «{account_id}» no está asociada al proyecto «{project_id}».",
+        f"La cuenta «{shown(account_id)}» no está asociada al proyecto «{shown(project_id)}».",
         "Asóciala con `mcc project add-account`.",
-        details={"project_id": project_id, "account_id": account_id},
+        details={"project_id": shown(project_id), "account_id": shown(account_id)},
     )

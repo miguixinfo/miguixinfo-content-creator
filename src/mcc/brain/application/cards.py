@@ -6,10 +6,10 @@ from datetime import date
 from typing import Any, Protocol
 
 from mcc.brain.domain.cards import Card, CardType, header_problem
-from mcc.brain.domain.secrets import looks_secret
-from mcc.shared.api import CARD_INVALID, CommandError
+from mcc.shared.api import CARD_INVALID, CommandError, looks_secret
 
 CREDENTIAL = "contiene un texto con forma de credencial; escribe solo su nombre"
+FIX_FILE = "Corrige el archivo a mano; mcc no lo ha cambiado."
 
 
 @dataclass(frozen=True)
@@ -72,13 +72,13 @@ def read_card(
     )
 
 
-def card_invalid(path: str, field: str | None, reason: str) -> CommandError:
+def card_invalid(path: str, field: str | None, reason: str, hint: str = FIX_FILE) -> CommandError:
     details = {"path": path} | ({} if field is None else {"field": field})
     where = "" if field is None else f", campo `{field}`"
     return CommandError(
         CARD_INVALID,
         f"Ficha no válida «{path}»{where}: {reason}.",
-        "Corrige el archivo a mano; mcc no lo ha cambiado.",
+        hint,
         details=details,
     )
 

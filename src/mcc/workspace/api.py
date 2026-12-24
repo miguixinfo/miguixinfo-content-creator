@@ -12,6 +12,7 @@ from mcc.workspace.domain.approval import ApprovalRefusal, RenderKind, VideoAppr
 from mcc.workspace.domain.permissions import PublishingApproval, Refusal, SpendingLimit
 from mcc.workspace.domain.project import SendBlock
 from mcc.workspace.wiring import (
+    DuplicateKey,
     brain_folder,
     can_send,
     publishing_approval,
@@ -25,6 +26,7 @@ from mcc.workspace.wiring import (
 
 __all__ = [
     "ApprovalRefusal",
+    "DuplicateKey",
     "PublishingApproval",
     "Refusal",
     "RenderKind",

@@ -4,6 +4,7 @@
 """
 
 import json
+import re
 from collections.abc import Mapping
 from typing import Annotated, Any, Final, Literal
 
@@ -20,12 +21,13 @@ from pydantic import (
 
 from mcc.brain.application.cards import BadCard, Parsed
 from mcc.brain.domain.cards import STATES
-from mcc.shared.api import SchemaDocument
-from mcc.workspace.api import read_yaml, write_yaml
+from mcc.shared.api import SchemaDocument, looks_secret
+from mcc.workspace.api import DuplicateKey, read_yaml, write_yaml
 
 # A card is a few pages of text; this bounds what a hostile one can cost.
 MAX_BYTES: Final = 256 * 1024
 _MARK: Final = "---"
+_FIELD: Final = re.compile(r"[a-z_]{1,32}")
 _STATUSES: Final[list[JsonValue]] = [*sorted({s for states in STATES.values() for s in states})]
 
 
@@ -84,6 +86,11 @@ class CardFiles:
             raise BadCard(None, "falta la cabecera YAML entre dos líneas `---`")
         try:
             header = read_yaml("\n".join(lines[1:last]))
+        except DuplicateKey as error:
+            # Only what reads as the name of a field is said back.
+            plain = _FIELD.fullmatch(error.key) and not looks_secret(error.key)
+            field = error.key if plain else "header"
+            raise BadCard(field, "la cabecera repite un campo") from error
         # PyYAML lets `KeyError` and `AttributeError` out for a value that belies its tag.
         except (
             ValueError,
@@ -93,7 +100,7 @@ class CardFiles:
             RecursionError,
             yaml.YAMLError,
         ) as error:
-            raise BadCard(None, "la cabecera no es YAML válido o repite un campo") from error
+            raise BadCard(None, "la cabecera no es YAML válido") from error
         if not isinstance(header, dict):
             raise BadCard(None, "la cabecera no contiene campos")
         return Parsed(text, header, "\n".join(lines[last + 1 :]), last + 2)

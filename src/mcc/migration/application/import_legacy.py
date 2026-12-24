@@ -10,7 +10,6 @@ from pathlib import PurePosixPath
 from typing import Any, Protocol
 
 from mcc.migration.domain import legacy
-from mcc.migration.domain.secrets import looks_secret
 from mcc.shared.api import (
     LEGACY_SOURCE_INVALID,
     SOURCE_OVERLAPS_STORE,
@@ -18,6 +17,7 @@ from mcc.shared.api import (
     CommandResult,
     WarningInfo,
 )
+from mcc.shared.api import looks_secret_strict as looks_secret
 from mcc.workspace.adoption_api import (
     AccountSeed,
     AdoptedProject,

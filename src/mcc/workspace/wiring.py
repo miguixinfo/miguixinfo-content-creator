@@ -28,6 +28,7 @@ from mcc.workspace.adapters.outbound.machine import (
     repositories_of,
 )
 from mcc.workspace.adapters.outbound.manifests import (
+    DuplicateKey,
     FileManifests,
     TextFolder,
     from_yaml,
@@ -68,6 +69,7 @@ from mcc.workspace.domain.video import NewVideo, VideoStatus
 CONFIG_FILE = Path(".config/mcc/config.toml")
 
 __all__ = [
+    "DuplicateKey",
     "account_commands",
     "adoption",
     "asset_commands",

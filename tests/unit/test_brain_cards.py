@@ -8,9 +8,8 @@ import pytest
 from mcc.brain.adapters.outbound.cards import CardFiles
 from mcc.brain.application.cards import read_card
 from mcc.brain.domain.cards import CardType, is_stale
-from mcc.brain.domain.figures import unsourced_lines
-from mcc.brain.domain.secrets import looks_secret
-from mcc.shared.api import CommandError
+from mcc.brain.domain.figures import has_unsourced_figure, unsourced_lines
+from mcc.shared.api import CommandError, looks_secret
 
 TODAY = date(2026, 12, 24)
 HEADER: dict[str, Any] = {
@@ -214,3 +213,57 @@ def test_a_hostile_body_does_not_hang_the_checks(unit: str) -> None:
 
     looks_secret(body)
     unsourced_lines(body)
+
+
+def test_a_secret_in_a_comment_of_the_header_is_found_in_the_whole_text() -> None:
+    comment = "# " + "ghp_" + "Ab3dEf6hIj9lMn2pQr5tUv8x\n"
+    content = text(HEADER).replace(b"---\n", f"---\n{comment}".encode(), 1)
+
+    with pytest.raises(CommandError) as failure:
+        read(content)
+
+    assert failure.value.details["field"] == "header"
+    assert "Ab3dEf6h" not in f"{failure.value.message} {failure.value.details}"
+
+
+@pytest.mark.parametrize(
+    ("repeated", "field"),
+    [("name: otro", "name"), ("ghp_Ab3dEf6hIj9lMn2pQr5t: 1\n" * 2, "header")],
+    ids=["field", "secret-key"],
+)
+def test_a_repeated_key_names_file_and_field(repeated: str, field: str) -> None:
+    content = text(HEADER).replace(b"---\n", f"---\n{repeated.strip()}\n".encode(), 1)
+
+    with pytest.raises(CommandError) as failure:
+        read(content)
+
+    error = failure.value
+    assert (error.code, error.details["field"]) == ("CARD_INVALID", field)
+    assert error.details["path"]
+    assert "Ab3dEf6h" not in f"{error.message} {error.details}"
+
+
+@pytest.mark.parametrize(
+    ("line", "figure"),
+    [
+        ("en 2024 vídeos", True),
+        ("En mayo 2000 euros", True),
+        ("Van 1000-20 euros", True),
+        ("de 2024 seguidores", True),
+        ("Son 2000-20 en total", True),
+        ("En 2024 € gastados", True),
+        ("Sube en 2024.", False),
+        ("Nació en 2024 y sigue", False),
+        ("La norma de 2025, vigente", False),
+        ("Revisado el 2026-03-02 y en mayo de 2026.", False),
+    ],
+)
+def test_a_year_needs_a_clear_date_context(line: str, figure: bool) -> None:
+    assert unsourced_lines(line) == ([1] if figure else [])
+
+
+def test_the_estimate_detector_also_takes_a_summary() -> None:
+    assert has_unsourced_figure("# 3 trucos")
+    assert has_unsourced_figure("Cuesta 5 euros.")
+    assert not has_unsourced_figure("Cuesta 5 euros (https://example.com/p).")
+    assert not has_unsourced_figure("Editor de vídeo.")

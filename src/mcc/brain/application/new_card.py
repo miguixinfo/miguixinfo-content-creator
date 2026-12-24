@@ -13,7 +13,6 @@ from mcc.brain.application.cards import (
     read_card,
 )
 from mcc.brain.domain.cards import STATES, Card, CardType, card_file, is_card_id
-from mcc.brain.domain.secrets import looks_secret
 from mcc.shared.api import (
     ALREADY_EXISTS,
     BRAIN_NOT_FOUND,
@@ -21,8 +20,11 @@ from mcc.shared.api import (
     INVALID_TRANSITION,
     CommandError,
     CommandResult,
+    looks_secret,
 )
 from mcc.workspace.api import TextStore, Written, sync_warnings
+
+FIX_ARGUMENT = "Corrige el argumento y repite la orden; no se ha escrito nada."
 
 
 class BrainFolders(Protocol):
@@ -144,11 +146,11 @@ class NewCards:
     def _check_texts(self, new: NewCard, header: dict[str, Any], path: str) -> None:
         for field, value in (("name", new.name), ("summary", new.summary)):
             if looks_secret(value):
-                raise card_invalid(path, field, CREDENTIAL)
+                raise card_invalid(path, field, CREDENTIAL, FIX_ARGUMENT)
         try:
             self.codec.check(header)
         except BadCard as error:
-            raise card_invalid(path, error.field, error.reason) from error
+            raise card_invalid(path, error.field, error.reason, FIX_ARGUMENT) from error
 
     def _read(self, content: bytes, path: str, new: NewCard, today: date) -> Card:
         return read_card(self.codec, content, path, new.card_type, new.project_id, today)
@@ -176,7 +178,7 @@ def _check_identifiers(new: NewCard) -> None:
             continue
         # Never repeated: what is not an identifier could be anything.
         if looks_secret(value):
-            raise card_invalid("brain", field, CREDENTIAL)
+            raise card_invalid("brain", field, CREDENTIAL, FIX_ARGUMENT)
         if not is_card_id(value):
             raise CommandError(
                 INVALID_IDENTIFIER,

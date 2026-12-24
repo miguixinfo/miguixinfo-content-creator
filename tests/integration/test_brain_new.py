@@ -1,5 +1,6 @@
 """E03-REQ-03.1 to 03.4, 03.8, 03.9 and INV-11, INV-13: `mcc brain new`."""
 
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -8,8 +9,7 @@ import pytest
 from mcc.brain.adapters.outbound.cards import CardFiles
 from mcc.brain.application.cards import read_card
 from mcc.brain.domain.cards import GENERAL_TYPES, CardType
-from mcc.brain.domain.secrets import looks_secret
-from mcc.shared.api import CommandError
+from mcc.shared.api import CommandError, looks_secret
 from tests.support.brain import ROOT, Sandbox, sandbox, snapshot
 
 SECRET = "ghp_Ab3dEf6hIj9lMn2pQr5tUv8x"
@@ -259,3 +259,53 @@ def test_the_cards_and_templates_of_the_repository_are_valid(tmp_path: Path) -> 
     (tmp_path / "tools").mkdir()
     (tmp_path / "tools" / "x.md").write_text("sin cabecera\n", encoding="utf-8")
     assert len(cards_of_the_repository(tmp_path)) == 1
+
+
+@pytest.mark.parametrize("kind", ["directory", "pipe"])
+def test_what_is_not_a_file_is_not_a_card(box: Sandbox, kind: str) -> None:
+    target = box.repo / "brain" / "tools" / "editor.md"
+    target.parent.mkdir(exist_ok=True)
+    if kind == "pipe":
+        os.mkfifo(target)
+    else:
+        target.mkdir()
+
+    exit_code, document = box.run(*TOOL)
+
+    assert (exit_code, document["error"]["code"]) == (3, "CARD_INVALID")
+    assert document["error"]["details"]["path"].endswith("editor.md")
+
+
+def test_a_key_in_a_link_of_the_summary_is_refused_with_a_hint_for_arguments(
+    box: Sandbox,
+) -> None:
+    value = "Ab3dEf6h" + "Ij9lMn2pQr5tUv8xYz1aBc4d"
+    before = snapshot(box.repo)
+
+    exit_code, document = box.run(
+        *("brain", "new", "tool", "k1", "--general"),
+        *("--summary", f"ver https://a.es/?key={value}"),
+    )
+
+    assert (exit_code, document["error"]["code"]) == (3, "CARD_INVALID")
+    assert value not in str(document)
+    assert "argumento" in document["error"]["hint"]
+    assert "archivo" not in document["error"]["hint"]
+    assert snapshot(box.repo) == before
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["ghp_" + "Ab3dEf6hIj9lMn2pQr5tUv8x", "sk-" + "ab3def6hij9lmn2pqr5t"],
+    ids=["not-an-identifier", "not-found"],
+)
+def test_a_secret_passed_as_a_project_is_not_repeated(box: Sandbox, value: str) -> None:
+    for args in (
+        ("brain", "new", "voice", "x", "--summary", "Uno.", "--project", value),
+        ("project", "show", value),
+    ):
+        exit_code, document = box.run(*args)
+
+        assert exit_code != 0
+        assert value not in str(document)
+        assert document["error"]["details"]["project_id"] == "[oculto]"

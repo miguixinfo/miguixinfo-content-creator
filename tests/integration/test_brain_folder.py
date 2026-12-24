@@ -1,12 +1,15 @@
 """INV-13.1: the text documents of each scope, and nothing outside its folder."""
 
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
 from mcc.shared.api import CommandError
+from mcc.workspace.adapters.outbound.manifests import Disk, TextFolder
 from mcc.workspace.api import TextStore, brain_folder, repository_brain
 from tests.support.brain import Sandbox, sandbox, snapshot
 
@@ -98,7 +101,7 @@ def test_a_pipe_is_refused_without_waiting(box: Sandbox) -> None:
     os.mkfifo(box.brain("viajes") / "voice.md")
 
     folder = brain_folder("viajes", writes=False)
-    assert code_of(lambda: folder.read("voice.md")) == "MANIFEST_INVALID"
+    assert code_of(lambda: folder.read("voice.md")) == "CARD_INVALID"
 
 
 def test_the_general_scope_is_brain_of_a_repository(box: Sandbox, tmp_path: Path) -> None:
@@ -115,3 +118,73 @@ def test_the_general_scope_is_brain_of_a_repository(box: Sandbox, tmp_path: Path
     assert code_of(lambda: repository_brain(str(loose))) == "BRAIN_NOT_FOUND"
     (loose / "brain").symlink_to(box.brain("astro"))
     assert code_of(lambda: repository_brain(str(loose))) == "PATH_OUTSIDE_PROJECT"
+
+
+def test_the_notes_of_the_folder_are_not_cards(box: Sandbox) -> None:
+    folder = repository_brain(str(box.repo))
+    for name in ("AGENTS.md", "INDEX.md", "a.md"):
+        (box.repo / "brain" / name).write_text("x", encoding="utf-8")
+
+    assert folder.names("") == ["a.md"]
+
+
+class SpyLocks:
+    def __init__(self) -> None:
+        self.held: list[str] = []
+        self.taken: list[str] = []
+
+    @contextmanager
+    def hold(self, key: str) -> Iterator[None]:
+        self.held.append(key)
+        self.taken.append(key)
+        try:
+            yield
+        finally:
+            self.held.remove(key)
+
+
+@dataclass
+class HookDisk(Disk):
+    on_sync: Callable[[], None] = lambda: None
+    on_replace: Callable[[], None] = lambda: None
+
+    def sync(self, handle: int) -> None:
+        hook, self.on_sync = self.on_sync, lambda: None
+        hook()
+        super().sync(handle)
+
+    def replace(self, source: Path, target: Path) -> None:
+        self.on_replace()
+        super().replace(source, target)
+
+
+def test_a_document_is_swapped_in_while_its_turn_is_held(tmp_path: Path) -> None:
+    folder = tmp_path.resolve()
+    locks = SpyLocks()
+    held: list[list[str]] = []
+    disk = HookDisk(on_replace=lambda: held.append(list(locks.held)))
+
+    TextFolder(folder, locks, disk=disk).write("a.md", b"one", None)
+
+    assert held == [[str(folder / "a.md")]]
+    assert (locks.held, locks.taken) == ([], [str(folder / "a.md")])
+
+
+@pytest.mark.parametrize("previous", [None, b"old"], ids=["new", "replaced"])
+def test_who_writes_just_before_the_swap_is_not_overwritten(
+    tmp_path: Path, previous: bytes | None
+) -> None:
+    folder = tmp_path.resolve()
+    target = folder / "a.md"
+    if previous is not None:
+        target.write_bytes(previous)
+
+    def other_writer() -> None:
+        target.write_bytes(b"theirs")
+
+    disk = HookDisk(on_sync=other_writer)
+    store = TextFolder(folder, SpyLocks(), disk=disk)
+
+    assert code_of(lambda: store.write("a.md", b"mine", previous)) == "REVISION_CONFLICT"
+    assert target.read_bytes() == b"theirs"
+    assert [path.name for path in folder.iterdir()] == ["a.md"]

@@ -19,16 +19,25 @@ _MONTH: Final = (
     "(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre"
     "|noviembre|diciembre)"
 )
+# A date is not the start of a count either.
+_NOT_A_COUNT: Final = r"(?![ \t]*(?:[%€$]|(?:euros?|dólares)\b))"
+# What may follow a year. Any other word could be what the number counts.
+_AFTER_YEAR: Final = (
+    r"(?![ \t]*[%€$])(?=\s*(?:$|[.,;:!?)\]|\"»]"
+    r"|(?:y|e|o|u|ni|a|al|con|de|del|en|el|la|lo|los|las|se|ya|no|que|por|para|su|sus|un|una"
+    r"|es|fue|hay|son|será|sigue|pero|como|según|hasta|desde)\b"
+    r"|[^\W\d]+(?:mos|ó|aron|ieron)\b))"
+)
 # Taken out before looking for numbers: link targets, links and dates.
 _NOT_FIGURES: Final = tuple(
     re.compile(pattern, re.IGNORECASE)
     for pattern in (
         r"\]\([^)\s\]]{0,2000}(\s+\"[^\"]{0,300}\")?\)",
         r"https?://[^\s)>\]]+",
-        r"\b\d{4}-\d{2}(-\d{2})?\b",
+        r"\b(19|20)\d{2}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?\b" + _NOT_A_COUNT,
         r"\b\d{1,2}/\d{1,2}/\d{2,4}\b",
-        rf"(\b\d{{1,2}}\s+(de\s+)?)?\b{_MONTH}\b(\s+(de\s+|del\s+)?\d{{4}}\b)?",
-        r"\b(en|desde|del|año)\s+20[1-3]\d\b",
+        rf"(\b\d{{1,2}}\s+(de\s+)?)?\b{_MONTH}\b(\s+(de\s+|del\s+)?\d{{4}}\b{_AFTER_YEAR})?",
+        r"\b(en|de|desde|del|año)\s+20[1-3]\d\b" + _AFTER_YEAR,
     )
 )
 # Digits glued to a word are part of its name, as in `v2`, `MP4` or `H264`.
@@ -72,6 +81,11 @@ def unsourced_lines(body: str, first_line: int = 1) -> list[int]:
             close()
     close()
     return found
+
+
+def has_unsourced_figure(text: str) -> bool:
+    """`unsourced_lines` for a single line of plain text, such as a summary."""
+    return not _SOURCE.search(text) and _has_figure(_CODE.sub(" ", text))
 
 
 def _has_figure(line: str) -> bool:

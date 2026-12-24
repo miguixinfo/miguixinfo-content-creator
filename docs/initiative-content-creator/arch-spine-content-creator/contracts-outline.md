@@ -164,7 +164,8 @@ Progreso en stderr: `{"type":"progress","stage":"render","pct":42,"request_id":"
   `no_standing_authorization`, `render_missing`, `render_outside`, `render_unreadable`, `render_changed` o `state_changed`) y, solo
   si vale, `render_id`, `sha256` y `path`. Recalcula la huella en cada llamada y vuelve a leer proyecto, vídeo y `PAUSE` después; un manifiesto ilegible es un error. Quien publique debe subir los mismos bytes verificados (descriptor abierto o copia verificada), sin reabrir `path`.
 - La `url` de una fuente no lleva usuario ni parámetros, en la consulta o el fragmento, cuyo nombre contenga `auth`,
-  `credential`, `key`, `password`, `passwd`, `secret`, `session`, `sig`, `signature` o `token`.
+  `credential`, `key`, `password`, `passwd`, `secret`, `session`, `sig`, `signature` o `token`. Tampoco contiene nada con forma de credencial: el detector es uno,
+  el de `mcc.shared`, para vídeos, fichas y migración. Un identificador con esa forma se responde como `[oculto]`.
 - Toda lectura de un vídeo exige que su `kind` sea el del proyecto, salvo en `mixed`. `project validate` comprueba
   también los `video.json` (`data.problems[]` con `path` y `field`).
 - `video add-fact <video_id> --claim [--url --date]… [--checked-by]`: cada `--url` va con el `--date` de la misma

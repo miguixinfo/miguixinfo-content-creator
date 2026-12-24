@@ -14,13 +14,14 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, Final
 
 import yaml
 from pydantic import BaseModel, ValidationError
 
 from mcc.shared.api import (
     BRAIN_NOT_FOUND,
+    CARD_INVALID,
     CONTENT_ROOT_NOT_WRITABLE,
     MANIFEST_INVALID,
     PATH_OUTSIDE_PROJECT,
@@ -69,7 +70,9 @@ MAX_ALIASES = 10
 SETTLE_NS = 2_000_000_000
 
 
-class _DuplicateKey(ValueError):
+class DuplicateKey(ValueError):
+    """A mapping that says a field twice."""
+
     def __init__(self, key: str) -> None:
         super().__init__(key)
         # It goes into an answer in UTF-8, whatever the file holds.
@@ -80,7 +83,7 @@ def _unique(keys: list[tuple[str, str]]) -> None:
     seen: set[tuple[str, str]] = set()
     for key in keys:
         if key in seen:
-            raise _DuplicateKey(key[1])
+            raise DuplicateKey(key[1])
         seen.add(key)
 
 
@@ -504,7 +507,7 @@ def _checked(target: Path, name: str, content: bytes) -> dict[str, Any]:
         document = parse(content.decode("utf-8"))
         # What JSON cannot hold could not be answered to anyone.
         json.dumps(document, allow_nan=False, ensure_ascii=False).encode("utf-8")
-    except _DuplicateKey as error:
+    except DuplicateKey as error:
         raise _invalid(target, error.key, "la clave está repetida") from error
     # PyYAML lets `KeyError` and `AttributeError` out for a value that belies its tag.
     except (
@@ -579,6 +582,25 @@ def _outside(path: str) -> CommandError:
     )
 
 
+# What explains or lists a folder of knowledge is not one of its cards.
+_NOTES: Final = ("AGENTS.md", "INDEX.md")
+
+
+def _document(target: Path) -> bytes | None:
+    """`_current` for a card: what is not a file is not a card either."""
+    try:
+        return _current(target)
+    except CommandError as error:
+        if error.code != MANIFEST_INVALID:
+            raise
+        raise CommandError(
+            CARD_INVALID,
+            f"Ficha no válida «{target}»: no es un archivo que se pueda leer.",
+            "Quita lo que ocupa ese nombre; mcc no lo ha cambiado.",
+            details={"path": str(target)},
+        ) from error
+
+
 @dataclass(frozen=True)
 class TextFolder:
     """`TextStore` on files, written as the manifests are.
@@ -596,6 +618,8 @@ class TextFolder:
         folder = self._inside(group)
         try:
             found = sorted(entry.name for entry in folder.iterdir() if entry.suffix == ".md")
+            if not group:
+                found = [name for name in found if name not in _NOTES]
         except (FileNotFoundError, NotADirectoryError):
             return []
         except OSError as error:
@@ -603,7 +627,7 @@ class TextFolder:
         return [f"{group}/{name}" if group else name for name in found]
 
     def read(self, name: str) -> bytes | None:
-        return _current(self._inside(name))
+        return _document(self._inside(name))
 
     def check(self, name: str) -> None:
         target = self._inside(name)
@@ -620,7 +644,7 @@ class TextFolder:
             target = self._inside(name)
 
             def expected() -> bool:
-                current = _current(target)
+                current = _document(target)
                 if current == content:
                     return False
                 if current != previous:
