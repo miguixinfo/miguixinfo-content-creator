@@ -14,6 +14,7 @@ MCC = str(Path(sysconfig.get_path("scripts")) / "mcc")
 FILES = [
     "cli-envelope.schema.json",
     "error-codes.json",
+    "event.schema.json",
     "project.schema.json",
     "store.schema.json",
 ]

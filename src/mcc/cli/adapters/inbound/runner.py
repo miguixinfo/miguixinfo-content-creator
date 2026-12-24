@@ -24,6 +24,7 @@ from mcc.shared.api import (
     Envelope,
     ErrorInfo,
     Meta,
+    WarningInfo,
     exit_code_for,
 )
 
@@ -49,10 +50,11 @@ def run(
         command: str,
         data: Mapping[str, Any] | None = None,
         error: ErrorInfo | None = None,
+        warnings: tuple[WarningInfo, ...] = (),
     ) -> str:
         duration_ms = round((time.monotonic() - started) * 1000)
         meta = Meta(request_id, executed=False, duration_ms=duration_ms, version=version)
-        envelope = Envelope(command, meta, data=data, error=error)
+        envelope = Envelope(command, meta, data=data, error=error, warnings=warnings)
         return serialize(envelope)
 
     def failure(
@@ -79,11 +81,21 @@ def run(
         try:
             command = _command_path(app, args)
             with redirect_stdout(captured):
-                returned = app(args=args, prog_name=PROGRAM, standalone_mode=False)
+                returned = app(
+                    args=args,
+                    prog_name=PROGRAM,
+                    standalone_mode=False,
+                    # Commands that keep a record of what they do read it from here.
+                    obj=request_id,
+                )
             result, stray = _result_of(returned, captured.getvalue())
             if stray:
                 logger.warning("Salida inesperada en stdout: %s", stray)
-            output = result.text if human else document(command, result.data)
+            if human:
+                notes = [f"Aviso [{w.code}]: {w.message}" for w in result.warnings]
+                output = "\n".join([result.text, *notes])
+            else:
+                output = document(command, result.data, warnings=result.warnings)
             exit_code = EXIT_OK
         except CommandError as exception:
             partial: CommandError | None = exception

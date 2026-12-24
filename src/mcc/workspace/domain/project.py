@@ -1,6 +1,7 @@
 """Projects and the store that holds them: identifiers and new manifests (E02-REQ-01)."""
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Final
@@ -22,6 +23,45 @@ class Kind(StrEnum):
     GENERATED = "generated"
     FOOTAGE = "footage"
     MIXED = "mixed"
+
+
+class Status(StrEnum):
+    ACTIVE = "active"
+    PAUSED = "paused"
+    ARCHIVED = "archived"
+
+
+# Where each status may go (E02-REQ-05.1). An archived project stays archived in v1.
+TRANSITIONS: Final[Mapping[Status, tuple[Status, ...]]] = {
+    Status.ACTIVE: (Status.PAUSED, Status.ARCHIVED),
+    Status.PAUSED: (Status.ACTIVE, Status.ARCHIVED),
+    Status.ARCHIVED: (),
+}
+# The event that records arriving at each status.
+STATUS_EVENTS: Final[Mapping[Status, str]] = {
+    Status.ACTIVE: "project.resumed",
+    Status.PAUSED: "project.paused",
+    Status.ARCHIVED: "project.archived",
+}
+# Its presence in the root of the store stops every account (AD-15).
+PAUSE_FILE: Final = "PAUSE"
+EVENTS: Final = "events"
+
+
+class SendBlock(StrEnum):
+    """Why a project may not send."""
+
+    STORE_PAUSED = "store_paused"
+    PROJECT_PAUSED = "project_paused"
+    PROJECT_ARCHIVED = "project_archived"
+
+
+def send_block(status: str, store_paused: bool) -> SendBlock | None:
+    """INV-8: only an active project of a store without `PAUSE` may send."""
+    if store_paused:
+        return SendBlock.STORE_PAUSED
+    blocks = {Status.PAUSED: SendBlock.PROJECT_PAUSED, Status.ARCHIVED: SendBlock.PROJECT_ARCHIVED}
+    return blocks.get(Status(status))
 
 
 def is_project_id(value: str) -> bool:

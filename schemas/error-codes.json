@@ -63,6 +63,15 @@
     },
     "ALREADY_EXISTS": {
       "exit_code": 5
+    },
+    "INVALID_TRANSITION": {
+      "exit_code": 5
+    },
+    "REVISION_CONFLICT": {
+      "exit_code": 5
+    },
+    "WRITE_LOCKED": {
+      "exit_code": 5
     }
   }
 }

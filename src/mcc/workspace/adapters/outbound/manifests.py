@@ -5,6 +5,7 @@ version does not know.
 """
 
 import errno
+import hashlib
 import json
 import os
 import stat
@@ -21,12 +22,20 @@ from mcc.shared.api import (
     CONTENT_ROOT_NOT_WRITABLE,
     MANIFEST_INVALID,
     PATH_OUTSIDE_PROJECT,
+    REVISION_CONFLICT,
     SCHEMA_TOO_NEW,
     CommandError,
     SchemaDocument,
 )
-from mcc.workspace.adapters.outbound.manifest_models import ProjectModel, StoreModel
-from mcc.workspace.domain.project import PROJECT_FILE, PROJECTS, SCHEMA_VERSION, STORE_FILE
+from mcc.workspace.adapters.outbound.manifest_models import EventModel, ProjectModel, StoreModel
+from mcc.workspace.application.projects import Snapshot
+from mcc.workspace.domain.project import (
+    PAUSE_FILE,
+    PROJECT_FILE,
+    PROJECTS,
+    SCHEMA_VERSION,
+    STORE_FILE,
+)
 
 MODELS: Mapping[str, type[BaseModel]] = {STORE_FILE: StoreModel, PROJECT_FILE: ProjectModel}
 SCHEMA_NAMES: Mapping[str, str] = {
@@ -98,13 +107,17 @@ FORMATS: Mapping[str, tuple[Parser, Dumper]] = {
 
 def manifest_schemas() -> tuple[SchemaDocument, ...]:
     documents = []
-    for manifest, model in MODELS.items():
+    contracts: list[tuple[str, type[BaseModel]]] = [
+        (SCHEMA_NAMES[manifest], model) for manifest, model in MODELS.items()
+    ]
+    contracts.append(("event.schema.json", EventModel))
+    for name, model in contracts:
         schema = {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             **model.model_json_schema(),
         }
         text = json.dumps(schema, ensure_ascii=False, indent=2) + "\n"
-        documents.append(SchemaDocument(SCHEMA_NAMES[manifest], text.encode("utf-8")))
+        documents.append(SchemaDocument(name, text.encode("utf-8")))
     return tuple(documents)
 
 
@@ -133,6 +146,16 @@ class FileManifests:
             raise _outside(project_id)
         return ManifestFolder(Path(self.store) / PROJECTS / project_id, self.disk)
 
+    def paused(self) -> bool:
+        try:
+            # `lstat`: a broken link called PAUSE pauses too.
+            (Path(self.store) / PAUSE_FILE).lstat()
+        except FileNotFoundError:
+            return False
+        except OSError:
+            return True
+        return True
+
     def project_ids(self) -> list[str]:
         folder = Path(self.store) / PROJECTS
         # A linked folder would list the projects of somewhere else.
@@ -160,17 +183,29 @@ class ManifestFolder:
         return str(self._folder / name)
 
     def read(self, name: str) -> dict[str, Any] | None:
+        snapshot = self.load(name)
+        return None if snapshot is None else snapshot.document
+
+    def load(self, name: str) -> Snapshot | None:
         target = self._inside(name)
+        content = _current(target)
+        if content is None:
+            return None
+        return Snapshot(_checked(target, name, content), _fingerprint(content))
+
+    def replace(self, name: str, document: Mapping[str, Any], fingerprint: str) -> None:
+        target, content = self._prepare(name, document)
+
+        def unchanged() -> None:
+            current = _current(target)
+            if current is None or _fingerprint(current) != fingerprint:
+                raise _conflict(target)
+
         try:
-            content = _content(target)
-        except FileNotFoundError:
-            return None
-        except NotADirectoryError:
-            # A file where a folder should be: nothing to read, and the write reports it.
-            return None
+            # Checked as late as possible: right before the file is swapped in.
+            _replace(self._disk, target, content, unchanged)
         except OSError as error:
-            raise _unreadable(target) from error
-        return _checked(target, name, content)
+            raise _not_writable(target) from error
 
     def check(self, name: str, document: Mapping[str, Any]) -> None:
         self._prepare(name, document)
@@ -220,6 +255,28 @@ class ManifestFolder:
         return target
 
 
+def _current(target: Path) -> bytes | None:
+    """The bytes of a manifest, or None if there is no file."""
+    try:
+        return _content(target)
+    except FileNotFoundError:
+        return None
+    except NotADirectoryError:
+        # A file where a folder should be: nothing to read, and the write reports it.
+        return None
+    except OSError as error:
+        raise _unreadable(target) from error
+
+
+def _fingerprint(content: bytes) -> str:
+    return hashlib.sha256(content).hexdigest()
+
+
+def is_writable_inside(folder: Path, target: Path) -> bool:
+    """Whether `target` stays in `folder` once links are resolved and may be written."""
+    return target.resolve() == target and target.is_relative_to(folder) and _is_writable(target)
+
+
 def _is_writable(target: Path) -> bool:
     """Whether the folders of `target` are, or can be made, and admit a new file."""
     if target.exists() and not target.is_file():
@@ -245,7 +302,9 @@ def _content(path: Path) -> bytes:
         os.close(handle)
 
 
-def _replace(disk: Disk, target: Path, content: bytes) -> None:
+def _replace(
+    disk: Disk, target: Path, content: bytes, before: Callable[[], None] = lambda: None
+) -> None:
     """Write aside, check what was written and swap it in (E02-REQ-07).
 
     A process that dies on the way leaves the previous file whole and, at most, a temporary
@@ -265,6 +324,7 @@ def _replace(disk: Disk, target: Path, content: bytes) -> None:
         temporary.chmod(mode)
         if temporary.read_bytes() != content:
             raise OSError(errno.EIO, "what was read back is not what was written")
+        before()
         disk.replace(temporary, target)
     finally:
         temporary.unlink(missing_ok=True)
@@ -349,6 +409,15 @@ def _not_writable(path: Path) -> CommandError:
 
 def _unreadable(path: Path) -> CommandError:
     return _invalid(path, None, "no se puede leer")
+
+
+def _conflict(path: Path) -> CommandError:
+    return CommandError(
+        REVISION_CONFLICT,
+        f"«{path}» ha cambiado desde que se leyó; no se ha escrito nada.",
+        "Vuelve a consultar el proyecto y decide si repites la orden.",
+        details={"path": str(path)},
+    )
 
 
 def _outside(path: str) -> CommandError:
