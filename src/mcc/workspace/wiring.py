@@ -27,6 +27,7 @@ from mcc.workspace.adapters.inbound.config_commands import config_app
 from mcc.workspace.adapters.inbound.index_commands import index_app
 from mcc.workspace.adapters.inbound.project_commands import project_app
 from mcc.workspace.adapters.inbound.video_commands import video_app
+from mcc.workspace.adapters.outbound.additions import FileAdditions
 from mcc.workspace.adapters.outbound.events import FileEventLog
 from mcc.workspace.adapters.outbound.index import SqliteIndex
 from mcc.workspace.adapters.outbound.lines import FileLines
@@ -296,6 +297,7 @@ def adoption() -> Adoption:
         _new_render_id,
         _new_event_id,
         _now,
+        FileAdditions(),
     )
 
 

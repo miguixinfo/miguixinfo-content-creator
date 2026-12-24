@@ -6,14 +6,18 @@ from typing import Any
 
 from mcc.brain.api import AdoptedCard, CardSeed, adopt_card, general_brain, imported_cards
 from mcc.workspace.adoption_api import (
+    AddedFile,
     AdoptedMeasurements,
     AdoptedProject,
     AdoptedVideo,
     ProjectSeed,
+    StoredVideo,
     VideoSeed,
+    adopt_file,
     adopt_measurements,
     adopt_project,
     adopt_video,
+    project_videos,
     record_knowledge,
     record_publication,
     write_roots,
@@ -31,6 +35,12 @@ class WorkspaceStore:
     def usable_inside_source(self, store: str) -> bool:
         folder = Path(store)
         return (folder / STORE_MARK).is_file() or not any(folder.iterdir())
+
+    def videos(self, project_id: str, writes: bool) -> tuple[StoredVideo, ...]:
+        return project_videos(project_id, writes=writes)
+
+    def file(self, project_id: str, path: str, content: bytes, dry_run: bool) -> AddedFile:
+        return adopt_file(project_id, path, content, dry_run=dry_run)
 
     def project(self, seed: ProjectSeed, request_id: str, dry_run: bool) -> AdoptedProject:
         return adopt_project(seed, request_id=request_id, dry_run=dry_run)

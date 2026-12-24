@@ -5,6 +5,7 @@ permission that was revoked is not granted again, and publishing is never enable
 """
 
 import json
+import re
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -93,6 +94,8 @@ class VideoSeed:
     delivered: bool
     # The grant of the project seed, for a dry run over a project that does not exist yet.
     grant: GrantSeed | None
+    # Nothing has been produced: it comes in as an idea, with no file and nothing approved.
+    idea: bool = False
 
 
 @dataclass(frozen=True)
@@ -129,6 +132,43 @@ class AdoptedVideo:
     history_recorded: bool = True
     # The legacy publication state that the store had, for a video that was already there.
     previous_publication: str | None = None
+
+
+# What may be added next to the manifests: the inputs of a video, the typeface of the
+# project and, outside it, a voice already paid. Nothing else can be written through here.
+_VIDEO_INPUT: Final = re.compile(
+    r"videos/\d{8}-[a-z0-9]+(?:-[a-z0-9]+)*/(?:script\.json|scenes\.js)", re.ASCII
+)
+_FONT: Final = "library/assets/f.woff2"
+_VOICE: Final = re.compile(r"voice-cache/(?:fernando|tony)-[0-9a-f]{16}\.json", re.ASCII)
+
+
+def is_voice_file(path: str) -> bool:
+    """Whether it goes to the cache that every project shares."""
+    return _VOICE.fullmatch(path) is not None
+
+
+def is_project_file(path: str) -> bool:
+    return path == _FONT or _VIDEO_INPUT.fullmatch(path) is not None
+
+
+@dataclass(frozen=True)
+class StoredVideo:
+    folder: str
+    video_id: str
+    title: str
+    status: str
+    # The legacy record it was adopted from; None for one made here.
+    source: str | None
+
+
+@dataclass(frozen=True)
+class AddedFile:
+    """`outcome` is `copied`, `identical` or `conflict`: another content is there, and stays."""
+
+    outcome: str
+    changed: bool
+    synced: bool = True
 
 
 def with_publication(stored: Mapping[str, Any], seen: Mapping[str, Any]) -> dict[str, Any] | None:

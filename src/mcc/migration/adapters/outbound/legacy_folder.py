@@ -51,14 +51,23 @@ class LegacyFolder:
         except (OSError, Unreadable):
             return False
 
-    def text(self, path: str) -> str | None:
+    def content(self, path: str, limit: int) -> bytes | None:
         with self._open(path) as handle:
             if handle is None:
                 return None
-            with os.fdopen(handle, "rb", closefd=False) as file:
-                content = file.read(MAX_BYTES + 1)
-        if len(content) > MAX_BYTES:
+            try:
+                with os.fdopen(handle, "rb", closefd=False) as file:
+                    content = file.read(limit + 1)
+            except OSError as error:
+                raise Unreadable("unreadable") from error
+        if len(content) > limit:
             raise Unreadable("too_large")
+        return content
+
+    def text(self, path: str) -> str | None:
+        content = self.content(path, MAX_BYTES)
+        if content is None:
+            return None
         try:
             return content.decode("utf-8")
         except UnicodeDecodeError as error:

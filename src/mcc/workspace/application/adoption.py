@@ -55,6 +55,16 @@ class RenderIntake(Protocol):
         ...
 
 
+class FileIntake(Protocol):
+    def state(self, root: str, path: str, content: bytes) -> str:
+        """`absent`, `identical` or `conflict`; nothing is written."""
+        ...
+
+    def add(self, root: str, path: str, content: bytes) -> adoption.AddedFile:
+        """Write it only if nothing is there, and check what was written."""
+        ...
+
+
 @dataclass(frozen=True)
 class Adoption:
     projects: Projects
@@ -64,6 +74,49 @@ class Adoption:
     new_render_id: Callable[[], str]
     new_event_id: Callable[[], str]
     now: Callable[[], str]
+    files: FileIntake
+
+    def videos(self, project_id: str, writes: bool) -> tuple[adoption.StoredVideo, ...]:
+        """The videos of a project that exists; `writes` refuses an archived one."""
+        manifests, _ = self.projects.open_project(project_id, writes)
+        manifests.root().read(STORE_FILE)
+        self.projects.snapshot(manifests.project(project_id), project_id)
+        found = []
+        for name in manifests.video_folders(project_id):
+            video = manifests.video(project_id, name).read(VIDEO_FILE)
+            if video is None:
+                continue
+            found.append(
+                adoption.StoredVideo(
+                    name,
+                    video["id"],
+                    video["title"],
+                    video["status"],
+                    (video.get("legacy") or {}).get("source"),
+                )
+            )
+        return tuple(found)
+
+    def file(self, project_id: str, path: str, content: bytes, dry_run: bool) -> adoption.AddedFile:
+        """Add one input to a project, or a paid voice to the shared cache (INV-13).
+
+        It is never written over: the same bytes are left alone and others are a conflict.
+        """
+        shared = adoption.is_voice_file(path)
+        if not (shared or adoption.is_project_file(path)):
+            raise ValueError("not a file that can be adopted")
+        manifests, settings = self.projects.open_project(project_id, writes=not dry_run)
+        manifests.root().read(STORE_FILE)
+        project_store = manifests.project(project_id)
+        self.projects.snapshot(project_store, project_id)
+        root = manifests.root().path("shared") if shared else project_store.path("")
+        if dry_run:
+            state = self.files.state(root, path, content)
+            return adoption.AddedFile("copied" if state == "absent" else state, False)
+        # The write is create-only by itself; the turn only keeps the orders of one machine
+        # from doing the same work twice.
+        with self.projects.lock(settings, project_store.path(PROJECT_FILE)):
+            return self.files.add(root, path, content)
 
     def write_roots(self) -> tuple[str, tuple[str, ...]]:
         """The checked store and the work folders that orders write to. Writes nothing."""
@@ -400,6 +453,8 @@ class Adoption:
         )
         document = video_document(new, self.new_video_id(), VideoKind.GENERATED)
         document["legacy"] = dict(seed.legacy)
+        if seed.idea:
+            return document
         if seed.file is None:
             return document | {"status": VideoStatus.ARCHIVED.value}
         render: Document = {

@@ -398,6 +398,32 @@ posteriores están en
   - Un archivo que no pasa queda en `<MCC_SCRATCH_DIR>/studio/<p>/<v>/render/failed.mp4` hasta el siguiente render.
   - Se añade `schemas/quality.schema.json`; una composición que cambia a mitad responde `REVISION_CONFLICT`.
 
+- 2026-12-24 — Historia 4.9, importar el estudio antiguo (**el nombre de la orden y lo añadido a
+  contracts-outline.md están pendientes de que el arquitecto los confirme**):
+  - La orden es `mcc migrate studio --from <carpeta estudio> --project <p> [--dry-run]`. `--from` es la propia
+    carpeta `estudio/` y `--project` es obligatorio: todo entra en ese proyecto (y las voces, en la caché común).
+  - `--from` no puede estar dentro del almacén, de las carpetas de trabajo ni del repositorio, ni contenerlos.
+  - Un guion se une a la ficha importada por el título sin mayúsculas, acentos ni signos, con la tabla fija para
+    dos. Si dos guiones reclaman un vídeo, o un título es de dos vídeos, no se elige (`ambiguous_title`).
+  - El vídeo nuevo (guion sin ficha) lleva `legacy.publication: unknown`: nada dice que no se publicara, así que
+    `video approve` responde `already_published` hasta que se aclare (INV-7). **Pendiente de la PO**: si consta que
+    2, 3, 21 y `venus-largo` no han salido, pasa a `none`.
+  - Un guion sin `voz` se importa sin bloque `voice`: no se elige por nadie. Un guion que no valida se importa tal
+    cual y el informe dice por qué. Los textos y las escenas nunca se corrigen.
+  - Las piezas de un cuerpo (`N.body.js`) son las que definen las funciones que llama y no define él.
+  - Medido sobre la carpeta real (solo leyendo): 92 archivos, 74 se copian y 18 se excluyen; 53 voces y 10 guiones
+    (el 23 es posterior a la historia). `2`, `3` y `venus-largo` no validan: les falta la voz. Ninguno tiene cifras.
+  - **El vídeo 11 quedó `archived` al importar los publicados** (historia 2.9: su MP4 está fuera de las rutas que
+    se miran). Recibe su guion y sus escenas, pero un vídeo archivado no se renderiza. En el almacén de prueba se
+    rehízo en un vídeo nuevo con esas mismas entradas. **Pendiente de la PO** antes del relevo.
+  - Rehechos en el almacén de prueba con 0 créditos: 20 dura 28,333 s (850 fotogramas) y 11 dura 21,733 s (652);
+    los dos pasan el control de calidad.
+  - `video frames` rechazó las dos escenas con `NOT_REPEATABLE` (18,324 s y 20,635 s): heredan `lineCap` de la
+    escena anterior. La importación las copia sin cambios; solo en la copia de prueba se fijó
+    `g.lineCap="round"` al empezar la escena. **Antes de rehacerlas en el almacén real hay que hacer lo mismo.**
+  - `voice take` sin `--max-takes 1` estima el peor caso (repetir tomas, que son voces nuevas): con la toma 1
+    guardada, `plan.takes[].credits` de la primera es 0.
+
 ## Resultados de spikes
 
 Cada spike añade aquí su fecha, lo que se probó, el resultado y la decisión que sale de él.
