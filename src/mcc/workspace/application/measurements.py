@@ -33,6 +33,8 @@ class MeasuredVideo:
     files: tuple[MetricsFile, ...]
     # The networks of its publications.
     published_on: tuple[str, ...]
+    # The accounts of publications whose network cannot be told.
+    unknown_publications: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -70,8 +72,9 @@ class Measurements:
                         content = None
                     files.append(MetricsFile(account_id, platform, content))
                 accounts = manifests.publication_accounts(project_id, name)
-                networks = (_platform(manifests, a, platforms) for a in accounts)
-                published = tuple(sorted({n for n in networks if n is not None}))
+                networks = {a: _platform(manifests, a, platforms) for a in accounts}
+                published = tuple(sorted({n for n in networks.values() if n is not None}))
+                unknown = tuple(a for a, network in networks.items() if network is None)
             except CommandError as error:
                 failures.append(error)
                 continue
@@ -84,6 +87,7 @@ class Measurements:
                     video.get("legacy") or {},
                     tuple(files),
                     published,
+                    unknown,
                 )
             )
         return ProjectVideos(project["niche"], tuple(videos), tuple(failures))

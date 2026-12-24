@@ -376,8 +376,12 @@ operación por máquina.
 - `excluded[]`: `video_id` y `reason`. De una línea o archivo, además `account_id` y `line` (o `null`):
   `unreadable_line`, `unreadable_file`, `unknown_account`, `missing_source`, `missing_date`, `invalid_date`,
   `invalid_age`, `invalid_value`; añaden `MEASUREMENT_EXCLUDED` e `incomplete: true`. De un vídeo: `no_measurement`
-  (con `platform`), `no_network` y `no_niche`; no son datos rotos. Un `video.json` que no se lee va en `warnings` con
-  su código e `incomplete: true`. La orden sale con 0.
+  (con `platform`), `no_network` y `no_niche`; no son datos rotos. `no_niche` pone `incomplete: true`. Un
+  `video.json` que no se lee, o un archivo donde va `metrics/` o `publications/`, va en `warnings` con su código e
+  `incomplete: true`. La orden sale con 0.
+- `--platform` solo deja fuera sin avisar un vídeo cuyas mediciones y publicaciones son todas de otras redes. La
+  cuenta ilegible de una medición o publicación sale como `unknown_account`; un vídeo sin red, como `no_network`, que
+  con filtro añade aviso e `incomplete: true`.
 
 ## Publicación y medición (E05)
 

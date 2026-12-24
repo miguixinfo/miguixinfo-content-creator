@@ -252,16 +252,17 @@ class FileManifests:
                 for entry in publications.iterdir()
                 if entry.suffix == ".json" and is_project_id(entry.stem) and entry.is_file()
             )
-        except (FileNotFoundError, NotADirectoryError):
+        except FileNotFoundError:
             return []
         except OSError as error:
+            # A file where the folder goes too: its publications must not look like none.
             raise _unreadable(publications) from error
 
     def metric_accounts(self, project_id: str, folder: str) -> list[str]:
         metrics = self._metrics_folder(project_id, folder)
         try:
             return sorted(e.stem for e in metrics.iterdir() if e.suffix == ".jsonl")
-        except (FileNotFoundError, NotADirectoryError):
+        except FileNotFoundError:
             return []
         except OSError as error:
             raise _unreadable(metrics) from error
