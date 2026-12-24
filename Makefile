@@ -1,4 +1,4 @@
-.PHONY: check contracts media-guard gitleaks hooks studio
+.PHONY: check contracts media-guard gitleaks hooks studio render-tests
 .DEFAULT_GOAL := check
 
 PYTHON ?= uv run --locked python
@@ -27,6 +27,11 @@ hooks:
 # It needs `npm ci --ignore-scripts --prefix studio`, Node >= 22.19 and Chrome (MCC_CHROME_PATH, or the usual places).
 studio:
 	uv run --locked pytest -m chrome tests/chrome
+
+# Real renders with HyperFrames. They need what `studio` needs and also ffmpeg and ffprobe, so they run
+# on this machine only: the `studio` CI job has no ffmpeg yet (docs/decisions.md, story 4.8).
+render-tests:
+	uv run --locked pytest -m render tests/render
 
 # What the `python` CI job runs; it includes the `contracts` job.
 # lint-imports goes first, so that a forbidden import is reported by its contract name.

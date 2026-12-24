@@ -44,6 +44,20 @@ function deny(binding) {
   });
 }
 
+/** The watch as a script for a page with no one to call back: what a scene tries is named in a
+ * request that the proxy of the render writes down (`jail.py`). */
+export function guard() {
+  const report = (binding) => {
+    Object.defineProperty(window, binding, {
+      value: (what) => {
+        new Image().src = `http://mcc-blocked.invalid/${encodeURIComponent(what)}`;
+      },
+    });
+  };
+  const name = JSON.stringify(BINDING);
+  return `(${report})(${name});(${deny})(${name});`;
+}
+
 /** Closes what a link of the composition opens. */
 export function closeOpened(browser) {
   browser.on("targetcreated", async (target) => {

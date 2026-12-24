@@ -5,6 +5,7 @@ import platform
 import time
 from collections.abc import Mapping
 from contextlib import AbstractContextManager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -49,7 +50,7 @@ from mcc.workspace.adapters.outbound.manifests import (
 from mcc.workspace.adapters.outbound.renders import FileRenders
 from mcc.workspace.application.accounts import Accounts
 from mcc.workspace.application.adoption import Adoption
-from mcc.workspace.application.approvals import Approvals
+from mcc.workspace.application.approvals import Approvals, NewRender
 from mcc.workspace.application.config import StoreCheck, Workspace, show_config
 from mcc.workspace.application.documents import TextStore
 from mcc.workspace.application.guard import check_work_dirs, work_dir_not_usable
@@ -64,6 +65,7 @@ from mcc.workspace.application.videos import (
     EvidenceCheck,
     Fact,
     FramesProof,
+    QualityProof,
     RecordedEvidence,
     ScriptProof,
     Videos,
@@ -108,6 +110,9 @@ __all__ = [
     "shared_folder",
     "spending_limit",
     "store_lock",
+    "store_render",
+    "sweep_renders",
+    "transition_video",
     "video_approval",
     "video_commands",
     "video_folder",
@@ -242,20 +247,30 @@ def _permissions() -> Permissions:
     return Permissions(_projects(), FileEventLog, _new_event_id, _now)
 
 
-def _evidence(
-    valid_script: ScriptProof | None, reviewed_frames: FramesProof | None
-) -> EvidenceCheck:
-    # E04 and E07 connect their proofs here.
-    return RecordedEvidence(valid_script, reviewed_frames)
+@dataclass(frozen=True)
+class Proofs:
+    """What the modules above can prove about a video. E07 adds its own."""
+
+    valid_script: ScriptProof | None = None
+    reviewed_frames: FramesProof | None = None
+    quality_passed: QualityProof | None = None
+    quality_failed: QualityProof | None = None
 
 
-def _videos(
-    valid_script: ScriptProof | None = None, reviewed_frames: FramesProof | None = None
-) -> Videos:
+def _evidence(proofs: Proofs) -> EvidenceCheck:
+    return RecordedEvidence(
+        proofs.valid_script,
+        proofs.reviewed_frames,
+        proofs.quality_passed,
+        proofs.quality_failed,
+    )
+
+
+def _videos(proofs: Proofs | None = None) -> Videos:
     return Videos(
         _projects(),
         FileEventLog,
-        _evidence(valid_script, reviewed_frames),
+        _evidence(proofs or Proofs()),
         _new_video_id,
         _new_event_id,
         _now,
@@ -306,6 +321,33 @@ def register_render(
     return _approvals().register(order, video_id, path, kind, duration_s)
 
 
+def transition_video(
+    project_id: str,
+    video_id: str,
+    target: VideoStatus,
+    proofs: Proofs,
+    *,
+    request_id: str,
+    actor: Actor,
+) -> CommandResult:
+    order = Order(project_id, actor, request_id, dry_run=False)
+    return _videos(proofs).transition(order, video_id, target)
+
+
+def store_render(
+    project_id: str,
+    video_id: str,
+    new: NewRender,
+    statuses: tuple[str, ...],
+    *,
+    request_id: str,
+    actor: Actor,
+) -> CommandResult:
+    """A file of the work folder becomes the next version of the video (AD-18)."""
+    order = Order(project_id, actor, request_id, dry_run=False)
+    return _approvals().store(order, video_id, new, statuses)
+
+
 def video_approval(project_id: str, video_id: str) -> VideoApproval:
     """Whether the video is approved, checked against its file at this moment.
 
@@ -326,6 +368,12 @@ def asset_commands() -> typer.Typer:
 def video_folder(project_id: str, video_id: str, *, writes: bool = False) -> str:
     """The folder of a video of this project; an archived project takes no writing."""
     return _videos().folder(project_id, video_id, writes)
+
+
+def sweep_renders(project_id: str, video_id: str) -> None:
+    """Removes what a killed render left among those of the video. Only with the turn of the
+    renders of that video."""
+    FileRenders().sweep(video_folder(project_id, video_id, writes=True))
 
 
 def store_lock(project_id: str, name: str, *, timeout: float) -> AbstractContextManager[None]:
@@ -352,8 +400,9 @@ def shared_folder(project_id: str, name: str, *, writes: bool) -> str:
     return str(Path(manifests.root().path("shared")) / name)
 
 
-def video_commands(valid_script: ScriptProof, reviewed_frames: FramesProof) -> typer.Typer:
-    """Both proofs come from the modules that know what a script and a composition are."""
+def video_commands(proofs: Proofs) -> typer.Typer:
+    """The proofs come from the modules that know what a script, a composition and a render
+    are."""
 
     def create(order: Order, new: NewVideo) -> CommandResult:
         return _videos().create(order, new)
@@ -362,7 +411,7 @@ def video_commands(valid_script: ScriptProof, reviewed_frames: FramesProof) -> t
         return _videos().show(project_id, video_id)
 
     def transition(order: Order, video_id: str, target: VideoStatus) -> CommandResult:
-        return _videos(valid_script, reviewed_frames).transition(order, video_id, target)
+        return _videos(proofs).transition(order, video_id, target)
 
     def add_fact(order: Order, video_id: str, fact: Fact) -> CommandResult:
         return _videos().add_fact(order, video_id, fact)

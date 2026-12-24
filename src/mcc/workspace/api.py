@@ -5,6 +5,7 @@ bytes that were verified, through a descriptor already open and verified or a ve
 copy, and never by opening the returned `path` again.
 """
 
+from mcc.workspace.application.approvals import NewRender
 from mcc.workspace.application.documents import TextStore
 from mcc.workspace.application.measurements import MeasuredVideo, MetricsFile, ProjectVideos
 from mcc.workspace.application.profiles import LinkedAccount, ProjectProfile
@@ -20,9 +21,10 @@ from mcc.workspace.domain.permissions import (
     is_service_name,
 )
 from mcc.workspace.domain.project import SendBlock
-from mcc.workspace.domain.video import VideoSheet
+from mcc.workspace.domain.video import VideoSheet, VideoStatus
 from mcc.workspace.wiring import (
     DuplicateKey,
+    Proofs,
     brain_folder,
     cache_folder,
     can_send,
@@ -41,6 +43,9 @@ from mcc.workspace.wiring import (
     shared_folder,
     spending_limit,
     store_lock,
+    store_render,
+    sweep_renders,
+    transition_video,
     video_approval,
     video_folder,
     video_sheet,
@@ -54,10 +59,12 @@ __all__ = [
     "LinkedAccount",
     "MeasuredVideo",
     "MetricsFile",
+    "NewRender",
     "ProjectChange",
     "ProjectProfile",
     "ProjectTurn",
     "ProjectVideos",
+    "Proofs",
     "PublishingApproval",
     "Refusal",
     "RenderKind",
@@ -67,6 +74,7 @@ __all__ = [
     "TextStore",
     "VideoApproval",
     "VideoSheet",
+    "VideoStatus",
     "Written",
     "brain_folder",
     "cache_folder",
@@ -88,7 +96,10 @@ __all__ = [
     "shared_folder",
     "spending_limit",
     "store_lock",
+    "store_render",
+    "sweep_renders",
     "sync_warnings",
+    "transition_video",
     "video_approval",
     "video_folder",
     "video_sheet",

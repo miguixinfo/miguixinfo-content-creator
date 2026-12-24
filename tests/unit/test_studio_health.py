@@ -81,11 +81,16 @@ def statuses(report: dict[str, dict[str, Any]]) -> dict[str, str]:
 
 
 def test_a_machine_with_everything_passes(tmp_path: Path) -> None:
-    machine = Machine(node="v22.19.0", chromium="Chromium 1")
+    machine = Machine(node="v22.19.0", chromium="Chromium 1", unshare="")
 
     report = doctor(machine, studio(tmp_path, GOOD))
 
-    assert statuses(report) == {"node": "ok", "chrome": "ok", "studio-packages": "ok"}
+    assert statuses(report) == {
+        "node": "ok",
+        "chrome": "ok",
+        "studio-packages": "ok",
+        "network-namespace": "ok",
+    }
     assert "chromium" in report["chrome"]["detail"]
 
 
@@ -96,6 +101,7 @@ def test_each_thing_that_is_missing_has_its_own_finding(tmp_path: Path) -> None:
         "node": "missing",
         "chrome": "missing",
         "studio-packages": "missing",
+        "network-namespace": "warning",
     }
     assert "no se encuentra" in report["node"]["detail"]
     assert "MCC_CHROME_PATH" in report["chrome"]["detail"]
@@ -218,3 +224,15 @@ def test_the_platform_is_named_as_npm_names_it(
 
     assert (found.os, found.cpu) == (system, cpu)
     assert found.libc == ("glibc" if system == "linux" else "")
+
+
+@pytest.mark.parametrize("found", [{}, {"unshare": "broken"}])
+def test_a_machine_without_network_namespaces_is_told_what_stays_open(
+    tmp_path: Path, found: dict[str, str]
+) -> None:
+    machine = Machine(node="v22.19.0", chromium="Chromium 1", **found)
+
+    report = doctor(machine, studio(tmp_path, GOOD))["network-namespace"]
+
+    assert (report["status"], report["required"]) == ("warning", False)
+    assert "proxy" in report["detail"] and "UDP" in report["detail"]

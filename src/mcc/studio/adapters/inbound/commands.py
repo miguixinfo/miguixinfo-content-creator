@@ -5,7 +5,7 @@ from typing import Annotated
 
 import typer
 
-from mcc.shared.api import USAGE_ERROR, CommandError, CommandResult
+from mcc.shared.api import USAGE_ERROR, Actor, CommandError, CommandResult
 from mcc.studio.domain.frames import Reviewer
 
 
@@ -58,3 +58,28 @@ def add_frames(
                 details={"reason": reason},
             )
         return review(project_id, video_id, sheet_files, reviewed_by, dry_run)
+
+
+def add_render(
+    app: typer.Typer, render: Callable[[str, str, str, Actor, bool, bool], CommandResult]
+) -> None:
+    @app.command("render")
+    def render_command(
+        context: typer.Context,
+        video_id: Annotated[str, typer.Argument(help="Identificador `vid_…` del vídeo.")],
+        project_id: Annotated[str, typer.Option("--project", help="Proyecto del vídeo.")],
+        preview: Annotated[
+            bool,
+            typer.Option("--preview", help="Vista previa rápida: sin hoja y sin mover el estado."),
+        ] = False,
+        actor: Annotated[Actor, typer.Option("--actor", help="Quién pide el cambio.")] = (
+            Actor.AGENT
+        ),
+        dry_run: Annotated[
+            bool, typer.Option("--dry-run", help="Comprueba sin renderizar ni escribir.")
+        ] = False,
+    ) -> CommandResult:
+        """Renderiza el vídeo, lo comprueba y lo guarda como una versión nueva."""
+        request_id = context.find_root().obj
+        assert isinstance(request_id, str)
+        return render(project_id, video_id, request_id, actor, preview, dry_run)

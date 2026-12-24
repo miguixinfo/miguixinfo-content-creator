@@ -14,6 +14,11 @@ class NdjsonFormatter(logging.Formatter):
         self._request_id = request_id
 
     def format(self, record: logging.LogRecord) -> str:
+        # `extra={"progress": (stage, percent)}` is the progress line of the contract.
+        if progress := getattr(record, "progress", None):
+            stage, percent = progress
+            said = {"type": "progress", "stage": stage, "pct": percent}
+            return json.dumps(said | {"request_id": self._request_id})
         line = {
             "type": "log",
             "time": datetime.fromtimestamp(record.created, UTC).isoformat(),

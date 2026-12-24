@@ -1,0 +1,460 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "InputModel": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "title": "InputModel",
+      "type": "object"
+    },
+    "MeasuresModel": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {
+          "title": "Bytes",
+          "type": "integer"
+        },
+        "video_streams": {
+          "title": "Video Streams",
+          "type": "integer"
+        },
+        "audio_streams": {
+          "title": "Audio Streams",
+          "type": "integer"
+        },
+        "video_codec": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Video Codec"
+        },
+        "video_profile": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Video Profile"
+        },
+        "pix_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Pix Fmt"
+        },
+        "width": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Width"
+        },
+        "height": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Height"
+        },
+        "nominal_rate": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Nominal Rate"
+        },
+        "average_rate": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Average Rate"
+        },
+        "frames": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Frames"
+        },
+        "duration_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Duration S"
+        },
+        "container_duration_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Container Duration S"
+        },
+        "video_duration_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Video Duration S"
+        },
+        "audio_duration_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Audio Duration S"
+        },
+        "audio_codec": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Audio Codec"
+        },
+        "channels": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Channels"
+        },
+        "sample_rate": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sample Rate"
+        },
+        "integrated_lufs": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Integrated Lufs"
+        },
+        "true_peak_dbtp": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "True Peak Dbtp"
+        }
+      },
+      "required": [
+        "bytes",
+        "video_streams",
+        "audio_streams",
+        "video_codec",
+        "video_profile",
+        "pix_fmt",
+        "width",
+        "height",
+        "nominal_rate",
+        "average_rate",
+        "frames",
+        "duration_s",
+        "container_duration_s",
+        "video_duration_s",
+        "audio_duration_s",
+        "audio_codec",
+        "channels",
+        "sample_rate",
+        "integrated_lufs",
+        "true_peak_dbtp"
+      ],
+      "title": "MeasuresModel",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`renders/vNNN.json`, with the names of the contract.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "project_id": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Project Id",
+      "type": "string"
+    },
+    "video_id": {
+      "pattern": "^vid_[0-9A-HJKMNP-TV-Z]{26}$",
+      "title": "Video Id",
+      "type": "string"
+    },
+    "render_id": {
+      "pattern": "^rnd_[0-9A-HJKMNP-TV-Z]{26}$",
+      "title": "Render Id",
+      "type": "string"
+    },
+    "version": {
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "kind": {
+      "enum": [
+        "preview",
+        "final"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "parent_render_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Parent Render Id"
+    },
+    "profile": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Profile"
+    },
+    "created_at": {
+      "title": "Created At",
+      "type": "string"
+    },
+    "fingerprint": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Fingerprint",
+      "type": "string"
+    },
+    "engine": {
+      "title": "Engine",
+      "type": "string"
+    },
+    "pieces": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Pieces",
+      "type": "array"
+    },
+    "aspect": {
+      "enum": [
+        "9:16",
+        "16:9"
+      ],
+      "title": "Aspect",
+      "type": "string"
+    },
+    "inputs": {
+      "items": {
+        "$ref": "#/$defs/InputModel"
+      },
+      "title": "Inputs",
+      "type": "array"
+    },
+    "tools": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Tools",
+      "type": "object"
+    },
+    "settings": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "integer"
+          },
+          {
+            "type": "number"
+          }
+        ]
+      },
+      "title": "Settings",
+      "type": "object"
+    },
+    "width": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Width"
+    },
+    "height": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Height"
+    },
+    "fps": {
+      "title": "Fps",
+      "type": "integer"
+    },
+    "duration_s": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Duration S"
+    },
+    "loudness_lufs": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Loudness Lufs"
+    },
+    "size_bytes": {
+      "title": "Size Bytes",
+      "type": "integer"
+    },
+    "sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Sha256",
+      "type": "string"
+    },
+    "measures": {
+      "$ref": "#/$defs/MeasuresModel"
+    }
+  },
+  "required": [
+    "schema_version",
+    "project_id",
+    "video_id",
+    "render_id",
+    "version",
+    "kind",
+    "parent_render_id",
+    "profile",
+    "created_at",
+    "fingerprint",
+    "engine",
+    "pieces",
+    "aspect",
+    "inputs",
+    "tools",
+    "settings",
+    "width",
+    "height",
+    "fps",
+    "duration_s",
+    "loudness_lufs",
+    "size_bytes",
+    "sha256",
+    "measures"
+  ],
+  "title": "RenderModel",
+  "type": "object"
+}

@@ -1,9 +1,12 @@
 """Builds the media adapters. Only `cli` calls this."""
 
 from mcc.media.adapters.outbound.ffmpeg import Ffmpeg
+from mcc.media.adapters.outbound.files import FileTools
 from mcc.media.application.health import FiltersCheck
 from mcc.media.application.level import level
-from mcc.media.domain.audio import Levelled, wav_bytes
+from mcc.media.application.master import master
+from mcc.media.domain.audio import Levelled, Loudness, wav_bytes
+from mcc.media.domain.video import Mastered, Probe
 from mcc.shared.api import CommandError, HealthCheck, InstallHint, ProcessRunner, ToolCheck
 
 
@@ -26,6 +29,24 @@ class AudioTool:
 
     def listen(self, wav: bytes) -> bytes:
         return self._ffmpeg.listen(wav)
+
+
+class VideoTool:
+    def __init__(self) -> None:
+        self._files = FileTools()
+
+    def probe(self, path: str) -> Probe:
+        return self._files.probe(path)
+
+    def loudness(self, path: str) -> Loudness:
+        return self._files.file_loudness(path)
+
+    def master(self, source: str, target: str) -> Mastered:
+        return master(self._files, source, target)
+
+
+def video_tool() -> VideoTool:
+    return VideoTool()
 
 
 def audio_tool() -> AudioTool:

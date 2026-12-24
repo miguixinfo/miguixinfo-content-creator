@@ -128,6 +128,9 @@ class VideoSheet:
     aspect: str
     project_id: str
     video_id: str
+    status: str
+    # `defaults.output_profile` of the project; None is the profile of the video's format.
+    output_profile: str | None
 
 
 def is_video_id(value: str) -> bool:

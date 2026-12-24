@@ -34,6 +34,16 @@ _INTEGRATED: Final = re.compile(r"\bI:\s+(-?[0-9]+(?:\.[0-9]+)?) LUFS")
 _PEAK: Final = re.compile(r"\bPeak:\s+(-?[0-9]+(?:\.[0-9]+)?) dBFS")
 
 
+def parse_loudness(said: str) -> Loudness | None:
+    """The summary that `ebur128` leaves in the log; None if it is not there."""
+    integrated = _INTEGRATED.findall(said)
+    if not integrated:
+        return None
+    loud = float(integrated[-1])
+    peak = _PEAK.findall(said)
+    return Loudness(None if loud <= _FLOOR_LUFS else loud, float(peak[-1]) if peak else None)
+
+
 class AudioError(Exception):
     """An audio that cannot be decoded. It never carries what ffmpeg said."""
 
@@ -85,13 +95,10 @@ class Ffmpeg:
             ["-af", "ebur128=peak=true:framelog=verbose", "-f", "null", "-"],
             samples,
         )
-        said = done.stderr.decode("utf-8", "replace")
-        integrated = _INTEGRATED.findall(said)
-        if not integrated:
+        found = parse_loudness(done.stderr.decode("utf-8", "replace"))
+        if found is None:
             raise _failed()
-        loud = float(integrated[-1])
-        peak = _PEAK.findall(said)
-        return Loudness(None if loud <= _FLOOR_LUFS else loud, float(peak[-1]) if peak else None)
+        return found
 
     def limit(self, samples: bytes, gain_db: float) -> bytes:
         limit = 10 ** (PEAK_DB / 20)

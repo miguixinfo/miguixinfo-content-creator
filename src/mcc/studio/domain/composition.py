@@ -26,6 +26,8 @@ PROJECT_FONT: Final = "library/assets/f.woff2"
 SIZES: Final = {"9:16": (1080, 1920, "portrait"), "16:9": (1920, 1080, "landscape")}
 # Changes when what goes into the fingerprint, or how, changes.
 FINGERPRINT_VERSION: Final = 1
+# The last still picture, after the voice ends: the `TAIL_S` of the voice timings.
+TAIL_S: Final = 0.3
 # What would end or swallow the `<script>` the code goes into.
 _ENDS_SCRIPT: Final = re.compile(rb"</script|<!--", re.IGNORECASE)
 _PLACE: Final = re.compile(rb"@@([A-Z_]+)@@")
@@ -93,7 +95,7 @@ def page(
         b"HEIGHT": str(height).encode(),
         b"DURATION": repr(float(duration_s)).encode(),
         # The audio ends before the last still picture.
-        b"AUDIO_DURATION": f"{duration_s - 0.3:.2f}".encode(),
+        b"AUDIO_DURATION": f"{duration_s - TAIL_S:.2f}".encode(),
         b"PHRASES": phrases_literal(cues).encode("utf-8"),
         b"ENGINE": engine,
         # One after another with nothing in between, as `cat` does today.

@@ -353,6 +353,51 @@ posteriores están en
 - 2026-12-24 — La arquitectura pone en el trabajo `studio` de la CI `lint` y un render corto, y hoy no hay ninguno. El
   render corto es de la historia 8. El `lint` queda **pendiente de decidir**.
 
+- 2026-12-24 — Historia 4.8: render final y control de calidad (`mcc video render`).
+  - **Sonoridad del archivo final (cierra la decisión abierta de 4.4 para lo que se publica):** se mide el MP4 y se
+    corrige su audio a -14 LUFS con el limitador a -1,5 dBTP a cuatro veces la frecuencia; la imagen se copia sin
+    recodificar. Falla si queda a más de 1 LU o con un pico real sobre -1,0 dBTP. El WAV de cada voz no cambia. Los
+    vídeos nuevos suenan unos 3 dB más bajos que los publicados hasta hoy.
+  - **Pico real del archivo final (cierra la pregunta abierta en 4.4):** el límite duro de la historia es **-1,0 dBTP**,
+    medido sobre el MP4 ya codificado en AAC. **-1,5 dBTP** es el objetivo del limitador, no un umbral del control.
+  - **Duración:** además de los fotogramas se miden contenedor, imagen y sonido. Falla si el archivo dura más de un
+    fotograma por encima de lo previsto (`CONTAINER_DURATION`), o si el audio es más de un fotograma más corto que la
+    voz (`duration_s` de los tiempos menos la cola de 0,3 s) o más largo que la imagen (`AUDIO_DURATION`). Un render sin
+    imagen falla como `VIDEO_STREAM` y vuelve a `production`.
+  - **Lo registrado es lo medido:** la huella se toma antes de medir, en una carpeta que solo escribe su dueño, se
+    comprueba al acabar y se exige al registrar (`RENDER_CHANGED`, sin consumir número de versión).
+  - **Restos de un render matado (`kill -9`):** el siguiente render del mismo vídeo, con su turno, borra sus `renders/.vNNN.*`
+    a medio copiar y sus carpetas `/tmp/mcc-<vídeo>-*`, sin seguir enlaces.
+  - **Red durante el render:** donde el sistema lo permite (Linux con `unshare`, modo `namespace`), HyperFrames y todo
+    lo que lanza corren en un espacio de red propio que solo tiene su *loopback*. Si no (modo `proxy`: macOS o Linux sin
+    `unshare`), el resultado avisa con `ISOLATION_PROXY_ONLY`, `settings.network_warning` lo guarda y
+    `mcc doctor --profile studio` lo dice. En los dos modos Chrome arranca con las opciones de
+    `studio/scripts/offline.mjs` y un *proxy* de `mcc` por el que pasan también *loopback* y *link-local*: solo deja
+    llegar al puerto desde el que HyperFrames sirve la composición (`studio/scripts/offline-ports.mjs` lo anota). La
+    página lleva la vigilancia del muestreo. Lo que se anota hace fallar el render (`RENDER_FAILED`).
+
+    | Lo que intenta una escena | `namespace` | `proxy` |
+    | --- | --- | --- |
+    | HTTP, HTTPS o WebSocket a internet | cortado y señalado | cortado y señalado |
+    | *Loopback* de la máquina | cortado y señalado | cortado y señalado |
+    | *Link-local* (169.254.169.254) | cortado y señalado | cortado y señalado |
+    | WebRTC o WebTransport desde la página | cortado y señalado | cortado y señalado |
+    | WebRTC desde un marco creado por la escena | cortado, sin señalar | sin UDP directo por la opción de Chrome, sin señalar; sin comprobar |
+    | WebTransport desde un marco o un *worker* | cortado, sin señalar | **puede no cortarse** y no se señala; sin comprobar |
+    | `dns-prefetch` | cortado, sin señalar | sin resolución por `--host-resolver-rules`, sin señalar; sin comprobar |
+
+  - **Riesgo abierto (modo `proxy`):** un proceso que no respete el *proxy* no se corta, y el Node de HyperFrames llega
+    al *loopback* de la máquina (ahí no se ejecuta código de la composición).
+  - **Las pruebas con un render real no corren en la CI.** Necesitan Chrome, Node y ffmpeg a la vez: el trabajo
+    `studio` no tiene ffmpeg y el `python` no tiene Chrome. Llevan la marca `render` y se ejecutan con
+    `make render-tests` (fallan, no se saltan, si falta algo). **Pendiente de Miguel:** añadir ffmpeg al trabajo
+    `studio` (ruta protegida). Mientras, «render corto» de la arquitectura no está en la CI.
+  - Perfiles en el código: `vertical-1080p` y `horizontal-1080p`; `defaults.output_profile` vacío es el del formato.
+  - Si HyperFrames falla o se corta, el vídeo se queda en `render` y repetir la orden vale. A mano solo vuelve a
+    `production` si consta un control fallado (tabla de estados): **pendiente de que el arquitecto lo confirme**.
+  - Un archivo que no pasa queda en `<MCC_SCRATCH_DIR>/studio/<p>/<v>/render/failed.mp4` hasta el siguiente render.
+  - Se añade `schemas/quality.schema.json`; una composición que cambia a mitad responde `REVISION_CONFLICT`.
+
 ## Resultados de spikes
 
 Cada spike añade aquí su fecha, lo que se probó, el resultado y la decisión que sale de él.

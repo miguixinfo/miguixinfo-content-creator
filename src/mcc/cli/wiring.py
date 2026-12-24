@@ -42,7 +42,7 @@ def create_app() -> typer.Typer:
         return lint_skills(SkillFolders(project_root()), command_paths(app))
 
     videos = workspace.video_commands(
-        voice.script_is_valid, studio.frames_proof(process_runner(), project_root, os.environ)
+        studio.proofs(voice.script_is_valid, process_runner(), project_root, os.environ)
     )
     studio.add_video_commands(videos, process_runner(), project_root, os.environ)
     app = build_app(
