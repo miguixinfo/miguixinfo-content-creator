@@ -41,6 +41,10 @@ class ManifestStore(Protocol):
         """The whole document, unknown fields too; None if there is no file."""
         ...
 
+    def check(self, name: str, document: Mapping[str, Any]) -> None:
+        """Raise what `write` would raise, without writing."""
+        ...
+
     def write(self, name: str, document: Mapping[str, Any]) -> None:
         """Replace the manifest in one step, only if the document is valid."""
         ...
@@ -85,14 +89,20 @@ class Projects:
                 details={"project_id": new.project_id, "fields": fields},
             )
         document = existing if existing is not None else project_document(new)
-        creates = [] if identified else [STORE_FILE]
+        creates: list[str] = []
+        writes: list[tuple[ManifestStore, str, Document]] = []
+        if not identified:
+            creates.append(STORE_FILE)
+            writes.append((store, STORE_FILE, self.new_store()))
         if existing is None:
             creates.append(f"{PROJECTS}/{new.project_id}/{PROJECT_FILE}")
+            writes.append((project, PROJECT_FILE, document))
+        # Every write is checked before the first one, so that a refusal leaves nothing.
+        for folder, name, content in writes:
+            folder.check(name, content)
         if not dry_run:
-            if not identified:
-                store.write(STORE_FILE, self.new_store())
-            if existing is None:
-                project.write(PROJECT_FILE, document)
+            for folder, name, content in writes:
+                folder.write(name, content)
         data: Document = {"changed": bool(creates) and not dry_run, "project": document}
         if dry_run:
             data["plan"] = {"creates": creates}
@@ -104,7 +114,7 @@ class Projects:
         return CommandResult(data=data, text=text)
 
     def list_all(self) -> CommandResult:
-        manifests = self._open()
+        manifests = self._open_to_read()
         items, failures = [], []
         for project_id in manifests.project_ids():
             try:
@@ -123,7 +133,7 @@ class Projects:
 
     def show(self, project_id: str) -> CommandResult:
         _require_identifier(project_id)
-        manifests = self._open()
+        manifests = self._open_to_read()
         document = _require(manifests, project_id)
         folder = manifests.project(project_id).path("")
         lines = [f"{key}: {value}" for key, value in document.items()]
@@ -160,6 +170,12 @@ class Projects:
         if failures:
             raise _failed(failures, data, text)
         return CommandResult(data=data, text=text)
+
+    def _open_to_read(self) -> Manifests:
+        """Refuses a store that `create` and `validate` would refuse."""
+        manifests = self._open()
+        manifests.root().read(STORE_FILE)
+        return manifests
 
     def _open(self, writes: bool = True) -> Manifests:
         """The manifests under the checked store. A dry run leaves even the host unsaved."""
