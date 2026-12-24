@@ -28,6 +28,23 @@ posteriores están en
   código 3, pero devuelve en `data` cada valor con su origen. Las carpetas de trabajo dentro de git dan también
   `CONTENT_ROOT_IN_GIT`, con la variable en `details`. Una carpeta sin bits de escritura no es escribible ni para
   root. En `doctor` el almacén no válido es un aviso, porque una máquina de desarrollo no tiene almacén.
+- 2026-12-24 — Historia 2.3, proyectos:
+  - La orden es `mcc project create <project_id> --kind …`, con `--name` (por defecto, el identificador), `--niche`,
+    `--language` (`es-ES`) y `--dry-run`. «Los mismos datos» son nombre, tipo, nicho e idioma: lo que cambie después en
+    el manifiesto (estado, temas, ubicación) no convierte la repetición en conflicto. `--dry-run` no escribe nada, ni
+    siquiera el identificador de la máquina, y devuelve `data.plan.creates`.
+  - `store.json` lleva `schema_version`, `store_id` (`sto_` y un ULID), `revision` y `created_at`.
+  - Códigos nuevos: `INVALID_IDENTIFIER`, `MANIFEST_INVALID`, `SCHEMA_TOO_NEW` y `PATH_OUTSIDE_PROJECT` (salida 3),
+    `PROJECT_NOT_FOUND` (4) y `ALREADY_EXISTS` (5). Si el almacén no deja escribir un manifiesto se usa
+    `CONTENT_ROOT_NOT_WRITABLE`.
+  - `ManifestStore` trabaja con el documento leído, no con un objeto reconstruido: así conserva los campos que no
+    conoce. No conserva los comentarios YAML al reescribir. Al leer YAML, una fecha sigue siendo texto (cargador
+    derivado de `SafeLoader`).
+  - La carpeta de un proyecto no puede ser un enlace, ni siquiera a otra carpeta del almacén.
+  - Cada escritura usa un temporal de nombre único; el que abandone un proceso muerto se queda y nadie lo lee.
+  - `list` y `validate` salen con error si algún manifiesto no es válido, con lo que sí se pudo leer en `data`.
+  - Dos `create` simultáneos del mismo identificador no se detectan todavía: la serialización entre procesos es
+    E02-REQ-08.2 (historia 4). No se usa `os.link` porque un montaje rclone puede no admitirlo.
 
 ## Resultados de spikes
 

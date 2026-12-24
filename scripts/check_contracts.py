@@ -7,7 +7,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from mcc.shared.wiring import contract_documents
+from mcc.cli.api import contract_documents
 
 
 def differences(directory: Path) -> list[str]:

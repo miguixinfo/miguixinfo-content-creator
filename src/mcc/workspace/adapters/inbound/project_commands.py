@@ -1,0 +1,64 @@
+"""`mcc project`."""
+
+from collections.abc import Callable
+from typing import Annotated
+
+import typer
+
+from mcc.shared.api import CommandResult
+from mcc.workspace.domain.project import DEFAULT_LANGUAGE, Kind, NewProject
+
+ProjectId = Annotated[str, typer.Argument(help="Identificador en kebab-case.")]
+
+
+def project_app(
+    create: Callable[[NewProject, bool], CommandResult],
+    list_all: Callable[[], CommandResult],
+    show: Callable[[str], CommandResult],
+    validate: Callable[[str | None], CommandResult],
+) -> typer.Typer:
+    app = typer.Typer(rich_markup_mode=None, help="Proyectos del almacén.")
+
+    @app.callback()
+    def group() -> None:
+        """Proyectos del almacén."""
+
+    @app.command("create")
+    def create_command(
+        project_id: ProjectId,
+        kind: Annotated[Kind, typer.Option("--kind", help="Tipo de material.")],
+        name: Annotated[
+            str | None, typer.Option("--name", help="Nombre; si falta, el identificador.")
+        ] = None,
+        niche: Annotated[str | None, typer.Option("--niche", help="Nicho.")] = None,
+        language: Annotated[str, typer.Option("--language", help="Idioma.")] = DEFAULT_LANGUAGE,
+        dry_run: Annotated[
+            bool, typer.Option("--dry-run", help="Muestra lo que crearía sin escribir.")
+        ] = False,
+    ) -> CommandResult:
+        """Crea un proyecto y, la primera vez, identifica el almacén."""
+        new = NewProject(
+            project_id, project_id if name is None else name, kind.value, niche, language
+        )
+        return create(new, dry_run)
+
+    @app.command("list")
+    def list_command() -> CommandResult:
+        """Lista los proyectos."""
+        return list_all()
+
+    @app.command("show")
+    def show_command(project_id: ProjectId) -> CommandResult:
+        """Muestra la configuración de un proyecto."""
+        return show(project_id)
+
+    @app.command("validate")
+    def validate_command(
+        project_id: Annotated[
+            str | None, typer.Argument(help="Un proyecto; si falta, todos.")
+        ] = None,
+    ) -> CommandResult:
+        """Comprueba los manifiestos sin modificarlos."""
+        return validate(project_id)
+
+    return app
