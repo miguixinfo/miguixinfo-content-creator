@@ -34,5 +34,5 @@ check:
 	uv run --locked mypy
 	$(MAKE) contracts
 	$(MAKE) media-guard
-	uv run --locked pytest --cov --cov-report=term-missing --cov-report=json:coverage/coverage.json
+	uv run --locked pytest -n auto --dist worksteal --cov --cov-report=term-missing --cov-report=json:coverage/coverage.json
 	uv run --locked python scripts/check_coverage.py coverage/coverage.json
