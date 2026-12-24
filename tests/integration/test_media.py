@@ -173,15 +173,17 @@ def doctor(capsys: pytest.CaptureFixture[str]) -> tuple[int, dict[str, Any]]:
 
 
 def test_the_studio_profile_checks_ffmpeg_and_its_filters(
-    capsys: pytest.CaptureFixture[str],
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     ffmpeg()
+    # Without the model: it only warns.
+    monkeypatch.setenv("MCC_CACHE_DIR", str(tmp_path / "cache"))
 
     code, document = doctor(capsys)
 
     assert code == 0, document
     checks = {check["name"]: check["status"] for check in document["data"]["checks"]}
-    assert checks == {"ffmpeg": "ok", "ffmpeg-filters": "ok"}
+    assert checks == {"ffmpeg": "ok", "ffmpeg-filters": "ok", "review-model": "warning"}
 
 
 @pytest.mark.parametrize(

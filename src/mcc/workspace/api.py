@@ -23,6 +23,7 @@ from mcc.workspace.domain.project import SendBlock
 from mcc.workspace.wiring import (
     DuplicateKey,
     brain_folder,
+    cache_folder,
     can_send,
     credentials_mode,
     note_change,
@@ -64,6 +65,7 @@ __all__ = [
     "VideoApproval",
     "Written",
     "brain_folder",
+    "cache_folder",
     "can_send",
     "credentials_mode",
     "is_credential_ref",

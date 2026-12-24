@@ -3,11 +3,11 @@
 import json
 from typing import Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from mcc.shared.api import SchemaDocument
+from mcc.shared.api import MANIFEST_INVALID, CommandError, SchemaDocument
 from mcc.voice.domain.script import PHRASE_SPLIT
-from mcc.voice.domain.timings import Timings
+from mcc.voice.domain.timings import Phrase, Timings
 
 SCHEMA_NAME: Final = "timings.schema.json"
 
@@ -55,6 +55,32 @@ def timings_bytes(timings: Timings) -> bytes:
     )
     text = json.dumps(model.model_dump(), ensure_ascii=False, indent=2, sort_keys=True)
     return (text + "\n").encode("utf-8")
+
+
+def read_timings(path: str, content: bytes) -> Timings:
+    try:
+        model = TimingsModel.model_validate_json(content)
+    except ValidationError:
+        raise CommandError(
+            MANIFEST_INVALID,
+            f"Los tiempos guardados «{path}» no son válidos.",
+            "Rehaz la voz con `mcc voice take --execute`; lo pagado está en la caché.",
+            details={"path": path},
+        ) from None
+    return Timings(
+        model.duration_s,
+        tuple(
+            Phrase(
+                phrase.index,
+                phrase.start_s,
+                phrase.end_s,
+                phrase.text,
+                phrase.paragraph,
+                tuple(phrase.word_offsets_s),
+            )
+            for phrase in model.phrases
+        ),
+    )
 
 
 def timings_schema() -> SchemaDocument:

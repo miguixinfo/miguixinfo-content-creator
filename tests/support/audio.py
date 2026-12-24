@@ -15,12 +15,14 @@ def ffmpeg() -> str:
 
 
 @cache
-def tone(seconds: float = 3.0, volume_db: float = -20.0, form: str = "mp3") -> bytes:
+def tone(
+    seconds: float = 3.0, volume_db: float = -20.0, form: str = "mp3", hertz: int = 220
+) -> bytes:
     """A mono sine at 44,100 Hz, as the provider sends its voices."""
     done = subprocess.run(
         [
             *(ffmpeg(), "-nostdin", "-v", "error", "-f", "lavfi"),
-            *("-i", f"sine=frequency=220:sample_rate=44100:duration={seconds}"),
+            *("-i", f"sine=frequency={hertz}:sample_rate=44100:duration={seconds}"),
             *("-af", f"volume={volume_db}dB", "-f", form, "pipe:1"),
         ],
         capture_output=True,

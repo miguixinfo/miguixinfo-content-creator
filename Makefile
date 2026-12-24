@@ -19,14 +19,15 @@ gitleaks:
 
 # One order to set up the local guards.
 hooks:
-	uv sync --locked
+	uv sync --locked --inexact
 	$(MAKE) gitleaks
 	uv run --locked lefthook install
 
 # What the `python` CI job runs; it includes the `contracts` job.
 # lint-imports goes first, so that a forbidden import is reported by its contract name.
+# `--inexact` keeps an installed extra (`review`): a sync would remove it after every check.
 check:
-	uv sync --locked
+	uv sync --locked --inexact
 	$(MAKE) gitleaks
 	uv run --locked lint-imports --no-cache
 	uv run --locked ruff format --check src tests scripts .claude/hooks

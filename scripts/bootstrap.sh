@@ -30,4 +30,13 @@ fi
 # stdout only carries the document of the doctor.
 make hooks >&2
 
+# The model that listens to the voices (`mcc voice review`): the extra and about 430 MB, from
+# GitHub, with its SHA-256 checked. Without it everything else works, so a failure only warns.
+# `make check` keeps it; a `uv sync` without `--inexact` removes it.
+if uv sync --locked --extra review >&2; then
+  uv run --locked python -m scripts.review_model >&2 || echo "bootstrap: sigue sin el modelo de revisión" >&2
+else
+  echo "bootstrap: no se puede instalar el extra review" >&2
+fi
+
 exec uv run --locked mcc doctor

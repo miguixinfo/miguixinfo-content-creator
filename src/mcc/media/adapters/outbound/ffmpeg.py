@@ -13,7 +13,13 @@ from array import array
 from pathlib import Path
 from typing import Final
 
-from mcc.media.domain.audio import BYTES_PER_SAMPLE, PEAK_DB, SAMPLE_RATE, Loudness
+from mcc.media.domain.audio import (
+    BYTES_PER_SAMPLE,
+    LISTEN_RATE,
+    PEAK_DB,
+    SAMPLE_RATE,
+    Loudness,
+)
 from mcc.shared.api import AUDIO_TOOL_FAILED, TOOL_MISSING, CommandError
 
 # Far above the longest text a voice is asked for; it bounds what is kept in memory.
@@ -61,6 +67,15 @@ class Ffmpeg:
             raise AudioError("no se puede decodificar como MP3")
         if len(done.stdout) >= MAX_SECONDS * SAMPLE_RATE * BYTES_PER_SAMPLE:
             raise AudioError(f"dura más de {MAX_SECONDS} segundos")
+        return done.stdout
+
+    def listen(self, wav: bytes) -> bytes:
+        """The samples of a WAV at the rate of speech recognisers, mono."""
+        done = self._checked(
+            ["-v", "error", *_INPUT, "-f", "wav", "-i", "pipe:0"],
+            ["-t", str(MAX_SECONDS), "-f", "f32le", "-ac", "1", "-ar", str(LISTEN_RATE), "pipe:1"],
+            wav,
+        )
         return done.stdout
 
     def measure(self, samples: bytes) -> Loudness:

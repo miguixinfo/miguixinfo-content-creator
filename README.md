@@ -43,10 +43,14 @@ uv run mcc doctor --human
 ```
 
 `mcc doctor` no usa la red. Lista cada comprobación del perfil (`--profile`, por defecto `core`: uv,
-Python 3.13, git, lefthook, gitleaks y hooks; `studio`: ffmpeg y sus filtros) y, si algo falla, la orden para
+Python 3.13, git, lefthook, gitleaks y hooks; `studio`: ffmpeg, sus filtros y, como aviso, el modelo que revisa la voz) y, si algo falla, la orden para
 instalarlo en tu sistema. Los tests de audio necesitan ffmpeg.
 Si falta una herramienta obligatoria sale con código 7 (`TOOL_MISSING`). Los hooks sin instalar son solo un
 aviso (`make hooks`).
+
+El modelo de `mcc voice review` (unos 430 MB de las versiones de `k2-fsa/sherpa-onnx`) y el extra `review` los
+instala `scripts/bootstrap.sh`. `make check` y `make hooks` lo conservan; un `uv sync` sin `--inexact` lo quita, y `uv sync --locked --extra review` lo recupera. La prueba
+con el modelo real queda fuera de la CI: `MCC_LIVE_VOICE=<voz.json de la caché> uv run pytest -m live -s`.
 
 La suite de Python se ejecuta además en macOS cada semana (flujo `macos-weekly`, también a mano), fuera de
 `gate`.

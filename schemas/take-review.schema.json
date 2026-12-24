@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "FindingModel": {
+      "additionalProperties": false,
+      "properties": {
+        "phrase": {
+          "minimum": 0,
+          "title": "Phrase",
+          "type": "integer"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "mismatch",
+            "slow_word"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "at_s": {
+          "minimum": 0,
+          "title": "At S",
+          "type": "number"
+        },
+        "heard": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Heard",
+          "type": "array"
+        },
+        "word": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Word"
+        }
+      },
+      "required": [
+        "phrase",
+        "text",
+        "kind",
+        "at_s",
+        "heard",
+        "word"
+      ],
+      "title": "FindingModel",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`voice/review.json` of a video.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "take": {
+      "maximum": 3,
+      "minimum": 1,
+      "title": "Take",
+      "type": "integer"
+    },
+    "seed": {
+      "anyOf": [
+        {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Seed"
+    },
+    "verdict": {
+      "enum": [
+        "clean",
+        "review"
+      ],
+      "title": "Verdict",
+      "type": "string"
+    },
+    "findings": {
+      "items": {
+        "$ref": "#/$defs/FindingModel"
+      },
+      "title": "Findings",
+      "type": "array"
+    },
+    "reviewer": {
+      "minLength": 1,
+      "title": "Reviewer",
+      "type": "string"
+    },
+    "model_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Model Sha256",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "take",
+    "seed",
+    "verdict",
+    "findings",
+    "reviewer",
+    "model_sha256"
+  ],
+  "title": "TakeReviewModel",
+  "type": "object"
+}

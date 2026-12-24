@@ -129,6 +129,12 @@ def _workspace() -> Workspace:
     )
 
 
+def cache_folder() -> str:
+    """`MCC_CACHE_DIR`, checked as any work folder: it may not exist yet."""
+    workspace = _workspace()
+    return check_work_dirs(workspace.settings({}), workspace.inspector)["cache_dir"]
+
+
 def read_yaml(text: str) -> Any:
     """Safe YAML with few aliases and no repeated keys, where a date stays text."""
     return from_yaml(text)

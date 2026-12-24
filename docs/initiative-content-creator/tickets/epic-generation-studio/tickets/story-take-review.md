@@ -29,8 +29,9 @@ reconocimiento y prueba otra semilla hasta que sale limpia. Buscar esa toma ya c
 
 ## Requirements
 
-- **E04-REQ-04 — Revisión de voz:** CUANDO se genera una toma, `mcc` debe marcar las repeticiones, los añadidos y las pausas
-  que no estén en el guion.
+- **E04-REQ-04 — Revisión de voz:** CUANDO se genera una toma, `mcc` debe marcar las repeticiones y los añadidos dentro de
+  una frase y las palabras lentas; las pausas en silencio y las repeticiones o añadidos al principio o al final de una
+  frase pueden pasar (enmienda de la PO, 2026-12-24, pendiente de que Miguel la vea).
 - **E04-REQ-04.1 — Qué y dónde:** CUANDO la revisión marca algo, `mcc` debe indicar la frase, el segundo, lo que ha oído y
   si es `mismatch` o `slow_word`.
 - **E04-REQ-04.2 — Segunda opinión:** SI una frase falla aislada y coincide dentro de su contexto, ENTONCES `mcc` debe

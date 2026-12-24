@@ -28,7 +28,7 @@ def test_make_check_runs_every_python_check() -> None:
     paths = " ".join([*OWN_CODE, ".claude/hooks"])
 
     assert makefile_check() == [
-        "uv sync --locked",
+        "uv sync --locked --inexact",
         "$(MAKE) gitleaks",
         "uv run --locked lint-imports --no-cache",
         f"uv run --locked ruff format --check {paths}",

@@ -9,19 +9,23 @@ import typer
 
 from mcc.integrations.api import release_grant, reserve_budget, resolve_credential, settle_grant
 from mcc.media.api import audio_tool
-from mcc.shared.api import CommandResult, SchemaDocument
+from mcc.shared.api import CommandResult, HealthCheck, InstallHint, SchemaDocument
 from mcc.voice.adapters.inbound.commands import script_app, voice_app
 from mcc.voice.adapters.outbound.cache_files import FileVoiceCache
 from mcc.voice.adapters.outbound.elevenlabs import ElevenLabs
+from mcc.voice.adapters.outbound.review_file import read_review, review_bytes, review_schema
 from mcc.voice.adapters.outbound.script_file import ScriptFile, script_schema
+from mcc.voice.adapters.outbound.sherpa import SherpaReviewer, review_model_probe
 from mcc.voice.adapters.outbound.take_files import VoiceFolder
-from mcc.voice.adapters.outbound.timings_file import timings_bytes, timings_schema
-from mcc.voice.application.ports import VoiceCache
+from mcc.voice.adapters.outbound.timings_file import read_timings, timings_bytes, timings_schema
+from mcc.voice.application.health import ReviewModelCheck
+from mcc.voice.application.ports import TakeReviewer, VoiceCache
+from mcc.voice.application.review import Reviewers, ReviewTake
 from mcc.voice.application.scripts import Scripts
 from mcc.voice.application.speak import Speaker, SpeechOrder, Spoken
 from mcc.voice.application.take import TakeOrder, TakeVoice
 from mcc.voice.domain.speech import Speech
-from mcc.workspace.api import shared_folder, store_lock, video_folder
+from mcc.workspace.api import cache_folder, shared_folder, store_lock, video_folder
 
 # Longer than the deadline of one call to the provider, and than a video of several.
 _TEXT_WAIT_S: Final = 360.0
@@ -31,6 +35,17 @@ _VIDEO_WAIT_S: Final = 900.0
 def _transport() -> httpx.BaseTransport | None:
     """The default one of `httpx`; tests put a fake server here."""
     return None
+
+
+def _reviewer() -> TakeReviewer:
+    """sherpa-onnx with the model in `MCC_CACHE_DIR`; tests put a fake recogniser here."""
+    return SherpaReviewer(cache_folder)
+
+
+def health_checks() -> tuple[HealthCheck, ...]:
+    """Profile `studio`: the model that listens to the takes."""
+    install = InstallHint("scripts/bootstrap.sh", "scripts/bootstrap.sh")
+    return (ReviewModelCheck(install, lambda: review_model_probe(cache_folder)),)
 
 
 def speak(order: SpeechOrder, keep: Callable[[Speech], None] | None = None) -> Spoken:
@@ -65,10 +80,15 @@ def _lock(project_id: str, name: str) -> AbstractContextManager[None]:
 
 
 def voice_commands() -> typer.Typer:
-    def take(project_id: str, video_id: str, request_id: str, execute: bool) -> CommandResult:
-        def locate(project: str, video: str, writes: bool) -> str:
-            return video_folder(project, video, writes=writes)
+    def locate(project: str, video: str, writes: bool) -> str:
+        return video_folder(project, video, writes=writes)
 
+    def reviewers() -> Reviewers:
+        return Reviewers(audio_tool(), _reviewer())
+
+    def take(
+        project_id: str, video_id: str, request_id: str, execute: bool, max_takes: int
+    ) -> CommandResult:
         def cache(project: str, writes: bool) -> VoiceCache:
             return voice_cache(project, writes=writes)
 
@@ -81,10 +101,25 @@ def voice_commands() -> typer.Typer:
             audio_tool(),
             VoiceFolder(),
             timings_bytes,
+            reviewers(),
+            review_bytes,
         )
-        return use_case.take(TakeOrder(project_id, video_id, request_id, execute))
+        return use_case.take(TakeOrder(project_id, video_id, request_id, execute, max_takes))
 
-    return voice_app(take)
+    def review(project_id: str, video_id: str, dry_run: bool) -> CommandResult:
+        use_case = ReviewTake(
+            ScriptFile(),
+            locate,
+            _lock,
+            reviewers(),
+            VoiceFolder(),
+            read_timings,
+            read_review,
+            review_bytes,
+        )
+        return use_case.review(project_id, video_id, dry_run=dry_run)
+
+    return voice_app(take, review)
 
 
 def script_is_valid(folder: str) -> bool:
@@ -92,4 +127,4 @@ def script_is_valid(folder: str) -> bool:
 
 
 def contract_documents() -> tuple[SchemaDocument, ...]:
-    return (script_schema(), timings_schema())
+    return (script_schema(), timings_schema(), review_schema())

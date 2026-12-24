@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from typing import Final
 
 SAMPLE_RATE: Final = 44_100
+# The rate speech recognisers listen at.
+LISTEN_RATE: Final = 16_000
 BYTES_PER_SAMPLE: Final = 4
 # The volume of every voice (arch, «Sonoridad»), as `voz.py` has it.
 TARGET_LUFS: Final = -14.0

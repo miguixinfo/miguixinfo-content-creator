@@ -1,6 +1,7 @@
 """What asking for a voice needs from a provider."""
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Protocol
 
@@ -41,6 +42,23 @@ class SpeechSynthesizer(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class ReviewModel:
+    name: str
+    # The fingerprint of the model file.
+    sha256: str
+
+
+class TakeReviewer(Protocol):
+    def require(self) -> ReviewModel:
+        """Loads and tries the model; `REVIEW_UNAVAILABLE` if it cannot listen."""
+        ...
+
+    def hear(self, samples: bytes) -> str:
+        """What a cut of audio says, hesitations included: 32-bit floats at 16,000 Hz."""
+        ...
+
+
 class AudioEngine(Protocol):
     """Decoding and levelling; samples are those of `mcc.media`."""
 
@@ -54,6 +72,10 @@ class AudioEngine(Protocol):
 
     def wav(self, samples: bytes) -> bytes: ...
 
+    def listen(self, wav: bytes) -> bytes:
+        """The samples of a WAV at 16,000 Hz, for a reviewer."""
+        ...
+
 
 class TakeFolder(Protocol):
     """Where the voice of a video is written: `voice/` of its folder."""
@@ -62,6 +84,10 @@ class TakeFolder(Protocol):
 
     def write(self, folder: str, files: Mapping[str, bytes]) -> bool:
         """Puts those files there; False if all of them were already so."""
+        ...
+
+    def read(self, folder: str, name: str) -> bytes | None:
+        """A file of `voice/`, or None if it is not there."""
         ...
 
 

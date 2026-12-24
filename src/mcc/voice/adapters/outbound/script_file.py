@@ -27,6 +27,7 @@ from mcc.shared.api import (
     looks_secret,
     shown,
 )
+from mcc.voice.domain.review import unwritable
 from mcc.voice.domain.script import (
     CUT_SIGNS,
     PHRASE,
@@ -48,9 +49,9 @@ _MAX_ERRORS: Final = 20
 _SPEED: Final = (0.7, 1.2)
 
 
-def _refuse(reason: str) -> PydanticCustomError:
-    # The reason never repeats the value: it could be a secret.
-    return PydanticCustomError("script", reason)
+def _refuse(reason: str, context: dict[str, str] | None = None) -> PydanticCustomError:
+    # The reason never repeats a value that could be a secret.
+    return PydanticCustomError("script", reason, context)
 
 
 def _safe(value: str) -> str:
@@ -70,6 +71,14 @@ def _paragraph(value: str) -> str:
         raise _refuse("no tiene ninguna letra ni número")
     if PHRASE.search(value) is None:
         raise _refuse("no tiene ninguna frase")
+    # A voice that cannot be reviewed is not paid for. `_safe` has already refused secrets.
+    for found in PHRASE.finditer(value):
+        if unwritable(found[0]):
+            raise _refuse(
+                "la frase «{phrase}» tiene cifras o letras que el revisor de voz no puede "
+                "escribir; escríbelas con letras, como se dicen",
+                {"phrase": found[0].strip()},
+            )
     return value
 
 

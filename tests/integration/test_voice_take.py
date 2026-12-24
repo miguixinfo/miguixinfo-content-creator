@@ -37,6 +37,7 @@ from tests.integration import test_video as videos_of
 from tests.support.audio import tone
 from tests.support.contracts import load
 from tests.support.elevenlabs import Fake, body, refuse_the_network
+from tests.support.review import FakeReviewer
 
 Machine = budgets.Machine
 machine = budgets.machine
@@ -50,9 +51,16 @@ MODEL = "eleven_multilingual_v2"
 PARAGRAPHS = ["Uno, dos y tres.", "¿Qué pasaría? Nada.", "Fin de la historia."]
 
 
+# A recogniser that hears every text of these tests: each take passes its review.
+EVERYTHING = " ".join(
+    [*PARAGRAPHS, "Hola a todos.", "Uno.", "Dos.", "Tres.", "Cuatro.", "Cinco.", "Sí, claro."]
+)
+
+
 @pytest.fixture(autouse=True)
 def isolated(machine: Machine, clock: Clock, monkeypatch: pytest.MonkeyPatch) -> None:
     refuse_the_network(monkeypatch)
+    monkeypatch.setattr(wiring, "_reviewer", lambda: FakeReviewer(lambda take: EVERYTHING))
     monkeypatch.setattr(keyring, "get_password", lambda service, name: None)
     monkeypatch.delenv("MCC_SECRET_ELEVENLABS", raising=False)
     monkeypatch.setenv("MCC_CREDENTIALS_MODE", "proxy")
@@ -156,7 +164,9 @@ def test_without_execute_it_says_the_cost_and_writes_nothing(
         ],
         "cached": 1,
         "missing": 2,
-        "estimated_credits": 35,
+        "max_takes": 3,
+        # The worst case: the first take and two more with every paragraph.
+        "estimated_credits": 35 + 2 * 54,
     }
 
 
@@ -169,7 +179,8 @@ def test_execute_is_required_even_when_everything_is_stored(machine: Machine, se
 
     data = machine.ok(*take(video_id))["data"]
 
-    assert data["plan"]["estimated_credits"] == 0
+    # Only the first take is stored: the others are the worst case.
+    assert data["plan"]["estimated_credits"] == 2 * 54
     assert tree(machine.store) == before and fake.requests == []
     assert not (folder / "voice").exists()
 
@@ -236,6 +247,7 @@ def test_what_is_missing_is_paid_stored_and_turned_into_audio_and_times(
     assert data["timings"]["sha256"] == sha(folder / "voice" / "timings.json")
     assert data["timings"]["phrases"] == 5
     assert sorted(p.name for p in (folder / "voice").iterdir()) == [
+        "review.json",
         "take-01.wav",
         "timings.json",
     ]

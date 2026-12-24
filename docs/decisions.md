@@ -710,3 +710,48 @@ salen de la prueba, para las historias 6 y 8:
 **No probado.** La igualdad entre máquinas (NFR-4 no la pide), WebGL, vídeo o imágenes como fuente, composiciones
 largas y contenedores distintos (otra versión de Chrome puede dar otros fotogramas).
 
+- 2026-12-24 — Historia 4.5: revisión de la voz y tope de tomas (lo añadido a contracts-outline.md está pendiente de que
+  lo apruebe Miguel).
+  - **El comparador es el de `revisar_voz.py`, sin cambiar márgenes ni umbrales** (AD-28). No compara palabras con
+    tiempos: pide al reconocedor cortes del audio, como el actual. Con 1.500 casos sintéticos al azar, `mcc` y el
+    script dan los mismos hallazgos y los mismos cortes. El volumen de las ventanas se calcula en doble precisión y
+    no en 32 bits como `numpy`: solo cambiaría en un empate exacto. Única regla nueva: no oír nada no vale por una
+    frase que tiene letras o números, aunque al normalizarlas no quede ninguna.
+  - **Límites heredados (enmienda de la PO a E04-REQ-04, pendiente de que Miguel la vea):** E04-REQ-04 no se cumple
+    como estaba escrito. El revisor mantiene las reglas y umbrales del sistema actual, que esta historia no puede
+    cambiar (AD-28): marca las repeticiones y los añadidos dentro de una frase y las palabras lentas; las pausas en
+    silencio y las repeticiones o añadidos al borde de una frase pueden pasar. Seguimiento en
+    `bug-review-misses-edges.md`. Medición de una revisión independiente, **indicativa**: empalmes sintéticos sobre 19 frases limpias de 5 voces guardadas, con el modelo real.
+
+    | Defecto introducido en una frase limpia | No marcado |
+    |---|---|
+    | 2 s de silencio en mitad de la frase | 15 de 19 |
+    | Primera palabra repetida | 13 de 19 |
+    | Última palabra repetida | 14 de 19 |
+    | Palabra intermedia repetida | 4 de 19 |
+    | Frase entera repetida | 0 de 19 (solo como `slow_word`) |
+
+  - **Tres cambios de contrato respecto a la historia 4.4:**
+    - `estimated_credits` es ahora el peor caso, con las tres tomas.
+    - El audio válido puede ser `take-02.wav` o `take-03.wav`; `review` anota la toma y la semilla elegidas.
+    - Hace falta el revisor aunque todo esté en la caché.
+  - **Menor, sin cambiar:** las voces de las tres tomas se leen antes de pagar, así que una toma 3 dañada en la caché
+    para un vídeo cuya toma 2 está limpia.
+  - **Cifras en el guion:** el `tokens.txt` del modelo no tiene dígitos, así que una frase con cifras (o con una letra
+    que no sabe escribir) no puede pasar nunca. Es una regla del guion: `script validate`, `voice take` (plan y
+    `--execute`) y `voice review` salen con `SCRIPT_INVALID` sin gastar. Un guion anterior con cifras, también al
+    importarlo, hay que escribirlo con letras. Los signos como `%` o `€` no se rechazan y pueden seguir sin pasar.
+  - Si no se oye nada en ningún corte de una toma, es `REVIEW_UNAVAILABLE` (7) y no se compra otra.
+  - `make check` y `make hooks` sincronizan con `--inexact`, para no quitar el extra `review` instalado.
+  - Modelo `sherpa-onnx-nemo-fast-conformer-ctc-es-1424`, de las versiones de GitHub de `k2-fsa/sherpa-onnx`, con
+    estas huellas SHA-256: archivo `33e5aeb6387684e6484b889e8f165ab86094c78a159d4719e2e48109ebc4fbc9`, `model.onnx`
+    `f88f0212b461da87deee80e5e8525eaa540fd45dbc9eb0c34966581afd780147` y `tokens.txt`
+    `6191b4853e3654f053c42f6fd184ca53b402987aefdd6ff6baa68034d803ee85`. Se comprueban al descargar y cada vez que se
+    carga. Lo descarga `scripts/review_model.py`, llamado por `bootstrap.sh`; `mcc` no descarga nada.
+  - Extra `review`: solo `sherpa-onnx`. No hace falta `numpy`.
+  - Cada toma es la voz entera con otra semilla, como `toma_limpia.sh`: también se vuelven a pagar los párrafos que
+    estaban bien. La estimación antes de `--execute` es el peor caso (tres tomas) y puede sobrar.
+  - Todas las voces guardadas de las tres tomas se leen antes de pagar: una dañada para la orden.
+  - `timings.json` y `review.json` se escriben con cada toma revisada, para que `voice/` cuadre en todo momento. Los
+    `take-0n.wav` de un guion anterior no se borran: el que vale es el de `review.json`.
+  - `doctor --profile studio` avisa (no falla) si falta el modelo.
