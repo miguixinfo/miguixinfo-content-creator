@@ -214,9 +214,15 @@ Importación del sistema antiguo (historia 2.9, `mcc.migration`; desaparece tras
 - `mcc.workspace.adoption_api`, que solo importa `mcc.migration`: `write_roots`, `adopt_project` y `adopt_video`, que
   solo añaden lo que falta, y `record_publication`.
 
-**`renders/vNNN.json`**: `render_id`, `version`, `kind` (`preview` o `final`), `parent_render_id`, `profile`,
-`inputs[]` (`path`, `sha256`), `engine`, `tools` (nombre y versión), `width`, `height`, `fps`, `duration_s`,
-`loudness_lufs`, `size_bytes`, `sha256`, `created_at`, `host_id`.
+**`renders/vNNN.json`** (historia 4.8, `schemas/render.schema.json`): `project_id`, `video_id`, `render_id`,
+`version`, `kind` (`preview` o `final`), `parent_render_id` (`null` hasta `video trim`), `profile` (`null` en una
+vista previa), `fingerprint`, `inputs[]` (`path` lógico, `sha256`), `engine`, `pieces`, `aspect`, `tools` (nombre y
+versión), `settings` (calidad, procesos, captura, corte de red y ganancia aplicada), `width`, `height`, `fps`,
+`duration_s`, `loudness_lufs`, `size_bytes`, `sha256`, `measures` y `created_at`. No lleva `host_id` ni rutas
+absolutas (**pendiente de que el arquitecto lo confirme**).
+
+**`qa/quality.json`** (historia 4.8, `schemas/quality.schema.json`): el último control de un render final: `passed`,
+`profile`, `fingerprint`, `sha256`, `measures`, `failures[]` (`code`, `message`) y `checked_at`.
 
 **Evento**: `event_id`, `at`, `host_id`, `actor` (`agent`, `owner`, `schedule`, `migration`), `type`, `subject_id`,
 `from`, `to`, `request_id`, `reason`, `source` (opcional: origen de un cambio de permisos, o la primera URL de un dato
@@ -513,6 +519,21 @@ juntas tienen que cubrir todas las frases. La nota guarda `sheets[]` con `sheet`
   `NOT_REPEATABLE`), `SAMPLER_FAILED` (7), `TOOL_MISSING` (7, sin Node, Chrome o dependencias), `SHEET_NOT_FOUND` (4),
   `SHEET_CHANGED` (5, la hoja o su ficha no son las generadas), `SHEET_STALE` (5, la composición cambió),
   `SHEET_INCOMPLETE` (3, falta alguna frase), `USAGE_ERROR` (2) y los de `video compose`.
+
+`mcc video render <video_id> --project <p> [--preview] [--actor] [--dry-run]` (historia 4.8). Actúa sin `--execute`.
+`data`: `changed`, `video_id`, `kind`, `fingerprint`, `render` (la entrada de `renders[]`), `path`, `provenance`,
+`status`, `measures` y `quality` (`profile`, `passed`; `null` en una vista previa); con `--dry-run`, `plan`
+(`creates`, `from`, `to`). El progreso va a stderr.
+
+- El render final pide la hoja revisada de la composición actual y un vídeo en `production`, `render` o `approved`.
+  `production` pasa a `render` al empezar; si el control pasa, queda en `review`, y si no, en `production` (uno
+  `approved` sigue igual). La vista previa vale en cualquier estado salvo `archived` y no lo cambia.
+- `video transition … review` desde `render` pide un control superado del render final vigente, de la composición
+  actual y no rechazado (`quality_passed`); `… production`, un control fallado (`quality_failed`).
+- Códigos: `QUALITY_FAILED` (3; `details.failures[]`, `measures`, `path` del archivo apartado, `profile` y
+  `expected_frames`), `RENDER_FAILED` (3; `details.asked[]` si pidió algo a la red, o `details.log`),
+  `REVISION_CONFLICT` (5, la composición cambió), `EVIDENCE_MISSING` (3), `INVALID_TRANSITION` (5), `WRITE_LOCKED`
+  (5, hay otro render del vídeo), `TOOL_MISSING` (7).
 
 **Gasto (JSONL)**, `projects/<p>/spend/<yyyymm>-<host_id>.jsonl` (historia 4.3): `schema_version`, `entry_id` (`spn_` y un
 ULID), `at` (UTC, con `+00:00`), `host_id`, `provider`, `unit`, `kind`, `amount`, `quote_id`, `subject_id`,

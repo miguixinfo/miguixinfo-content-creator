@@ -1,0 +1,121 @@
+"""ffmpeg and ffprobe over one local file.
+
+Only the `file` protocol and only an MP4: whatever the file says inside, nothing else is
+opened. Argument lists, a time limit, a minimal environment and bounded answers.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any, Final
+
+from mcc.media.adapters.outbound.ffmpeg import TIMEOUT_S, parse_loudness
+from mcc.media.domain.audio import Loudness
+from mcc.media.domain.video import AudioStream, Probe, VideoStream
+from mcc.shared.api import TOOL_MISSING, CommandError
+
+_ANSWER_LIMIT: Final = 1024 * 1024
+_INPUT: Final = ("-protocol_whitelist", "file", "-f", "mov")
+_ENTRIES: Final = (
+    "stream=codec_type,codec_name,profile,pix_fmt,width,height,r_frame_rate,avg_frame_rate,"
+    "nb_read_packets,channels,sample_rate"
+)
+_BITEXACT: Final = ("-fflags", "+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact")
+
+
+class VideoUnreadable(Exception):
+    """A file that cannot be probed, measured or rewritten. Never what ffmpeg said."""
+
+
+class FileTools:
+    def probe(self, path: str) -> Probe:
+        said = self._run(
+            "ffprobe",
+            ["-v", "error", *_INPUT, "-count_packets", "-show_entries", _ENTRIES,
+             "-of", "json", f"file:{path}"],
+        )[0]  # fmt: skip
+        try:
+            streams: list[dict[str, Any]] = json.loads(said)["streams"]
+            videos = [s for s in streams if s["codec_type"] == "video"]
+            audios = [s for s in streams if s["codec_type"] == "audio"]
+            return Probe(
+                _video(videos[0]) if videos else None,
+                _audio(audios[0]) if audios else None,
+                len(videos),
+                len(audios),
+                Path(path).stat().st_size,
+            )
+        except (ValueError, KeyError, TypeError, OSError) as error:
+            raise VideoUnreadable("no se entiende lo que dice ffprobe") from error
+
+    def file_loudness(self, path: str) -> Loudness:
+        said = self._run(
+            "ffmpeg",
+            ["-nostdin", "-hide_banner", "-nostats", *_INPUT, "-i", f"file:{path}",
+             "-map", "0:a:0", "-af", "ebur128=peak=true:framelog=verbose", "-f", "null", "-"],
+        )[1]  # fmt: skip
+        found = parse_loudness(said.decode("utf-8", "replace"))
+        if found is None:
+            raise VideoUnreadable("ffmpeg no ha medido el volumen")
+        return found
+
+    def remaster(self, source: str, target: str, gain_db: float, ceiling_db: float) -> None:
+        limit = 10 ** (ceiling_db / 20)
+        # Limited at four times the rate, so that the peaks between samples are held too.
+        chain = (
+            f"aresample=192000,volume={gain_db:.2f}dB,"
+            f"alimiter=limit={limit:.5f}:level=0:latency=1,aresample=48000"
+        )
+        self._run(
+            "ffmpeg",
+            ["-nostdin", "-hide_banner", "-v", "error", "-y", *_INPUT, "-i", f"file:{source}",
+             "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy", "-af", chain, "-c:a", "aac",
+             "-b:a", "192k", "-ar", "48000", "-map_metadata", "-1", *_BITEXACT,
+             "-movflags", "+faststart", "-f", "mp4", f"file:{target}"],
+        )  # fmt: skip
+
+    def _run(self, tool: str, arguments: list[str]) -> tuple[bytes, bytes]:
+        executable = shutil.which(tool)
+        if executable is None:
+            raise CommandError(
+                TOOL_MISSING,
+                f"Falta `{tool}`, que hace falta para medir el vídeo.",
+                "Instala ffmpeg y compruébalo con `mcc doctor --profile studio`.",
+                details={"missing": [tool]},
+            )
+        try:
+            done = subprocess.run(
+                [str(Path(executable).absolute()), *arguments],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=TIMEOUT_S,
+                check=False,
+                env={"PATH": os.environ.get("PATH", os.defpath), "LC_ALL": "C"},
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            raise VideoUnreadable(f"{tool} no ha terminado") from None
+        if done.returncode != 0 or len(done.stdout) > _ANSWER_LIMIT:
+            raise VideoUnreadable(f"{tool} no puede con el archivo")
+        # Only the end of what ffmpeg logs is of use: its summaries.
+        return done.stdout, done.stderr[-_ANSWER_LIMIT:]
+
+
+def _video(stream: dict[str, Any]) -> VideoStream:
+    return VideoStream(
+        str(stream["codec_name"]),
+        str(stream.get("profile", "")),
+        str(stream.get("pix_fmt", "")),
+        int(stream["width"]),
+        int(stream["height"]),
+        str(stream["r_frame_rate"]),
+        str(stream["avg_frame_rate"]),
+        int(stream["nb_read_packets"]),
+    )
+
+
+def _audio(stream: dict[str, Any]) -> AudioStream:
+    return AudioStream(
+        str(stream["codec_name"]), int(stream["channels"]), int(stream["sample_rate"])
+    )

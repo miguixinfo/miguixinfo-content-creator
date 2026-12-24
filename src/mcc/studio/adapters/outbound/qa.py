@@ -8,6 +8,7 @@ import json
 import os
 import re
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated, Any, Final, Literal
 
@@ -152,6 +153,19 @@ class QaFiles:
         except (OSError, RuntimeError) as error:
             raise _unwritable(qa) from error
         return qa
+
+
+def put(folder: str, name: str, content: bytes) -> None:
+    """Replaces one file of `qa/`, whole or not at all."""
+    _put(QaFiles()._folder(folder) / name, content, replace=True)
+
+
+def write_bytes(folder: Path, files: Mapping[str, bytes]) -> None:
+    """Those files under a new folder."""
+    for name, content in files.items():
+        file = folder / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(content)
 
 
 def _note_model(note: ReviewNote) -> ReviewModel:

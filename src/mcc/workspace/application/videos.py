@@ -84,6 +84,9 @@ ScriptProof = Callable[[str], bool]
 # Whether the frame sheet of the composition of that video, as it is now, is on record as
 # looked at. It belongs to a module above.
 FramesProof = Callable[[VideoSheet], bool]
+# Whether the quality control of the final render of that video is on record as passed, or as
+# failed. They belong to a module above, which also gets the manifest.
+QualityProof = Callable[[VideoSheet, Document], bool]
 
 
 class EvidenceCheck(Protocol):
@@ -101,12 +104,18 @@ class RecordedEvidence:
 
     valid_script: ScriptProof | None = None
     reviewed_frames: FramesProof | None = None
+    quality_passed: QualityProof | None = None
+    quality_failed: QualityProof | None = None
 
     def proven(self, evidence: Evidence, video: Document, sheet: VideoSheet) -> bool:
         if evidence == Evidence.VALID_SCRIPT:
             return self.valid_script is not None and self.valid_script(sheet.folder)
         if evidence == Evidence.REVIEWED_FRAMES:
             return self.reviewed_frames is not None and self.reviewed_frames(sheet)
+        if evidence == Evidence.QUALITY_PASSED:
+            return self.quality_passed is not None and self.quality_passed(sheet, video)
+        if evidence == Evidence.QUALITY_FAILED:
+            return self.quality_failed is not None and self.quality_failed(sheet, video)
         return evidence == Evidence.HYPOTHESIS and video["experiment"] is not None
 
 
@@ -237,7 +246,7 @@ class Videos:
         manifests.root().read(STORE_FILE)
         project = self.projects.snapshot(manifests.project(project_id), project_id).document
         folder, snapshot = find(manifests, project_id, video_id, project["kind"])
-        return _sheet_of(manifests, folder, snapshot.document)
+        return _sheet_of(manifests, project, folder, snapshot.document)
 
     def transition(self, order: Order, video_id: str, target: VideoStatus) -> CommandResult:
         def decide(reading: Reading) -> Change | None:
@@ -250,7 +259,9 @@ class Videos:
             _require_step(video_id, current, target, kind)
             evidence = required_evidence(current, target, kind)
             if evidence is not None and not self.evidence.proven(
-                evidence, video, _sheet_of(reading.manifests, reading.folder, video)
+                evidence,
+                video,
+                _sheet_of(reading.manifests, reading.project, reading.folder, video),
             ):
                 hint = None
                 if evidence == Evidence.HYPOTHESIS:
@@ -264,6 +275,11 @@ class Videos:
                         f"Genera la hoja con `mcc video frames {video_id} --project "
                         f"{order.project_id}`, mírala, anótalo con `--reviewed-by` y `--sheet` "
                         "y repite la orden."
+                    )
+                elif evidence in (Evidence.QUALITY_PASSED, Evidence.QUALITY_FAILED):
+                    hint = (
+                        f"Lo decide el control de calidad de `mcc video render {video_id} "
+                        f"--project {order.project_id}`."
                     )
                 elif evidence == Evidence.VALID_SCRIPT:
                     hint = (
@@ -391,13 +407,17 @@ class Videos:
         return self.projects.lock(settings, project.path(PROJECT_FILE))
 
 
-def _sheet_of(manifests: Manifests, folder: ManifestStore, video: Document) -> VideoSheet:
+def _sheet_of(
+    manifests: Manifests, project: Document, folder: ManifestStore, video: Document
+) -> VideoSheet:
     return VideoSheet(
         folder.path(""),
         manifests.project(video["project_id"]).path(""),
         video["aspect"],
         video["project_id"],
         video["id"],
+        video["status"],
+        project["defaults"]["output_profile"],
     )
 
 

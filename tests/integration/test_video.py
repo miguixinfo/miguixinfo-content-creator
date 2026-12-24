@@ -70,7 +70,7 @@ class _Proven:
 
 @pytest.fixture
 def proven(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(wiring, "_evidence", lambda valid_script, reviewed_frames: _Proven())
+    monkeypatch.setattr(wiring, "_evidence", lambda proofs: _Proven())
 
 
 def project(m: Machine, project_id: str = "uno", kind: str = "generated") -> Path:

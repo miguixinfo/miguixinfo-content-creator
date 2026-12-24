@@ -59,8 +59,32 @@ _FILE_REFUSALS = {
 }
 
 
+@dataclass(frozen=True)
+class NewRender:
+    """A finished file that is still in the work folder."""
+
+    source: str
+    kind: str
+    duration_s: float
+    # The provenance of the version it gets, given its identifier, its number and the file's
+    # fingerprint.
+    provenance: Callable[[str, int, str], bytes]
+
+
 class RenderFiles(Protocol):
     """The file that a render names, inside `renders/` of its video and behind no link."""
+
+    def fingerprint(self, source: str) -> str:
+        """The SHA-256 of a file of the work folder."""
+        ...
+
+    def place(self, folder: str, path: str, source: str, sha256: str) -> None:
+        """Copies `source` there, in place of what a stopped order may have left."""
+        ...
+
+    def write(self, folder: str, path: str, content: bytes) -> None:
+        """The whole file or nothing, in place of what a stopped order may have left."""
+        ...
 
     def locate(self, folder: str, path: str) -> str: ...
 
@@ -124,24 +148,64 @@ class Approvals:
                     **values,
                 }
             )
-            document = video | {"renders": [*video["renders"], entry]}
-            event_type, after = RENDER_REGISTERED, status
-            if kind == rules.RenderKind.FINAL:
-                if status == VideoStatus.APPROVED:
-                    after = VideoStatus.REVIEW
-                    event_type = STATUS_EVENTS[after]
-                if video["approval"] is not None:
-                    document |= {
-                        "decisions": rules.with_earlier_approval(video),
-                        "approval": None,
-                    }
-                document["status"] = str(after)
-            return Change(document, event_type, status, after)
+            return _added(video, entry)
 
         data, warnings, _ = self.videos.change(order, video_id, decide)
         data["render"] = entry
         text = "Render registrado." if data["changed"] else "No se ha escrito nada."
         return CommandResult(data=data, text=text, warnings=warnings)
+
+    def store(
+        self, order: Order, video_id: str, new: NewRender, statuses: tuple[str, ...]
+    ) -> CommandResult:
+        """The file as the next version of the video, only while it is in one of `statuses`.
+
+        The number is taken and the file copied within the turn of the project, so it is the
+        one that is registered. A file under that number that no manifest names was left by a
+        stopped order and is replaced; a registered one is never touched (E04-REQ-10.4).
+        """
+        entry: Document = {}
+
+        def decide(reading: Reading) -> Change | None:
+            video = reading.video
+            require_not_archived(order.project_id, reading.project)
+            status = video["status"]
+            if status not in statuses:
+                raise CommandError(
+                    INVALID_TRANSITION,
+                    f"El vídeo ha pasado a {status} y ya no admite este render.",
+                    "Repite `mcc video render` si sigue haciendo falta.",
+                    details={"from": status, "allowed": []},
+                )
+            version = rules.next_version(video["renders"])
+            path = f"{rules.RENDERS}/v{version:03d}.mp4"
+            record = f"{rules.RENDERS}/v{version:03d}.json"
+            if any(rules.render_path(r["path"]) in (path, record) for r in video["renders"]):
+                raise CommandError(
+                    ALREADY_EXISTS,
+                    f"Ya hay un render registrado en «{path}» y no se puede cambiar.",
+                    "Revisa los renders del vídeo con `mcc video show`.",
+                )
+            folder = reading.folder.path("")
+            sha256 = self.files.fingerprint(new.source)
+            self.files.place(folder, path, new.source, sha256)
+            render_id = self.new_render_id()
+            self.files.write(folder, record, new.provenance(render_id, version, sha256))
+            entry.update(
+                {
+                    "render_id": render_id,
+                    "version": version,
+                    "path": path,
+                    "kind": new.kind,
+                    "sha256": sha256,
+                    "duration_s": new.duration_s,
+                }
+            )
+            return _added(video, entry)
+
+        data, warnings, _ = self.videos.change(order, video_id, decide)
+        data["render"] = entry
+        return CommandResult(data=data, text="Render registrado.", warnings=warnings)
 
     def approve(
         self,
@@ -330,6 +394,21 @@ class Approvals:
         manifests, _ = projects.open_project(project_id, writes=False)
         manifests.root().read(STORE_FILE)
         return manifests, projects.snapshot(manifests.project(project_id), project_id)
+
+
+def _added(video: Document, entry: Document) -> Change:
+    """The video with one more render; a final one asks for a new review."""
+    status: str = video["status"]
+    document = video | {"renders": [*video["renders"], entry]}
+    event_type, after = RENDER_REGISTERED, status
+    if entry["kind"] == rules.RenderKind.FINAL:
+        if status == VideoStatus.APPROVED:
+            after = VideoStatus.REVIEW
+            event_type = STATUS_EVENTS[after]
+        if video["approval"] is not None:
+            document |= {"decisions": rules.with_earlier_approval(video), "approval": None}
+        document["status"] = str(after)
+    return Change(document, event_type, status, after)
 
 
 @dataclass(frozen=True)

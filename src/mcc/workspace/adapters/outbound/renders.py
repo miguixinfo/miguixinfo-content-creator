@@ -49,12 +49,55 @@ class FileRenders:
             target.parent.mkdir(parents=True, exist_ok=True)
             _copy(Path(source), target, sha256)
         except (OSError, RuntimeError) as error:
-            raise CommandError(
-                CONTENT_ROOT_NOT_WRITABLE,
-                f"No se puede copiar el render a «{target}».",
-                "Revisa los permisos y el espacio del almacén.",
-                details={"path": str(target)},
-            ) from error
+            raise _unwritable(target) from error
+
+    def fingerprint(self, source: str) -> str:
+        try:
+            with Path(source).open("rb") as file:
+                return hashlib.file_digest(file, "sha256").hexdigest()
+        except OSError as error:
+            raise _unreadable(Path(source)) from error
+
+    def place(self, folder: str, path: str, source: str, sha256: str) -> None:
+        target = self._leftover(folder, path)
+        try:
+            target.unlink(missing_ok=True)
+        except OSError as error:
+            raise _unwritable(target) from error
+        self.add(folder, path, source, sha256)
+
+    def write(self, folder: str, path: str, content: bytes) -> None:
+        target = self._leftover(folder, path)
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            handle, name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.")
+            temporary = Path(name)
+            try:
+                with os.fdopen(handle, "wb") as file:
+                    file.write(content)
+                    file.flush()
+                    os.fsync(file.fileno())
+                temporary.chmod(0o644)
+                temporary.replace(target)
+            finally:
+                temporary.unlink(missing_ok=True)
+        except OSError as error:
+            raise _unwritable(target) from error
+
+    def _leftover(self, folder: str, path: str) -> Path:
+        """Where a new render goes: inside `renders/`, and whatever is there is a plain file."""
+        relative = render_path(path)
+        if relative is None:
+            raise _outside(path)
+        target = Path(folder) / relative
+        try:
+            inside = target.resolve() == target and not target.is_symlink()
+            plain = not target.exists() or target.is_file()
+        except (OSError, RuntimeError) as error:
+            raise _unwritable(target) from error
+        if not (inside and plain):
+            raise _outside(str(target))
+        return target
 
     def locate(self, folder: str, path: str) -> str:
         with self._open(folder, path) as (target, _):
@@ -146,6 +189,15 @@ def _copy(source: Path, target: Path, sha256: str) -> None:
             temporary.unlink(missing_ok=True)
     finally:
         os.close(handle)
+
+
+def _unwritable(target: Path) -> CommandError:
+    return CommandError(
+        CONTENT_ROOT_NOT_WRITABLE,
+        f"No se puede copiar el render a «{target}».",
+        "Revisa los permisos y el espacio del almacén.",
+        details={"path": str(target)},
+    )
 
 
 def _changed(path: Path) -> CommandError:

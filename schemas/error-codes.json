@@ -175,6 +175,12 @@
     "SAMPLER_FAILED": {
       "exit_code": 7
     },
+    "QUALITY_FAILED": {
+      "exit_code": 3
+    },
+    "RENDER_FAILED": {
+      "exit_code": 3
+    },
     "SHEET_NOT_FOUND": {
       "exit_code": 4
     },

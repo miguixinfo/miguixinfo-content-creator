@@ -28,7 +28,7 @@ class ScratchCompositions:
         target = Path(self.path(project_id, video_id, fingerprint))
         parent = target.parent
         try:
-            self._made(parent)
+            self.made(parent)
             # One order at a time for the compositions of a video, so that the target is
             # still what it was found to be when it is replaced.
             with _locked(parent):
@@ -41,7 +41,7 @@ class ScratchCompositions:
         """A new folder under that of the project, removed on the way out."""
         parent = self._scratch / "studio" / project_id
         try:
-            self._made(parent)
+            self.made(parent)
             folder = Path(tempfile.mkdtemp(dir=parent, prefix=".frames."))
         except (OSError, RuntimeError) as error:
             raise _unusable(parent) from error
@@ -72,7 +72,7 @@ class ScratchCompositions:
             shutil.rmtree(aside, ignore_errors=True)
         return True
 
-    def _made(self, folder: Path) -> None:
+    def made(self, folder: Path) -> None:
         """Each level is checked before the next one is made: nothing is created through a
         link (INV-13)."""
         self._scratch.mkdir(parents=True, exist_ok=True)

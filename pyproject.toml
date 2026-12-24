@@ -46,10 +46,12 @@ testpaths = ["tests"]
 pythonpath = ["."]
 # `live` tests need the real review model: CI leaves them out; `pytest -m live` runs them.
 # `chrome` tests need Node and Chrome: the `studio` job of the CI runs them (`make studio`).
-addopts = ["--import-mode=importlib", "--strict-markers", "--strict-config", "-m", "not live and not chrome"]
+# `render` tests need those and ffmpeg: `make render-tests`; no job of the CI has both yet.
+addopts = ["--import-mode=importlib", "--strict-markers", "--strict-config", "-m", "not live and not chrome and not render"]
 markers = [
     "live: uses the real speech model in MCC_CACHE_DIR (extra `review`)",
     "chrome: draws compositions in a real Chrome (Node, studio/node_modules)",
+    "render: renders with HyperFrames (Node, studio/node_modules, Chrome and ffmpeg)",
 ]
 
 [tool.coverage.run]

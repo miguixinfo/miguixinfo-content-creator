@@ -11,6 +11,7 @@ pieces/loteria.js    bola, bombo, décimo y nieve
 pieces.json          piezas que no pueden ir juntas
 scripts/sample-frames.mjs  fotogramas y hoja de `mcc video frames`, en Chrome sin red
 scripts/offline.mjs        cómo se corta la red en todo Chrome que abre una composición
+scripts/offline-flags.mjs  esas opciones para el Chrome que abre HyperFrames al renderizar
 tests/probe.mjs      abre composiciones en Chrome sin red y dice qué dibujan
 templates/v1.html    la página que une todo
 package.json         hyperframes, gsap y la tipografía, con versiones exactas y su lock
@@ -32,6 +33,9 @@ package.json         hyperframes, gsap y la tipografía, con versiones exactas y
 `make studio` monta composiciones inventadas y las abre en Chrome con la red bloqueada (`tests/chrome/`, con
 `studio/tests/probe.mjs`). Necesita Node 22.19 o más, Chrome (`MCC_CHROME_PATH` o los sitios habituales) y las
 dependencias; si falta algo, fallan, no se saltan. `make check` no las ejecuta: en la CI las corre el trabajo `studio`.
+
+`make render-tests` renderiza de verdad con HyperFrames (`tests/render/`) y necesita además ffmpeg y ffprobe. No corre
+en la CI: ejecútalo al tocar el render, `studio/package.json` o `scripts/offline*.mjs`.
 
 ## Montar un vídeo
 
@@ -56,3 +60,9 @@ anotan en `pieces.json` y el guion que las junta se rechaza: `noche` y `loteria`
    salen varias hojas: míralas todas y repite `--sheet` con cada una.
 3. Sin esa nota, `video transition … render` se rechaza. Cualquier cambio en el guion, la voz, las escenas, las piezas,
    el motor o la tipografía la deja sin valor.
+
+## Renderizar
+
+`mcc video render <video_id> --project <p>` pide la hoja revisada, dibuja con HyperFrames sin red en la carpeta de
+trabajo, corrige el volumen, comprueba el archivo contra el perfil y, si pasa, lo guarda como `renders/vNNN.mp4` con
+su `vNNN.json` y deja el vídeo en `review`. `--preview` es rápido, no pide la hoja y no cambia el estado.
