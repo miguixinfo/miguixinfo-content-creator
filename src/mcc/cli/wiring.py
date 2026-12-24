@@ -22,6 +22,7 @@ from mcc.shared.wiring import (
     project_root,
     serialize_envelope,
 )
+from mcc.workspace import wiring as workspace
 
 
 def create_app() -> typer.Typer:
@@ -31,13 +32,23 @@ def create_app() -> typer.Typer:
         # The cited `mcc` orders are checked against this same application.
         return lint_skills(SkillFolders(project_root()), command_paths(app))
 
-    app = build_app(lambda: report_version(source), export_contracts, _doctor, lint)
+    app = build_app(
+        lambda: report_version(source),
+        export_contracts,
+        _doctor,
+        lint,
+        {"config": workspace.config_commands()},
+    )
     return app
 
 
 def _doctor(profile: str) -> CommandResult:
     # Each module adds its own checks here.
-    checks = (*health_checks(), SkillLinksCheck(SkillFolders(project_root())))
+    checks = (
+        *health_checks(),
+        SkillLinksCheck(SkillFolders(project_root())),
+        *workspace.health_checks(),
+    )
     return run_doctor(checks, profile, platform.system())
 
 
@@ -53,10 +64,10 @@ def execute(app: typer.Typer, argv: Sequence[str]) -> int:
 
 
 def main() -> None:
-    # The output is UTF-8 whatever the locale says.
-    for stream in (sys.stdout, sys.stderr):
+    # The output is UTF-8 whatever the locale says. Logs escape what UTF-8 cannot hold.
+    for stream, errors in ((sys.stdout, "strict"), (sys.stderr, "backslashreplace")):
         if isinstance(stream, io.TextIOWrapper):
-            stream.reconfigure(encoding="utf-8")
+            stream.reconfigure(encoding="utf-8", errors=errors)
     sys.exit(execute(create_app(), sys.argv[1:]))
 
 

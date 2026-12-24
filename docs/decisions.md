@@ -24,6 +24,10 @@ posteriores están en
 
 - 2026-12-23 — OQ-2 (Miguel): Claude integra cada PR cuando `gate` está en verde y otro agente la ha revisado;
   Miguel aprueba la especificación y los cambios de reglas.
+- 2026-12-23 — Historia 2.2: `mcc config show` es, por ahora, la orden que usa el almacén: si no es válido sale con
+  código 3, pero devuelve en `data` cada valor con su origen. Las carpetas de trabajo dentro de git dan también
+  `CONTENT_ROOT_IN_GIT`, con la variable en `details`. Una carpeta sin bits de escritura no es escribible ni para
+  root. En `doctor` el almacén no válido es un aviso, porque una máquina de desarrollo no tiene almacén.
 
 ## Resultados de spikes
 

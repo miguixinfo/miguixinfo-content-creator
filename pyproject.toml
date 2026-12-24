@@ -84,7 +84,7 @@ layers = [
     "(studio) | (editing)",
     "(voice)",
     "(integrations) | (storage) | (media)",
-    "(workspace)",
+    "workspace",
     "shared",
 ]
 
