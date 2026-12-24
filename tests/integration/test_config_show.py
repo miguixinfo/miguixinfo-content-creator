@@ -7,11 +7,13 @@ import json
 import os
 import subprocess
 import sysconfig
+import tempfile
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from mcc.cli.api import create_app, execute
 from tests.support.contracts import assert_contract
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -42,6 +44,10 @@ def repo(tmp_path: Path) -> Path:
 
 
 def mcc(home: Path, *args: str, **variables: str) -> subprocess.CompletedProcess[str]:
+    return mcc_in(home, home, *args, **variables)
+
+
+def mcc_in(cwd: Path, home: Path, *args: str, **variables: str) -> subprocess.CompletedProcess[str]:
     env = {
         name: value for name, value in os.environ.items() if not name.startswith(("MCC_", "XDG_"))
     }
@@ -49,7 +55,7 @@ def mcc(home: Path, *args: str, **variables: str) -> subprocess.CompletedProcess
     env |= {"HOME": str(home), "TMPDIR": str(home.parent / "temp")} | variables
     return subprocess.run(
         [MCC, *args],
-        cwd=home,
+        cwd=cwd,
         env=env,
         capture_output=True,
         text=True,
@@ -402,3 +408,149 @@ def test_dot_dot_in_a_work_folder_writes_nothing_inside_git(
     assert exit_code == 0
     assert tree(repo) == before
     assert (tmp_path / "state" / "host-id").is_file()
+
+
+def test_the_tilde_is_expanded_and_the_checked_path_is_returned(home: Path, repo: Path) -> None:
+    (home / "s").mkdir()
+    before = tree(repo)
+
+    # From inside a repository: an unexpanded `~/s` would land in git.
+    result = mcc_in(
+        repo,
+        home,
+        "config",
+        "show",
+        MCC_CONTENT_ROOT="~/s",
+        MCC_STATE_DIR="~/state",
+        MCC_CACHE_DIR="~/cache",
+        MCC_SCRATCH_DIR="~/scratch",
+    )
+
+    assert result.returncode == 0
+    settings = envelope(result)["data"]["settings"]
+    real = home.resolve()
+    assert settings["content_root"]["value"] == str(real / "s")
+    for key, name in (("state_dir", "state"), ("cache_dir", "cache"), ("scratch_dir", "scratch")):
+        assert settings[key]["value"] == str(real / name)
+    assert (home / "state" / "host-id").is_file()
+    assert tree(repo) == before
+
+
+def test_a_link_and_a_relative_path_are_returned_resolved(
+    tmp_path: Path, home: Path, store: Path
+) -> None:
+    (tmp_path / "link").symlink_to(store)
+
+    document = show(home, MCC_CONTENT_ROOT="../link")[1]
+
+    assert document["data"]["settings"]["content_root"]["value"] == str(store.resolve())
+
+
+@pytest.mark.parametrize("scratch", [None, "scratch"])
+def test_a_temporary_folder_inside_git_is_never_touched(
+    tmp_path: Path, home: Path, store: Path, repo: Path, scratch: str | None
+) -> None:
+    temp = repo / "tmp"
+    temp.mkdir()
+    os.utime(temp, ns=(0, 0))  # creating and removing a probe file would change it
+    variables = {"MCC_CONTENT_ROOT": str(store), "TMPDIR": str(temp)}
+    if scratch:
+        variables["MCC_SCRATCH_DIR"] = str(tmp_path / scratch)
+
+    exit_code, document = show(home, **variables)
+
+    assert temp.stat().st_mtime_ns == 0
+    if scratch:
+        assert exit_code == 0
+    else:
+        assert exit_code == 3
+        assert document["error"]["details"]["variable"] == "MCC_SCRATCH_DIR"
+
+
+@pytest.mark.parametrize(
+    ("tmpdir", "expected"), [("/nowhere/temp", "/nowhere/temp/mcc"), ("", "/tmp/mcc")]
+)
+def test_the_default_scratch_folder_comes_from_tmpdir_without_probing(
+    home: Path,
+    store: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmpdir: str,
+    expected: str,
+) -> None:
+    def no_usable_temporary_folder() -> str:
+        raise FileNotFoundError("No usable temporary directory found")
+
+    monkeypatch.setattr(tempfile, "gettempdir", no_usable_temporary_folder)
+    for name in [name for name in os.environ if name.startswith(("MCC_", "XDG_"))]:
+        monkeypatch.delenv(name)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("TMPDIR", tmpdir)
+    monkeypatch.setenv("MCC_CONTENT_ROOT", str(store))
+    monkeypatch.setenv("MCC_STATE_DIR", str(tmp_path / "state"))
+
+    assert execute(create_app(), ["config", "show"]) == 0
+
+    settings = json.loads(capsys.readouterr().out)["data"]["settings"]
+    assert settings["scratch_dir"]["value"] == str(Path(expected).resolve())
+
+
+def mcc_bytes(home: Path, *args: str | bytes, **variables: bytes) -> tuple[int, dict[str, Any]]:
+    """Run `mcc` with raw bytes; the output must still be one UTF-8 envelope."""
+    env = {
+        os.fsencode(name): os.fsencode(value)
+        for name, value in os.environ.items()
+        if not name.startswith(("MCC_", "XDG_"))
+    }
+    env |= {b"HOME": os.fsencode(home), b"TMPDIR": os.fsencode(home.parent / "temp")}
+    env |= {os.fsencode(name): value for name, value in variables.items()}
+    result = subprocess.run([MCC, *args], cwd=home, env=env, capture_output=True, timeout=60)
+    document: dict[str, Any] = json.loads(result.stdout.decode("utf-8"))
+    # A lone surrogate is not text: strict JSON parsers refuse it.
+    json.dumps(document, ensure_ascii=False).encode("utf-8")
+    assert_contract(document, result.returncode)
+    return result.returncode, document
+
+
+@pytest.mark.parametrize("variable", ["MCC_CONTENT_ROOT", "MCC_CHROME_PATH", "MCC_SCRATCH_DIR"])
+def test_a_value_that_is_not_utf8_is_rejected(home: Path, store: Path, variable: str) -> None:
+    variables = {"MCC_CONTENT_ROOT": os.fsencode(store), variable: b"/tmp/\xff"}
+
+    exit_code, document = mcc_bytes(home, "config", "show", **variables)
+
+    assert exit_code == 3
+    assert document["error"]["code"] == "CONFIG_INVALID"
+    assert document["error"]["details"] == {"variable": variable, "source": "env"}
+
+
+def test_a_secret_name_that_is_not_utf8_keeps_the_envelope(home: Path, store: Path) -> None:
+    exit_code, document = mcc_bytes(
+        home, "config", "show", MCC_CONTENT_ROOT=os.fsencode(store), **{"MCC_SECRET_\udcff": b"v"}
+    )
+
+    assert exit_code == 0
+    assert document["data"]["secrets"] == [{"variable": "MCC_SECRET_\\udcff", "present": True}]
+
+
+def test_an_argument_that_is_not_utf8_keeps_the_envelope(home: Path) -> None:
+    exit_code, document = mcc_bytes(home, "config", "show", b"--\xff")
+
+    assert exit_code == 2
+    assert document["error"]["code"] == "USAGE_ERROR"
+
+
+def test_human_output_survives_a_name_that_is_not_utf8(home: Path, store: Path) -> None:
+    env = {os.fsencode(k): os.fsencode(v) for k, v in os.environ.items()}
+    env |= {
+        b"HOME": os.fsencode(home),
+        b"MCC_CONTENT_ROOT": os.fsencode(store),
+        b"MCC_SECRET_\xff": b"v",
+    }
+
+    result = subprocess.run(
+        [MCC, "config", "show", "--human"], cwd=home, env=env, capture_output=True, timeout=60
+    )
+
+    assert result.returncode == 0
+    assert "MCC_SECRET_\\udcff" in result.stdout.decode("utf-8")

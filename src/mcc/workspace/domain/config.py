@@ -75,6 +75,11 @@ def resolve_settings(
 
 def invalid_setting(settings: Mapping[str, Setting]) -> tuple[Setting, str] | None:
     """The first setting with a value that means nothing, and what it should be."""
+    for setting in settings.values():
+        # Bytes of the environment or the command line that are not UTF-8 arrive as
+        # surrogates: no file name or document can hold them as text.
+        if setting.value is not None and not _is_text(setting.value):
+            return setting, "un texto en UTF-8"
     for key, choices in CHOICES.items():
         if settings[key].value not in choices:
             return settings[key], " o ".join(choices)
@@ -82,6 +87,14 @@ def invalid_setting(settings: Mapping[str, Setting]) -> tuple[Setting, str] | No
     if host.value is not None and not HOST_ID_SHAPE.fullmatch(host.value):
         return host, "letras, números, «.», «_» o «-», hasta 64 caracteres"
     return None
+
+
+def _is_text(value: str) -> bool:
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def secret_variables(env: Mapping[str, str]) -> list[str]:

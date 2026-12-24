@@ -2,7 +2,6 @@
 
 import os
 import platform
-import tempfile
 from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
 
@@ -28,7 +27,8 @@ def _workspace() -> Workspace:
     """The workspace of this process: its environment, HOME and repository."""
     env = dict(os.environ)
     home = Path.home()
-    temp = PurePosixPath(tempfile.gettempdir())
+    # Not `tempfile.gettempdir()`: it writes a probe file, before the guard has run.
+    temp = PurePosixPath(env.get("TMPDIR") or "/tmp")
     return Workspace(
         env=env,
         file=TomlConfigFile(home / CONFIG_FILE),

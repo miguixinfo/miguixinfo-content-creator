@@ -68,25 +68,32 @@ class Workspace:
             )
         return settings
 
-    def check(self, settings: dict[str, Setting]) -> dict[str, str]:
-        """Writes nothing. Returns the resolved work folders."""
-        check_store(settings, self.inspector)
-        return check_work_dirs(settings, self.inspector)
+    def check(self, settings: dict[str, Setting]) -> dict[str, Setting]:
+        """Writes nothing. Returns the settings with each folder as it was checked.
+
+        Those absolute, resolved paths are the only ones an order may use.
+        """
+        root = check_store(settings, self.inspector)
+        folders = {CONTENT_ROOT: root, **check_work_dirs(settings, self.inspector)}
+        checked = {key: replace(settings[key], value=path) for key, path in folders.items()}
+        return {**settings, **checked}
 
     def open_store(self, settings: dict[str, Setting]) -> tuple[dict[str, Setting], bool]:
         """What every order that uses the store does first; only then may it write.
 
-        Returns the settings with the host identified, and whether it was saved now.
+        Returns the checked settings with the host identified, and whether it was saved now.
         """
-        folders = self.check(settings)
-        if settings[HOST_ID].value is not None:
-            return settings, False
+        checked = self.check(settings)
+        if checked[HOST_ID].value is not None:
+            return checked, False
+        state = checked[STATE_DIR].value
+        assert state is not None  # it has a default
         try:
-            identifier, created = self.host_ids.get_or_create(folders[STATE_DIR])
+            identifier, created = self.host_ids.get_or_create(state)
         except OSError as error:
             raise work_dir_not_usable(settings[STATE_DIR]) from error
-        host = replace(settings[HOST_ID], value=identifier)
-        return {**settings, HOST_ID: host}, created
+        host = replace(checked[HOST_ID], value=identifier)
+        return {**checked, HOST_ID: host}, created
 
 
 def show_config(workspace: Workspace, options: Mapping[str, str]) -> CommandResult:
@@ -138,8 +145,7 @@ class StoreCheck:
 
     def probe(self) -> Probe:
         try:
-            settings = self.workspace.settings({})
-            self.workspace.check(settings)
+            settings = self.workspace.check(self.workspace.settings({}))
         except CommandError as error:
             return Probe(False, f"{error.code}: {error.message}")
         return Probe(True, f"almacén válido: {settings[CONTENT_ROOT].value}")

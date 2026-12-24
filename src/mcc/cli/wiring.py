@@ -64,10 +64,10 @@ def execute(app: typer.Typer, argv: Sequence[str]) -> int:
 
 
 def main() -> None:
-    # The output is UTF-8 whatever the locale says.
-    for stream in (sys.stdout, sys.stderr):
+    # The output is UTF-8 whatever the locale says. Logs escape what UTF-8 cannot hold.
+    for stream, errors in ((sys.stdout, "strict"), (sys.stderr, "backslashreplace")):
         if isinstance(stream, io.TextIOWrapper):
-            stream.reconfigure(encoding="utf-8")
+            stream.reconfigure(encoding="utf-8", errors=errors)
     sys.exit(execute(create_app(), sys.argv[1:]))
 
 

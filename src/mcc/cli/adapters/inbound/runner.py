@@ -2,6 +2,7 @@
 
 import io
 import logging
+import re
 import sys
 import time
 import uuid
@@ -28,6 +29,8 @@ from mcc.shared.api import (
 
 PROGRAM = "mcc"
 logger = logging.getLogger(PROGRAM)
+# What bytes that are not UTF-8 become in the environment and the command line.
+_SURROGATE = re.compile("[\ud800-\udfff]")
 
 
 def run(
@@ -116,8 +119,16 @@ def run(
             logger.exception("Error interno")
             output, exit_code = failure(command, _internal_error(), EXIT_INTERNAL)
 
-        sys.stdout.write(output + "\n")
+        sys.stdout.write(_escape_surrogates(output, human) + "\n")
     return exit_code
+
+
+def _escape_surrogates(output: str, human: bool) -> str:
+    """Show them as `\\udcff`, so that any value can be written as UTF-8."""
+    # They only appear inside JSON strings, where the backslash itself is escaped: a lone
+    # `\udcff` escape would not be text for a strict parser.
+    backslash = "\\" if human else "\\\\"
+    return _SURROGATE.sub(lambda found: f"{backslash}u{ord(found[0]):04x}", output)
 
 
 def _take_human_flag(argv: Sequence[str]) -> tuple[list[str], bool]:

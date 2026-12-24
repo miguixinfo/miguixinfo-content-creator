@@ -33,8 +33,11 @@ class FolderInspector(Protocol):
         ...
 
 
-def check_store(settings: dict[str, Setting], inspector: FolderInspector) -> None:
-    """E02-REQ-04: the content root exists, admits writes and is outside git."""
+def check_store(settings: dict[str, Setting], inspector: FolderInspector) -> str:
+    """E02-REQ-04: the content root exists, admits writes and is outside git.
+
+    Returns the path that was checked, the only one that may be used.
+    """
     setting = settings[CONTENT_ROOT]
     if setting.value is None:
         raise CommandError(
@@ -67,6 +70,7 @@ def check_store(settings: dict[str, Setting], inspector: FolderInspector) -> Non
             "Da permiso de escritura a la carpeta o elige otra.",
             details=details,
         )
+    return folder.path
 
 
 def check_work_dirs(settings: dict[str, Setting], inspector: FolderInspector) -> dict[str, str]:
