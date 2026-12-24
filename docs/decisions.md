@@ -370,3 +370,16 @@ Con esas cifras se ajusta la espera de AD-14.
     porque puede repetir un campo de su cabecera, ni un nombre de archivo que no esté en kebab-case.
   - «Almacén de solo lectura» se prueba con todo lo de dentro sin permiso de escritura; la raíz sigue siendo
     escribible, porque E02-REQ-04 rechaza un almacén que no lo sea.
+
+- 2026-12-24 — Historia 3.4, comparar vídeos (paso 1; lo añadido a contracts-outline.md está pendiente de que el
+  arquitecto lo confirme). La importación de las mediciones antiguas (E03-REQ-07.3 a 07.6) va en otra PR.
+  - Mediana como `statistics.median`: el valor central o la media de los dos centrales, sin redondear; solo el texto
+    de `--human` usa `:g`, como `cerebro.py`. A igual distancia del día 7 vale la primera línea (por cuenta y orden);
+    a igual mediana, primero la opción del primer vídeo por carpeta.
+  - `result` es `insuficiente` si hay menos de dos opciones o alguna tiene menos de 5 vídeos.
+  - La red sale de la cuenta del archivo de mediciones o de una publicación; sin ninguna, un vídeo importado es de
+    Instagram (la importación no admite otra) y cualquier otro queda como `no_network`.
+  - Un proyecto sin nicho no compara ningún vídeo: no se supone que sean del mismo.
+  - A diferencia de `cerebro.py`, una cifra negativa, no finita, mayor que 10^12 o que no es un número, y una medición
+    sin fuente o fecha, quedan fuera con su motivo.
+  - El puerto de lectura es `mcc.workspace.api.project_videos`.

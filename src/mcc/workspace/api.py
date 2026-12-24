@@ -6,6 +6,7 @@ copy, and never by opening the returned `path` again.
 """
 
 from mcc.workspace.application.documents import TextStore
+from mcc.workspace.application.measurements import MeasuredVideo, MetricsFile, ProjectVideos
 from mcc.workspace.application.profiles import LinkedAccount, ProjectProfile
 from mcc.workspace.application.projects import Written, sync_warnings
 from mcc.workspace.application.status import SendStatus
@@ -18,6 +19,7 @@ from mcc.workspace.wiring import (
     can_send,
     project_ids,
     project_profile,
+    project_videos,
     publishing_approval,
     read_yaml,
     register_render,
@@ -31,7 +33,10 @@ __all__ = [
     "ApprovalRefusal",
     "DuplicateKey",
     "LinkedAccount",
+    "MeasuredVideo",
+    "MetricsFile",
     "ProjectProfile",
+    "ProjectVideos",
     "PublishingApproval",
     "Refusal",
     "RenderKind",
@@ -45,6 +50,7 @@ __all__ = [
     "can_send",
     "project_ids",
     "project_profile",
+    "project_videos",
     "publishing_approval",
     "read_yaml",
     "register_render",

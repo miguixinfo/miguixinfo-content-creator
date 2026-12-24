@@ -10,12 +10,13 @@ from mcc.brain.adapters.inbound.commands import brain_app
 from mcc.brain.adapters.outbound.cards import CardFiles, card_schema
 from mcc.brain.adapters.outbound.folders import Folders
 from mcc.brain.application.adopt_card import AdoptCard
+from mcc.brain.application.compare import CompareVideos
 from mcc.brain.application.context import ProjectContext
 from mcc.brain.application.index_cards import IndexCards
 from mcc.brain.application.new_card import NewCard, NewCards
 from mcc.brain.domain.cards import AdoptedCard, CardSeed
 from mcc.shared.api import CommandResult, SchemaDocument
-from mcc.workspace.api import project_ids, project_profile
+from mcc.workspace.api import project_ids, project_profile, project_videos
 
 __all__ = [
     "adopt_card",
@@ -62,11 +63,21 @@ def brain_commands(repository: Callable[[], Path]) -> typer.Typer:
         )
         return order.context(project_id, platform, limit, cursor)
 
-    return brain_app(new, index, context)
+    def compare(
+        project_id: str, field: str, metric: str, platform: str | None, length_class: str | None
+    ) -> CommandResult:
+        order = CompareVideos(project_videos, _now)
+        return order.compare(project_id, field, metric, platform, length_class)
+
+    return brain_app(new, index, context, compare)
 
 
 def contract_documents() -> tuple[SchemaDocument, ...]:
     return (card_schema(),)
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
 
 
 def _today() -> date:
