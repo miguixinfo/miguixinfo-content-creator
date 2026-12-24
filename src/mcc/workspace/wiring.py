@@ -10,9 +10,11 @@ from typing import Any
 
 import typer
 
-from mcc.shared.api import CommandResult, HealthCheck, InstallHint, SchemaDocument
+from mcc.shared.api import Actor, CommandResult, HealthCheck, InstallHint, SchemaDocument
 from mcc.workspace.adapters.inbound.config_commands import config_app
 from mcc.workspace.adapters.inbound.project_commands import project_app
+from mcc.workspace.adapters.outbound.events import FileEventLog
+from mcc.workspace.adapters.outbound.locks import FileLocks
 from mcc.workspace.adapters.outbound.machine import (
     HostIdFile,
     LocalFolders,
@@ -22,12 +24,19 @@ from mcc.workspace.adapters.outbound.machine import (
 from mcc.workspace.adapters.outbound.manifests import FileManifests, manifest_schemas
 from mcc.workspace.application.config import StoreCheck, Workspace, show_config
 from mcc.workspace.application.projects import Projects
+from mcc.workspace.application.status import ProjectStatus, SendStatus
 from mcc.workspace.domain.config import default_folders
-from mcc.workspace.domain.project import NewProject, store_document, ulid
+from mcc.workspace.domain.project import NewProject, Status, store_document, ulid
 
 CONFIG_FILE = Path(".config/mcc/config.toml")
 
-__all__ = ["config_commands", "contract_documents", "health_checks", "project_commands"]
+__all__ = [
+    "can_send",
+    "config_commands",
+    "contract_documents",
+    "health_checks",
+    "project_commands",
+]
 
 
 def _workspace() -> Workspace:
@@ -53,28 +62,54 @@ def config_commands() -> typer.Typer:
     return config_app(show)
 
 
+def _projects() -> Projects:
+    return Projects(_workspace(), FileManifests, _new_store, FileLocks)
+
+
+def _project_status() -> ProjectStatus:
+    return ProjectStatus(_projects(), FileEventLog, _new_event_id, _now)
+
+
+def can_send(project_id: str) -> SendStatus:
+    return _project_status().can_send(project_id)
+
+
 def project_commands() -> typer.Typer:
-    def projects() -> Projects:
-        return Projects(_workspace(), FileManifests, _new_store)
 
     def create(new: NewProject, dry_run: bool) -> CommandResult:
-        return projects().create(new, dry_run)
+        return _projects().create(new, dry_run)
 
     def list_all() -> CommandResult:
-        return projects().list_all()
+        return _projects().list_all()
 
     def show(project_id: str) -> CommandResult:
-        return projects().show(project_id)
+        return _projects().show(project_id)
 
     def validate(project_id: str | None) -> CommandResult:
-        return projects().validate(project_id)
+        return _projects().validate(project_id)
 
-    return project_app(create, list_all, show, validate)
+    def change(
+        project_id: str, target: Status, actor: Actor, request_id: str, dry_run: bool
+    ) -> CommandResult:
+        return _project_status().change(project_id, target, actor, request_id, dry_run)
+
+    return project_app(create, list_all, show, validate, change)
 
 
 def _new_store() -> dict[str, Any]:
-    identifier = f"sto_{ulid(time.time_ns() // 1_000_000, os.urandom(10))}"
-    return store_document(identifier, datetime.now(UTC).isoformat(timespec="seconds"))
+    return store_document(_identifier("sto"), _now())
+
+
+def _new_event_id() -> str:
+    return _identifier("evt")
+
+
+def _identifier(prefix: str) -> str:
+    return f"{prefix}_{ulid(time.time_ns() // 1_000_000, os.urandom(10))}"
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def contract_documents() -> tuple[SchemaDocument, ...]:

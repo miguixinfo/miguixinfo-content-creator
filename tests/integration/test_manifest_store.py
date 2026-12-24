@@ -76,6 +76,16 @@ def test_a_document_that_is_not_valid_never_replaces_the_manifest(root: Path) ->
     assert [path.name for path in target.parent.iterdir()] == [NAME]
 
 
+class FailingFolderSync(Disk):
+    def __init__(self, error: int) -> None:
+        self.error = error
+
+    def sync(self, handle: int) -> None:
+        if stat.S_ISDIR(os.fstat(handle).st_mode):
+            raise OSError(self.error, "no")
+        super().sync(handle)
+
+
 def test_unknown_fields_survive_a_rewrite(root: Path) -> None:
     folder = FileManifests(str(root)).project("uno")
     folder.write(NAME, document())
@@ -192,21 +202,89 @@ def test_the_file_is_synced_before_replacing_and_its_folder_after(root: Path) ->
     ]
 
 
-@pytest.mark.parametrize(("error", "accepted"), [(errno.EINVAL, True), (errno.EIO, False)])
-def test_only_a_mount_without_folder_sync_is_tolerated(
-    root: Path, error: int, accepted: bool
+@pytest.mark.parametrize(("error", "synced"), [(errno.EINVAL, True), (errno.EIO, False)])
+def test_a_folder_that_cannot_be_synced_does_not_undo_the_write(
+    root: Path, error: int, synced: bool
 ) -> None:
-    class FailingDisk(Disk):
-        def sync(self, handle: int) -> None:
-            if stat.S_ISDIR(os.fstat(handle).st_mode):
-                raise OSError(error, "no")
+    folder = FileManifests(str(root), FailingFolderSync(error)).project("uno")
 
-    folder = FileManifests(str(root), FailingDisk()).project("uno")
+    created = folder.create(NAME, document())
+    snapshot = folder.load(NAME)
+    assert snapshot is not None
+    replaced = folder.replace(NAME, document() | {"name": "Otro"}, snapshot.fingerprint)
 
-    if accepted:
-        folder.write(NAME, document())
-        assert folder.read(NAME) == document()
-    else:
-        with pytest.raises(CommandError) as raised:
-            folder.write(NAME, document())
-        assert raised.value.code == "CONTENT_ROOT_NOT_WRITABLE"
+    # The file is already in place: it is reported as written, and whether it was synced.
+    assert (created.changed, created.synced) == (True, synced)
+    assert (replaced.changed, replaced.synced) == (True, synced)
+    assert folder.read(NAME) == document() | {"name": "Otro"}
+
+
+class ChangingDisk(Disk):
+    """Someone else writes the manifest while the temporary file is being written."""
+
+    def __init__(self, target: Path, content: str) -> None:
+        self.target, self.content = target, content
+
+    def sync(self, handle: int) -> None:
+        if stat.S_ISREG(os.fstat(handle).st_mode):
+            self.target.parent.mkdir(parents=True, exist_ok=True)
+            self.target.write_text(self.content, encoding="utf-8")
+        super().sync(handle)
+
+
+@pytest.mark.parametrize("order", ["replace", "create"])
+def test_a_change_made_while_the_temporary_file_is_written_is_seen(root: Path, order: str) -> None:
+    target = root / "projects" / "uno" / NAME
+    folder = FileManifests(str(root), ChangingDisk(target, "ajeno")).project("uno")
+
+    with pytest.raises(CommandError) as raised:
+        if order == "create":
+            folder.create(NAME, document())
+        else:
+            FileManifests(str(root)).project("uno").create(NAME, document())
+            snapshot = folder.load(NAME)
+            assert snapshot is not None
+            folder.replace(NAME, document() | {"name": "Mío"}, snapshot.fingerprint)
+
+    assert raised.value.code == "REVISION_CONFLICT"
+    assert target.read_text(encoding="utf-8") == "ajeno"
+    assert [path.name for path in target.parent.iterdir()] == [NAME]
+
+
+def test_creating_what_is_already_there_word_for_word_changes_nothing(root: Path) -> None:
+    folder = FileManifests(str(root)).project("uno")
+    folder.create(NAME, document())
+    target = root / "projects" / "uno" / NAME
+    before = target.stat().st_ino
+
+    again = folder.create(NAME, document())
+
+    assert again.changed is False
+    assert target.stat().st_ino == before
+
+
+def test_a_pause_file_that_cannot_be_looked_at_pauses(tmp_path: Path) -> None:
+    store = tmp_path / "store"
+    store.write_text("")
+
+    assert FileManifests(str(store)).paused() is True
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "key"),
+    [
+        ("project.yaml", "status: paused\nstatus: active\n", "status"),
+        ("project.yaml", "status: paused\n'status': active\n", "status"),
+        ("project.yaml", "sync:\n  remote: a\n  remote: b\n", "remote"),
+        ("store.json", '{"revision": 1, "revision": 2}', "revision"),
+    ],
+)
+def test_a_repeated_key_is_not_a_manifest(root: Path, name: str, text: str, key: str) -> None:
+    (root / name).write_text(text, encoding="utf-8")
+
+    with pytest.raises(CommandError) as raised:
+        FileManifests(str(root)).root().read(name)
+
+    assert raised.value.code == "MANIFEST_INVALID"
+    assert raised.value.details == {"path": str(root / name), "field": key}
+    assert name in raised.value.message and f"`{key}`" in raised.value.message

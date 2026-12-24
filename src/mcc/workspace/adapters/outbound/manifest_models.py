@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from mcc.workspace.domain.config import HOST_ID_SHAPE
 from mcc.workspace.domain.project import PROJECT_ID_LENGTH, PROJECT_ID_PATTERN
 
 # RFC 3339 with its offset: a date without a zone is forbidden.
@@ -58,3 +59,19 @@ class ProjectModel(_Model):
     defaults: DefaultsModel
     budgets: list[dict[str, Any]]
     sync: SyncModel
+
+
+class EventModel(_Model):
+    """One line of `events/<yyyymmdd>-<host_id>.jsonl`."""
+
+    schema_version: Literal[1]
+    event_id: str = Field(pattern=r"^evt_[0-9A-HJKMNP-TV-Z]{26}$")
+    at: str = Field(pattern=TIMESTAMP_PATTERN)
+    host_id: str = Field(pattern=f"^{HOST_ID_SHAPE.pattern}$")
+    actor: Literal["agent", "owner", "schedule", "migration"]
+    type: str = Field(pattern=r"^[a-z_]+\.[a-z_]+$")
+    subject_id: str = Field(min_length=1)
+    from_state: str = Field(alias="from")
+    to_state: str = Field(alias="to")
+    request_id: str = Field(min_length=1)
+    reason: str | None

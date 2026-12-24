@@ -5,6 +5,7 @@ version does not know.
 """
 
 import errno
+import hashlib
 import json
 import os
 import stat
@@ -21,12 +22,20 @@ from mcc.shared.api import (
     CONTENT_ROOT_NOT_WRITABLE,
     MANIFEST_INVALID,
     PATH_OUTSIDE_PROJECT,
+    REVISION_CONFLICT,
     SCHEMA_TOO_NEW,
     CommandError,
     SchemaDocument,
 )
-from mcc.workspace.adapters.outbound.manifest_models import ProjectModel, StoreModel
-from mcc.workspace.domain.project import PROJECT_FILE, PROJECTS, SCHEMA_VERSION, STORE_FILE
+from mcc.workspace.adapters.outbound.manifest_models import EventModel, ProjectModel, StoreModel
+from mcc.workspace.application.projects import Snapshot, Written
+from mcc.workspace.domain.project import (
+    PAUSE_FILE,
+    PROJECT_FILE,
+    PROJECTS,
+    SCHEMA_VERSION,
+    STORE_FILE,
+)
 
 MODELS: Mapping[str, type[BaseModel]] = {STORE_FILE: StoreModel, PROJECT_FILE: ProjectModel}
 SCHEMA_NAMES: Mapping[str, str] = {
@@ -40,6 +49,21 @@ MAX_BYTES = 1024 * 1024
 MAX_ALIASES = 10
 
 
+class _DuplicateKey(ValueError):
+    def __init__(self, key: str) -> None:
+        super().__init__(key)
+        # It goes into an answer in UTF-8, whatever the file holds.
+        self.key = key.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def _unique(keys: list[tuple[str, str]]) -> None:
+    seen: set[tuple[str, str]] = set()
+    for key in keys:
+        if key in seen:
+            raise _DuplicateKey(key[1])
+        seen.add(key)
+
+
 class _Loader(yaml.SafeLoader):
     """`safe_load` with few aliases, where a date stays the text that was written."""
 
@@ -51,6 +75,12 @@ class _Loader(yaml.SafeLoader):
             if self.aliases > MAX_ALIASES:
                 raise yaml.YAMLError("too many aliases")
         return super().compose_node(parent, index)
+
+    def compose_mapping_node(self, anchor: Any) -> yaml.MappingNode:
+        # Checked as written, before merge keys bring in others: the last one would win.
+        node = super().compose_mapping_node(anchor)
+        _unique([(k.tag, k.value) for k, _ in node.value if isinstance(k, yaml.ScalarNode)])
+        return node
 
 
 _Loader.yaml_implicit_resolvers = {
@@ -80,6 +110,15 @@ def _text(dumper: yaml.SafeDumper, value: str) -> yaml.ScalarNode:
 _Dumper.add_representer(str, _text)
 
 
+def _object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    _unique([("str", key) for key, _ in pairs])
+    return dict(pairs)
+
+
+def _from_json(text: str) -> Any:
+    return json.loads(text, object_pairs_hook=_object)
+
+
 def _to_yaml(document: Mapping[str, Any]) -> str:
     return yaml.dump(dict(document), Dumper=_Dumper, allow_unicode=True, sort_keys=False)
 
@@ -91,20 +130,24 @@ def _to_json(document: Mapping[str, Any]) -> str:
 Parser = Callable[[str], Any]
 Dumper = Callable[[Mapping[str, Any]], str]
 FORMATS: Mapping[str, tuple[Parser, Dumper]] = {
-    ".json": (json.loads, _to_json),
+    ".json": (_from_json, _to_json),
     ".yaml": (_from_yaml, _to_yaml),
 }
 
 
 def manifest_schemas() -> tuple[SchemaDocument, ...]:
     documents = []
-    for manifest, model in MODELS.items():
+    contracts: list[tuple[str, type[BaseModel]]] = [
+        (SCHEMA_NAMES[manifest], model) for manifest, model in MODELS.items()
+    ]
+    contracts.append(("event.schema.json", EventModel))
+    for name, model in contracts:
         schema = {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             **model.model_json_schema(),
         }
         text = json.dumps(schema, ensure_ascii=False, indent=2) + "\n"
-        documents.append(SchemaDocument(SCHEMA_NAMES[manifest], text.encode("utf-8")))
+        documents.append(SchemaDocument(name, text.encode("utf-8")))
     return tuple(documents)
 
 
@@ -133,6 +176,16 @@ class FileManifests:
             raise _outside(project_id)
         return ManifestFolder(Path(self.store) / PROJECTS / project_id, self.disk)
 
+    def paused(self) -> bool:
+        try:
+            # `lstat`: a broken link called PAUSE pauses too.
+            (Path(self.store) / PAUSE_FILE).lstat()
+        except FileNotFoundError:
+            return False
+        except OSError:
+            return True
+        return True
+
     def project_ids(self) -> list[str]:
         folder = Path(self.store) / PROJECTS
         # A linked folder would list the projects of somewhere else.
@@ -160,26 +213,54 @@ class ManifestFolder:
         return str(self._folder / name)
 
     def read(self, name: str) -> dict[str, Any] | None:
+        snapshot = self.load(name)
+        return None if snapshot is None else snapshot.document
+
+    def load(self, name: str) -> Snapshot | None:
         target = self._inside(name)
+        content = _current(target)
+        if content is None:
+            return None
+        return Snapshot(_checked(target, name, content), _fingerprint(content))
+
+    def replace(self, name: str, document: Mapping[str, Any], fingerprint: str) -> Written:
+        target, content = self._prepare(name, document)
+
+        def unchanged() -> bool:
+            current = _current(target)
+            if current is None or _fingerprint(current) != fingerprint:
+                raise _conflict(target)
+            return True
+
         try:
-            content = _content(target)
-        except FileNotFoundError:
-            return None
-        except NotADirectoryError:
-            # A file where a folder should be: nothing to read, and the write reports it.
-            return None
+            return _replace(self._disk, target, content, unchanged)
         except OSError as error:
-            raise _unreadable(target) from error
-        return _checked(target, name, content)
+            raise _not_writable(target) from error
 
     def check(self, name: str, document: Mapping[str, Any]) -> None:
         self._prepare(name, document)
 
-    def write(self, name: str, document: Mapping[str, Any]) -> None:
+    def create(self, name: str, document: Mapping[str, Any]) -> Written:
         target, content = self._prepare(name, document)
+
+        def absent() -> bool:
+            # Another machine, which no lock of this one holds back, may have written it.
+            current = _current(target)
+            if current is not None and current != content:
+                raise _conflict(target)
+            return current is None
+
+        return self._write(target, content, absent)
+
+    def write(self, name: str, document: Mapping[str, Any]) -> Written:
+        """Puts the manifest there whatever it holds; an order uses `create` or `replace`."""
+        target, content = self._prepare(name, document)
+        return self._write(target, content, lambda: True)
+
+    def _write(self, target: Path, content: bytes, before: Callable[[], bool]) -> Written:
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
-            _replace(self._disk, target, content)
+            return _replace(self._disk, target, content, before)
         except OSError as error:
             raise _not_writable(target) from error
 
@@ -220,6 +301,28 @@ class ManifestFolder:
         return target
 
 
+def _current(target: Path) -> bytes | None:
+    """The bytes of a manifest, or None if there is no file."""
+    try:
+        return _content(target)
+    except FileNotFoundError:
+        return None
+    except NotADirectoryError:
+        # A file where a folder should be: nothing to read, and the write reports it.
+        return None
+    except OSError as error:
+        raise _unreadable(target) from error
+
+
+def _fingerprint(content: bytes) -> str:
+    return hashlib.sha256(content).hexdigest()
+
+
+def is_writable_inside(folder: Path, target: Path) -> bool:
+    """Whether `target` stays in `folder` once links are resolved and may be written."""
+    return target.resolve() == target and target.is_relative_to(folder) and _is_writable(target)
+
+
 def _is_writable(target: Path) -> bool:
     """Whether the folders of `target` are, or can be made, and admit a new file."""
     if target.exists() and not target.is_file():
@@ -245,8 +348,11 @@ def _content(path: Path) -> bytes:
         os.close(handle)
 
 
-def _replace(disk: Disk, target: Path, content: bytes) -> None:
+def _replace(disk: Disk, target: Path, content: bytes, before: Callable[[], bool]) -> Written:
     """Write aside, check what was written and swap it in (E02-REQ-07).
+
+    `before` is asked as late as possible, right before the swap: it raises if the file is
+    not what the caller expects, and answers False if there is nothing left to write.
 
     A process that dies on the way leaves the previous file whole and, at most, a temporary
     one that nothing reads.
@@ -265,10 +371,17 @@ def _replace(disk: Disk, target: Path, content: bytes) -> None:
         temporary.chmod(mode)
         if temporary.read_bytes() != content:
             raise OSError(errno.EIO, "what was read back is not what was written")
+        if not before():
+            return Written(changed=False)
         disk.replace(temporary, target)
     finally:
         temporary.unlink(missing_ok=True)
-    _sync_folder(disk, target.parent)
+    try:
+        _sync_folder(disk, target.parent)
+    except OSError:
+        # The new file is already in place: saying that it was not written would be false.
+        return Written(synced=False)
+    return Written()
 
 
 def _sync_folder(disk: Disk, folder: Path) -> None:
@@ -296,6 +409,8 @@ def _checked(target: Path, name: str, content: bytes) -> dict[str, Any]:
         document = parse(content.decode("utf-8"))
         # What JSON cannot hold could not be answered to anyone.
         json.dumps(document, allow_nan=False, ensure_ascii=False).encode("utf-8")
+    except _DuplicateKey as error:
+        raise _invalid(target, error.key, "la clave está repetida") from error
     # PyYAML lets `KeyError` and `AttributeError` out for a value that belies its tag.
     except (
         ValueError,
@@ -349,6 +464,15 @@ def _not_writable(path: Path) -> CommandError:
 
 def _unreadable(path: Path) -> CommandError:
     return _invalid(path, None, "no se puede leer")
+
+
+def _conflict(path: Path) -> CommandError:
+    return CommandError(
+        REVISION_CONFLICT,
+        f"«{path}» ha cambiado desde que se leyó; no se ha escrito nada.",
+        "Vuelve a consultar el proyecto y decide si repites la orden.",
+        details={"path": str(path)},
+    )
 
 
 def _outside(path: str) -> CommandError:

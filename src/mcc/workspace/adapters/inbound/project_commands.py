@@ -5,10 +5,13 @@ from typing import Annotated
 
 import typer
 
-from mcc.shared.api import CommandResult
-from mcc.workspace.domain.project import DEFAULT_LANGUAGE, Kind, NewProject
+from mcc.shared.api import Actor, CommandResult
+from mcc.workspace.domain.project import DEFAULT_LANGUAGE, Kind, NewProject, Status
 
 ProjectId = Annotated[str, typer.Argument(help="Identificador en kebab-case.")]
+# The options that every change of state takes.
+Author = Annotated[Actor, typer.Option("--actor", help="Quién pide el cambio.")]
+DryRun = Annotated[bool, typer.Option("--dry-run", help="Muestra el cambio sin escribir.")]
 
 
 def project_app(
@@ -16,6 +19,7 @@ def project_app(
     list_all: Callable[[], CommandResult],
     show: Callable[[str], CommandResult],
     validate: Callable[[str | None], CommandResult],
+    change: Callable[[str, Status, Actor, str, bool], CommandResult],
 ) -> typer.Typer:
     app = typer.Typer(rich_markup_mode=None, help="Proyectos del almacén.")
 
@@ -61,4 +65,41 @@ def project_app(
         """Comprueba los manifiestos sin modificarlos."""
         return validate(project_id)
 
+    @app.command("pause")
+    def pause_command(
+        context: typer.Context,
+        project_id: ProjectId,
+        actor: Author = Actor.AGENT,
+        dry_run: DryRun = False,
+    ) -> CommandResult:
+        """Pausa un proyecto: no podrá enviar nada."""
+        return change(project_id, Status.PAUSED, actor, _request_id(context), dry_run)
+
+    @app.command("resume")
+    def resume_command(
+        context: typer.Context,
+        project_id: ProjectId,
+        actor: Author = Actor.AGENT,
+        dry_run: DryRun = False,
+    ) -> CommandResult:
+        """Reactiva un proyecto en pausa."""
+        return change(project_id, Status.ACTIVE, actor, _request_id(context), dry_run)
+
+    @app.command("archive")
+    def archive_command(
+        context: typer.Context,
+        project_id: ProjectId,
+        actor: Author = Actor.AGENT,
+        dry_run: DryRun = False,
+    ) -> CommandResult:
+        """Archiva un proyecto sin borrar nada; no se puede deshacer."""
+        return change(project_id, Status.ARCHIVED, actor, _request_id(context), dry_run)
+
     return app
+
+
+def _request_id(context: typer.Context) -> str:
+    """The one of the envelope, which the runner leaves in the context."""
+    request_id = context.find_root().obj
+    assert isinstance(request_id, str)
+    return request_id

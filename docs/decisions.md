@@ -50,6 +50,22 @@ posteriores están en
   - Dos `create` simultáneos del mismo identificador no se detectan todavía: la serialización entre procesos es
     E02-REQ-08.2 (historia 4). No se usa `os.link` porque un montaje rclone puede no admitirlo.
 
+- 2026-12-24 — Historia 2.4, estado e historial:
+  - `project pause`, `resume` y `archive` admiten `--actor` (`agent` por defecto) y `--dry-run`, que devuelve
+    `data.plan` con `from` y `to`. Pedir el estado que ya tiene no es un cambio (AD-4): sale bien, con
+    `data.changed: false` y sin evento. `create` no anota evento, porque no hay estado anterior.
+  - Cada línea del historial lleva `schema_version` y los campos de contracts-outline.md; `reason` va a `null`. El
+    día del nombre del archivo es el de `at`, en UTC.
+  - El conflicto se detecta por la huella SHA-256 del archivo leído, comprobada justo antes de sustituirlo. Entre
+    máquinas queda una ventana mínima que no se puede cerrar (SP-13).
+  - Los turnos entre procesos son `flock` sobre `MCC_STATE_DIR/locks/`, con una espera de 10 s y después
+    `WRITE_LOCKED` (salida 5, `retryable`). Solo valen entre procesos que comparten `MCC_STATE_DIR`. `create`
+    también los toma, así que dos altas simultáneas ya no se pisan. `--dry-run` no los toma.
+  - Códigos nuevos, todos de salida 5: `INVALID_TRANSITION`, `REVISION_CONFLICT` y `WRITE_LOCKED`. El aviso de un
+    evento perdido es `EVENT_NOT_RECORDED`.
+  - `mcc.workspace.api.can_send` responde si un proyecto puede enviar; si no lo puede leer, lanza el error en vez
+    de permitirlo. Cualquier cosa llamada `PAUSE` en la raíz pausa, y también no poder comprobarlo.
+
 ## Resultados de spikes
 
 Cada spike añade aquí su fecha, lo que se probó, el resultado y la decisión que sale de él.

@@ -6,7 +6,13 @@ from mcc.shared.application.health import (
     ProcessRunner,
     ToolCheck,
 )
-from mcc.shared.domain.envelope import CommandResult, Envelope, ErrorInfo, Meta
+from mcc.shared.domain.envelope import (
+    CommandResult,
+    Envelope,
+    ErrorInfo,
+    Meta,
+    WarningInfo,
+)
 from mcc.shared.domain.errors import (
     ALREADY_EXISTS,
     CONFIG_INVALID,
@@ -19,17 +25,21 @@ from mcc.shared.domain.errors import (
     EXIT_USAGE,
     INTERNAL_ERROR,
     INVALID_IDENTIFIER,
+    INVALID_TRANSITION,
     MANIFEST_INVALID,
     PATH_OUTSIDE_PROJECT,
     PROJECT_NOT_FOUND,
+    REVISION_CONFLICT,
     SCHEMA_TOO_NEW,
     SKILL_INVALID,
     TOOL_MISSING,
     USAGE_ERROR,
     WORK_DIR_NOT_USABLE,
+    WRITE_LOCKED,
     CommandError,
     exit_code_for,
 )
+from mcc.shared.domain.event import Actor, Event
 from mcc.shared.domain.health import InstallHint, Probe
 from mcc.shared.domain.schema import SchemaDocument
 
@@ -45,18 +55,23 @@ __all__ = [
     "EXIT_USAGE",
     "INTERNAL_ERROR",
     "INVALID_IDENTIFIER",
+    "INVALID_TRANSITION",
     "MANIFEST_INVALID",
     "PATH_OUTSIDE_PROJECT",
     "PROJECT_NOT_FOUND",
+    "REVISION_CONFLICT",
     "SCHEMA_TOO_NEW",
     "SKILL_INVALID",
     "TOOL_MISSING",
     "USAGE_ERROR",
     "WORK_DIR_NOT_USABLE",
+    "WRITE_LOCKED",
+    "Actor",
     "CommandError",
     "CommandResult",
     "Envelope",
     "ErrorInfo",
+    "Event",
     "HealthCheck",
     "InstallHint",
     "Meta",
@@ -65,5 +80,6 @@ __all__ = [
     "ProcessRunner",
     "SchemaDocument",
     "ToolCheck",
+    "WarningInfo",
     "exit_code_for",
 ]
