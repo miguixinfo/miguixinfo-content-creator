@@ -54,11 +54,13 @@ def brain_commands(repository: Callable[[], Path]) -> typer.Typer:
     def index(project_id: str | None, dry_run: bool) -> CommandResult:
         return IndexCards(Folders(repository), CardFiles(), _today).index(project_id, dry_run)
 
-    def context(project_id: str, platform: str | None) -> CommandResult:
+    def context(
+        project_id: str, platform: str | None, limit: int, cursor: str | None
+    ) -> CommandResult:
         order = ProjectContext(
             Folders(repository), CardFiles(), _today, project_profile, project_ids
         )
-        return order.context(project_id, platform)
+        return order.context(project_id, platform, limit, cursor)
 
     return brain_app(new, index, context)
 

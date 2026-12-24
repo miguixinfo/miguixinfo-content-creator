@@ -1,17 +1,29 @@
 """Which cards apply to a project and with what grade (E03-REQ-04, 11; INV-13)."""
 
+import base64
+import hashlib
+import html
+import json
 import re
 import unicodedata
 from collections.abc import Iterable
 from typing import Any, Final
+from urllib.parse import unquote
 
 from mcc.brain.domain.cards import CardType
 from mcc.brain.domain.index import Entry
 
 # What a learning is worth wherever it has not been tried.
 UNTRIED: Final = "hipotesis"
-# A shorter name is too often a piece of another word: it only counts as a word of its own.
+# A shorter name is too often a piece of another word: it only counts as whole words.
 _PART_LENGTH: Final = 4
+DEFAULT_LIMIT: Final = 200
+MAX_LIMIT: Final = 500
+# No cursor of `encode_cursor` is longer: what is, is not even decoded.
+_CURSOR_LENGTH: Final = 1024
+
+# Where an item goes in the whole answer: general, own or foreign, its project and its file.
+Position = tuple[int, str, str]
 
 
 def card_id(file: str) -> str:
@@ -85,17 +97,76 @@ def account_names(accounts: Iterable[tuple[str, str, str]]) -> tuple[str, ...]:
 
 
 def names_an_account(texts: Iterable[str | None], names: tuple[str, ...]) -> bool:
-    """Whether any text says one of the names, however it is spaced or accented."""
+    """Whether any text says one of the names, however it is spaced, accented or encoded.
+
+    Look-alike letters of other alphabets are not looked for.
+    """
     for text in texts:
         if text is None:
             continue
-        whole, words = _squashed(text), {_squashed(word) for word in re.split(r"[\W_]+", text)}
-        if any(name in whole if len(name) >= _PART_LENGTH else name in words for name in names):
-            return True
+        for form in (text, _decoded(text)):
+            words = [w for w in re.split(r"[\W_]+", _plain(form)) if w]
+            whole = _squashed(form)
+            if any(
+                name in whole if len(name) >= _PART_LENGTH else _spelt(name, words)
+                for name in names
+            ):
+                return True
     return False
+
+
+def _spelt(name: str, words: list[str]) -> bool:
+    """Whether some words in a row make exactly the name: `z.q` and `z/q` say `zq`."""
+    for start in range(len(words)):
+        said = ""
+        for word in words[start:]:
+            said += word
+            if said == name:
+                return True
+            if not name.startswith(said):
+                break
+    return False
+
+
+def _decoded(text: str) -> str:
+    """Without HTML entities or percent-encoding, however many times over."""
+    while (plainer := unquote(html.unescape(text))) != text:
+        text = plainer
+    return text
+
+
+def _plain(text: str) -> str:
+    """Lowercase and without accents."""
+    decomposed = unicodedata.normalize("NFKD", text).casefold()
+    return "".join(c for c in decomposed if not unicodedata.combining(c))
 
 
 def _squashed(text: str) -> str:
     """Lowercase letters and digits without accents: `Faro_Ático` and `faro atico` match."""
-    decomposed = unicodedata.normalize("NFKD", text).casefold()
-    return "".join(c for c in decomposed if c.isalnum())
+    return "".join(c for c in _plain(text) if c.isalnum())
+
+
+def _bound(position: Position, project_id: str, platform: str | None) -> str:
+    """Ties a cursor to the query it was given for; the page size may change."""
+    asked = [*position, project_id, platform]
+    return hashlib.sha256(json.dumps(asked).encode("utf-8")).hexdigest()[:16]
+
+
+def encode_cursor(position: Position, project_id: str, platform: str | None) -> str:
+    text = json.dumps([*position, _bound(position, project_id, platform)])
+    return base64.urlsafe_b64encode(text.encode("utf-8")).decode("ascii")
+
+
+def decode_cursor(cursor: str, project_id: str, platform: str | None) -> Position | None:
+    """None if it is not one that `encode_cursor` gives for this query."""
+    if len(cursor) > _CURSOR_LENGTH:
+        return None
+    try:
+        text = base64.b64decode(cursor.encode("ascii"), altchars=b"-_", validate=True)
+        rank, owner, file, bound = json.loads(text)
+    except (ValueError, TypeError, RecursionError):
+        return None
+    if type(rank) is not int or not isinstance(owner, str) or not isinstance(file, str):
+        return None
+    position = rank, owner, file
+    return position if bound == _bound(position, project_id, platform) else None
