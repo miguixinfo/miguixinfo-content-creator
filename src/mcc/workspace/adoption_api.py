@@ -56,12 +56,15 @@ def adopt_measurements(
     account_id: str,
     date: str,
     slug: str,
+    source: str,
     rows: Sequence[Mapping[str, Any]],
     *,
     request_id: str,
     dry_run: bool,
 ) -> AdoptedMeasurements | None:
-    return adoption().measurements(project_id, account_id, date, slug, rows, request_id, dry_run)
+    return adoption().measurements(
+        project_id, account_id, date, slug, source, rows, request_id, dry_run
+    )
 
 
 def record_knowledge(

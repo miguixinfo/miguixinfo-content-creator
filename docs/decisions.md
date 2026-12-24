@@ -392,7 +392,11 @@ Con esas cifras se ajusta la espera de AD-14.
   - Sin fecha no hay línea (INV-9): una medición sin `dia`, de una ficha sin `publicado` o fechada en el futuro queda
     fuera con su motivo y entra en una importación posterior si la ficha se corrige. E03-REQ-07.5 (`null` con motivo)
     vale para las cifras, `window_day` y `publication_id`.
-  - Una medición se reconoce por su ficha, su `dia` y cuántas de ese `dia` van antes. Si cambia cualquier campo de la
-    línea que saldría ahora (también la fecha de publicación), se conserva la guardada.
-  - Si otra fuente (`mcc`, E05) ya midió ese día, la antigua no se añade: sale en `measured_by_mcc`.
+  - Entre las de una ficha y un `dia`, primero se emparejan las líneas idénticas, estén donde estén; solo las
+    restantes se emparejan por orden y salen en `source_changed` (se conserva la guardada, también si lo que cambia es
+    la fecha de publicación). Las que sobran en el origen se añaden; las que sobran en el almacén, en
+    `removed_at_source`.
+  - La antigua no se añade solo si otra fuente (`mcc`, E05) tiene ese día todas las cifras que trae (y alguna): sale en
+    `measured_by_mcc` con su aviso. Si le falta alguna, se añade detrás. `brain compare` toma, a igual distancia del
+    día 7, la primera línea que tiene la métrica: la de `mcc` si la tiene, y si no, la antigua.
   - Las fichas sin nicho quedan fuera (`no_niche`): no se supone que sean del nicho del proyecto.

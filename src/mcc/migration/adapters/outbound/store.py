@@ -57,13 +57,21 @@ class WorkspaceStore:
         project_id: str,
         account_id: str,
         stem: str,
+        source: str,
         rows: Sequence[Mapping[str, Any]],
         request_id: str,
         dry_run: bool,
     ) -> AdoptedMeasurements | None:
         date, slug = stem[:10].replace("-", ""), stem[11:]
         return adopt_measurements(
-            project_id, account_id, date, slug, rows, request_id=request_id, dry_run=dry_run
+            project_id,
+            account_id,
+            date,
+            slug,
+            source,
+            rows,
+            request_id=request_id,
+            dry_run=dry_run,
         )
 
 

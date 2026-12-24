@@ -260,13 +260,16 @@ Importación de las mediciones antiguas (historia 3.4). Cada `mediciones[]` de u
 `videos/<v>/metrics/<account_id>.jsonl` (campos de «Medición», en E05) con `source` = la ficha, `publication_id: null`
 y `fetched_at` = publicación más `dia`, a las 00:00 de Madrid. Lo guardado no se reescribe.
 
-- La línea de `videos[]` de una ficha con mediciones añade `measurements`: `added`, `unchanged`, `changed[]` y
-  `measured_by_mcc[]` (días), `excluded[]` (`index` en la ficha, o `null` si es toda la lista; `reason`) e `invalid[]`
-  (`index` y `field`, el nombre antiguo; la cifra queda en `null`). Nunca el valor.
+- La línea de `videos[]` de una ficha con mediciones añade `measurements`: `added`, `unchanged`, `source_changed[]`,
+  `removed_at_source[]` y `measured_by_mcc[]` (días), `excluded[]` (`index` en la ficha, o `null` si es toda la lista;
+  `reason`), `invalid[]` (`index` y `field`, el nombre antiguo; la cifra queda en `null`) y `unknown_fields[]` (`index`
+  y `field`; un nombre que parece una credencial sale como `[oculto]`). Nunca el valor. La línea de una ficha excluida
+  cuenta sus mediciones en `excluded[]` con el motivo de la ficha.
 - Motivos: `invalid_record`, `no_age`, `invalid_age`, `no_publication_date`, `future_date`, `invalid_field` (la lista),
   `other_niche`, `no_niche`, `video_not_imported` y, si no se puede añadir, el código del error (cuenta en `failures`;
   una línea guardada ilegible da `MANIFEST_INVALID`).
-- Avisos: `RECORD_EXCLUDED` (por ficha y motivo) y `MEASUREMENT_CHANGED`. Con `--dry-run`, `plan.creates` incluye los
+- Avisos: `RECORD_EXCLUDED` (por ficha y motivo, y uno por cada medición de `measured_by_mcc`) y
+  `MEASUREMENT_CHANGED` (cambiadas o retiradas en el origen). Con `--dry-run`, `plan.creates` incluye los
   archivos de mediciones de los vídeos nuevos.
 - Evento nuevo: `video.measurements_imported` (`from` y `to`: cuántas líneas de esa ficha había y hay; `source`: la
   ficha). `mcc.workspace.adoption_api` suma `adopt_measurements`.

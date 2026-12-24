@@ -1,15 +1,19 @@
 """E03-REQ-07.3 to 07.6: `mcc migrate legacy` brings the measurements of each card."""
 
 import json
+import random
 import shutil
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from mcc.cli.api import create_app, execute
+from mcc.workspace.adoption_api import adopt_measurements
 from tests.support import legacy
 from tests.support.brain import Sandbox, sandbox, snapshot
 from tests.support.legacy_compare import comparar
+from tests.unit.test_brain_compare import random_cards
 
 PROJECT = "cuenta-inventada"
 
@@ -86,7 +90,7 @@ def test_import_is_idempotent_and_never_rewrites(box: Sandbox, source: Path) -> 
     assert [row["views"] for row in measured(box, legacy.PUBLISHED)] == [4, 9, 90]
     assert "MEASUREMENT_CHANGED" in [w["code"] for w in third["warnings"]]
     entry = next(v for v in third["data"]["videos"] if legacy.PUBLISHED in v["source"])
-    assert (entry["measurements"]["added"], entry["measurements"]["changed"]) == (1, [7])
+    assert (entry["measurements"]["added"], entry["measurements"]["source_changed"]) == (1, [7])
 
 
 def test_another_niche_is_left_out_and_the_result_is_that_of_the_legacy(
@@ -281,3 +285,209 @@ def test_a_card_without_niche_and_one_whose_video_clashes_say_so(
         {"index": 1, "reason": "no_age"},
     ]
     assert [row["age_days"] for row in measured(box, legacy.PUBLISHED)] == [2, 7]
+
+
+def views(box: Sandbox, stem: str) -> list[Any]:
+    return [row["views"] for row in measured(box, stem)]
+
+
+def of_day_seven(*figures: int) -> list[dict[str, Any]]:
+    return [{"dia": 7, "vistas": figure} for figure in figures]
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (of_day_seven(5), of_day_seven(6, 5)),
+        ([{"dia": "7", "vistas": 6}, *of_day_seven(5)], of_day_seven(6, 5)),
+    ],
+    ids=["inserted-before", "corrected-before"],
+)
+def test_one_of_the_same_day_is_neither_lost_nor_doubled(
+    box: Sandbox, source: Path, before: list[Any], after: list[Any]
+) -> None:
+    change(source, legacy.QUEUED, mediciones=before)
+    migrate(box, source)
+    change(source, legacy.QUEUED, mediciones=after)
+
+    document = migrate(box, source)
+
+    assert views(box, legacy.QUEUED) == [5, 6]
+    report = entry_of(document, legacy.QUEUED)["measurements"]
+    assert (report["added"], report["unchanged"], report["source_changed"]) == (1, 1, [])
+
+
+def test_reordering_the_source_changes_nothing(box: Sandbox, source: Path) -> None:
+    change(source, legacy.QUEUED, mediciones=of_day_seven(5, 6, 7))
+    migrate(box, source)
+    stored = measured(box, legacy.QUEUED)
+    change(source, legacy.QUEUED, mediciones=of_day_seven(7, 5, 6))
+
+    document = migrate(box, source)
+
+    assert measured(box, legacy.QUEUED) == stored
+    assert document["data"]["changed"] is False
+    assert entry_of(document, legacy.QUEUED)["measurements"]["source_changed"] == []
+
+
+def test_what_the_source_no_longer_has_stays_and_is_said(box: Sandbox, source: Path) -> None:
+    migrate(box, source)
+    change(source, legacy.QUEUED, mediciones=[])
+    change(source, legacy.PUBLISHED, mediciones=[{"dia": 2, "vistas": 4}])
+
+    document = migrate(box, source)
+
+    assert (views(box, legacy.PUBLISHED), views(box, legacy.QUEUED)) == ([4, 9], [5])
+    for stem in (legacy.PUBLISHED, legacy.QUEUED):
+        assert entry_of(document, stem)["measurements"]["removed_at_source"] == [7]
+        assert any(
+            w["code"] == "MEASUREMENT_CHANGED" and stem in w["message"]
+            for w in document["warnings"]
+        )
+
+
+def own_line(**figures: Any) -> str:
+    line = {"source": "api", "fetched_at": "2026-03-10T00:00:00+01:00", "age_days": 7}
+    return json.dumps(line | {"views": None} | figures)
+
+
+def measure_with_mcc(box: Sandbox, stem: str, line: str) -> None:
+    folder = box.store / "projects" / PROJECT / "videos" / stem.replace("-", "", 2) / "metrics"
+    folder.mkdir()
+    (folder / f"instagram-{PROJECT}.jsonl").write_text(line + "\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [own_line(), own_line(likes=3)],
+    ids=["no-figures", "other-figures"],
+)
+def test_a_figure_that_mcc_lacks_is_not_dropped(box: Sandbox, source: Path, line: str) -> None:
+    change(source, legacy.QUEUED, mediciones=[])
+    migrate(box, source)
+    measure_with_mcc(box, legacy.QUEUED, line)
+    change(source, legacy.QUEUED, mediciones=of_day_seven(900))
+
+    first = migrate(box, source)
+    again = migrate(box, source)
+
+    assert views(box, legacy.QUEUED) == [None, 900]
+    assert entry_of(first, legacy.QUEUED)["measurements"]["measured_by_mcc"] == []
+    assert again["data"]["changed"] is False
+    options = compare(box, PROJECT)["data"]["groups"][0]["options"]
+    # With the 9 of the published video, the median of both is that of 9 and 900.
+    assert [(o["count"], o["median"]) for o in options] == [(2, 454.5)]
+
+
+def test_each_dropped_measurement_is_warned(box: Sandbox, source: Path) -> None:
+    change(source, legacy.QUEUED, mediciones=[])
+    migrate(box, source)
+    measure_with_mcc(box, legacy.QUEUED, own_line(views=50))
+    change(source, legacy.QUEUED, mediciones=of_day_seven(900, 901))
+
+    document = migrate(box, source)
+
+    assert views(box, legacy.QUEUED) == [50]
+    said = [w for w in document["warnings"] if "measured_by_mcc" in w["message"]]
+    assert len(said) == 2 and all(legacy.QUEUED in w["message"] for w in said)
+
+
+@pytest.mark.parametrize(
+    ("changes", "reason"),
+    [({"red": "youtube"}, "other_network"), ({"titulo": ""}, "missing_field")],
+)
+def test_the_measurements_of_a_card_left_out_are_counted(
+    box: Sandbox, source: Path, changes: dict[str, Any], reason: str
+) -> None:
+    change(source, legacy.QUEUED, mediciones=of_day_seven(5, 6), **changes)
+
+    document = migrate(box, source)
+
+    assert entry_of(document, legacy.QUEUED)["measurements"]["excluded"] == [
+        {"index": 0, "reason": reason},
+        {"index": 1, "reason": reason},
+    ]
+    assert any(f"(mediciones): {reason} (2)" in w["message"] for w in document["warnings"])
+
+
+def test_unknown_fields_are_reported_without_secrets(box: Sandbox, source: Path) -> None:
+    # Built in two pieces for the secret scanner.
+    credential = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+    item = {"dia": 7, "vistas": 5, "impresiones": credential, credential: 1}
+    change(source, legacy.QUEUED, mediciones=[item])
+
+    document = migrate(box, source)
+
+    assert entry_of(document, legacy.QUEUED)["measurements"]["unknown_fields"] == [
+        {"index": 0, "field": "impresiones"},
+        {"index": 0, "field": "[oculto]"},
+    ]
+    assert any("unknown_field (2)" in w["message"] for w in document["warnings"])
+    assert credential not in json.dumps(document)
+
+
+def test_a_video_that_was_not_adopted_from_the_card_gets_nothing(
+    box: Sandbox, source: Path
+) -> None:
+    migrate(box, source)
+    before = snapshot(box.store / "projects" / PROJECT / "videos")
+    other = "cerebro/videos/2026-03-04-otra.json"
+    row = measured(box, legacy.QUEUED)[0] | {"source": other, "age_days": 8}
+
+    found = adopt_measurements(
+        PROJECT,
+        f"instagram-{PROJECT}",
+        "20260304",
+        "dos-faros",
+        other,
+        [row],
+        request_id="prueba",
+        dry_run=False,
+    )
+
+    assert found is None
+    assert snapshot(box.store / "projects" / PROJECT / "videos") == before
+
+
+def test_compare_in_text_says_each_warning_once(box: Sandbox, source: Path) -> None:
+    migrate(box, source)
+    stem = legacy.QUEUED.replace("-", "", 2)
+    folder = box.store / "projects" / PROJECT / "videos" / stem / "metrics"
+    (folder / f"instagram-{PROJECT}.jsonl").write_text("{roto\n", encoding="utf-8")
+    box.capsys.readouterr()
+
+    order = ("brain", "compare", "hook", "--project", PROJECT, "--human")
+    assert execute(create_app(), order) == 0
+
+    assert box.capsys.readouterr().out.count("(unreadable_line)") == 1
+
+
+def test_the_import_keeps_the_result_of_the_legacy(
+    box: Sandbox, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chance = random.Random(34)
+    seen = 0
+    for number in range(50):
+        monkeypatch.setenv("MCC_CONTENT_ROOT", str(tmp_path.resolve() / f"store-{number}"))
+        (tmp_path / f"store-{number}").mkdir()
+        folder = tmp_path.resolve() / f"antiguo-{number}"
+        legacy.write(folder, "diario/RUTINA.md", legacy.ROUTINE)
+        cards = [legacy.card("v", **card) for card in random_cards(chance)[:8]]
+        cards = cards or [legacy.card("v")]
+        for position, data in enumerate(cards):
+            legacy.write(folder, f"cerebro/videos/2026-03-01-v{position:02}.json", data)
+        migrate(box, folder)
+        field, theirs = chance.choice([("format", "formato"), ("hook", "gancho")])
+        metric, metrica = chance.choice([("views", "vistas"), ("likes", "me_gusta")])
+        order = ("brain", "compare", field, "--project", PROJECT, "--metric", metric)
+        exit_code, document = box.run(*order)
+        assert exit_code == 0, document
+        groups = {g["length_class"]: g for g in document["data"]["groups"]}
+        for length_class in ("short", "largo"):
+            expected, unmeasured = comparar(cards, theirs, metrica, "instagram", length_class)
+            group = groups.get(length_class, {"options": [], "unmeasured": 0})
+            keys = ("value", "median", "count", "min", "max")
+            assert [tuple(r[k] for k in keys) for r in group["options"]] == expected
+            assert group["unmeasured"] == unmeasured
+            seen += len(expected)
+    assert seen > 50

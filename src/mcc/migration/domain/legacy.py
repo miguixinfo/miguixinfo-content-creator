@@ -13,6 +13,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Final
 from zoneinfo import ZoneInfo
 
+from mcc.shared.domain.secrets import REDACTED
 from mcc.shared.domain.secrets import looks_secret_strict as looks_secret
 
 ROUTINE: Final = "diario/RUTINA.md"
@@ -264,6 +265,8 @@ class Measurements:
     excluded: list[dict[str, Any]]
     # `index` and legacy `field` of the figures of a row that were not taken.
     invalid: list[dict[str, Any]]
+    # `index` and name of the fields that are not taken; a name like a secret is hidden.
+    unknown: list[dict[str, Any]]
 
 
 def measurements(card_: Card, today: date) -> Measurements:
@@ -272,7 +275,7 @@ def measurements(card_: Card, today: date) -> Measurements:
     Nothing is made up: one without a date is no fact and is left out (INV-9); a figure that
     is missing or is no sensible number is `null` with its reason.
     """
-    result = Measurements([], [], [])
+    result = Measurements([], [], [], [])
     found = card_.measured
     if found is None:
         return result
@@ -286,12 +289,27 @@ def measurements(card_: Card, today: date) -> Measurements:
             result.excluded.append({"index": index, "reason": error.reason})
             continue
         result.rows.append(row)
+        result.unknown.extend(
+            {"index": index, "field": REDACTED if looks_secret(name) else name[:_SLUG_LENGTH]}
+            for name in item
+            if name != "dia" and name not in _METRICS
+        )
         result.invalid.extend(
             {"index": index, "field": theirs}
             for theirs, ours in _METRICS.items()
             if row["missing"].get(ours) == "invalid_value"
         )
     return result
+
+
+def left_out(data: object, reason: str) -> list[dict[str, Any]]:
+    """The measurements of a card that did not come in: one entry each, without values."""
+    found = data.get("mediciones") if isinstance(data, dict) else None
+    if found is None or found == []:
+        return []
+    if not isinstance(found, list) or len(found) > _MAX_MEASUREMENTS:
+        return [{"index": None, "reason": reason}]
+    return [{"index": index, "reason": reason} for index in range(len(found))]
 
 
 def _measurement(card_: Card, item: object, today: date) -> dict[str, Any]:

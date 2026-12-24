@@ -241,6 +241,7 @@ class Adoption:
         account_id: str,
         date: str,
         slug: str,
+        source: str,
         rows: Sequence[Mapping[str, Any]],
         request_id: str,
         dry_run: bool,
@@ -259,12 +260,14 @@ class Adoption:
             if not dry_run:
                 locks.enter_context(self.projects.lock(settings, project_store.path(PROJECT_FILE)))
             video = folder.read(VIDEO_FILE)
-            source = rows[0]["source"]
             if video is None or (video.get("legacy") or {}).get("source") != source:
                 return None
             previous = manifests.metrics(project_id, name, account_id)
-            appended = adoption.append_measurements(previous, rows)
+            appended = adoption.append_measurements(previous, source, rows)
             if appended is None:
+                # With nothing to add, a broken file stops nothing.
+                if not rows:
+                    return adoption.AdoptedMeasurements()
                 path = f"{folder.path(METRICS)}/{account_id}.jsonl"
                 raise CommandError(
                     MANIFEST_INVALID,
@@ -272,10 +275,8 @@ class Adoption:
                     "Corrige la línea rota; mcc no la ha cambiado.",
                     details={"path": path},
                 )
-            found = adoption.AdoptedMeasurements(
-                appended.added, appended.changed, appended.measured_by_mcc
-            )
-            if not appended.added or dry_run:
+            found = appended.found
+            if not found.added or dry_run:
                 return found
             written = manifests.write_metrics(
                 project_id, name, account_id, appended.content, previous
@@ -288,7 +289,7 @@ class Adoption:
                     request_id,
                     adoption.MEASUREMENTS_IMPORTED,
                     video["id"],
-                    (str(appended.before), str(appended.before + appended.added)),
+                    (str(appended.before), str(appended.before + found.added)),
                     source,
                 )
         return replace(found, synced=written.synced, history_recorded=recorded)
