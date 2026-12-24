@@ -6,11 +6,15 @@ from typing import Annotated
 import typer
 
 from mcc.shared.api import Actor, CommandResult
+from mcc.workspace.application.permissions import Order
+from mcc.workspace.domain.permissions import Mode
 from mcc.workspace.domain.project import DEFAULT_LANGUAGE, Kind, NewProject, Status
 
 ProjectId = Annotated[str, typer.Argument(help="Identificador en kebab-case.")]
 # The options that every change of state takes.
 Author = Annotated[Actor, typer.Option("--actor", help="Quién pide el cambio.")]
+AccountId = Annotated[str, typer.Argument(help="Identificador de la cuenta.")]
+Source = Annotated[str, typer.Option("--source", help="Mensaje de Miguel que lo decide.")]
 DryRun = Annotated[bool, typer.Option("--dry-run", help="Muestra el cambio sin escribir.")]
 
 
@@ -20,6 +24,9 @@ def project_app(
     show: Callable[[str], CommandResult],
     validate: Callable[[str | None], CommandResult],
     change: Callable[[str, Status, Actor, str, bool], CommandResult],
+    add_account: Callable[[Order, str], CommandResult],
+    authorize: Callable[[Order, str, Mode | None, list[str], bool, str], CommandResult],
+    set_budget: Callable[[Order, str, str, float, float, str], CommandResult],
 ) -> typer.Typer:
     app = typer.Typer(rich_markup_mode=None, help="Proyectos del almacén.")
 
@@ -94,6 +101,55 @@ def project_app(
     ) -> CommandResult:
         """Archiva un proyecto sin borrar nada; no se puede deshacer."""
         return change(project_id, Status.ARCHIVED, actor, _request_id(context), dry_run)
+
+    @app.command("add-account")
+    def add_account_command(
+        context: typer.Context,
+        project_id: ProjectId,
+        account_id: AccountId,
+        actor: Author = Actor.AGENT,
+        dry_run: DryRun = False,
+    ) -> CommandResult:
+        """Asocia una cuenta en la que el proyecto publica."""
+        order = Order(project_id, actor, _request_id(context), dry_run)
+        return add_account(order, account_id)
+
+    @app.command("authorize")
+    def authorize_command(
+        context: typer.Context,
+        project_id: ProjectId,
+        account_id: AccountId,
+        source: Source,
+        mode: Annotated[Mode | None, typer.Option("--mode", help="Alcance del permiso.")] = None,
+        formats: Annotated[
+            list[str] | None,
+            typer.Option("--format", help="Formato que cubre; repetible. Si falta, todos."),
+        ] = None,
+        revoking: Annotated[
+            bool, typer.Option("--revoke", help="Retira la autorización vigente.")
+        ] = False,
+        actor: Author = Actor.AGENT,
+        dry_run: DryRun = False,
+    ) -> CommandResult:
+        """Registra o retira la autorización de Miguel para publicar en una cuenta."""
+        order = Order(project_id, actor, _request_id(context), dry_run)
+        return authorize(order, account_id, mode, formats or [], revoking, source)
+
+    @app.command("set-budget")
+    def set_budget_command(
+        context: typer.Context,
+        project_id: ProjectId,
+        provider: Annotated[str, typer.Option("--provider", help="Servicio.")],
+        unit: Annotated[str, typer.Option("--unit", help="Unidad, como credits o usd.")],
+        daily: Annotated[float, typer.Option("--daily", help="Tope al día.")],
+        monthly: Annotated[float, typer.Option("--monthly", help="Tope al mes.")],
+        source: Source,
+        actor: Author = Actor.AGENT,
+        dry_run: DryRun = False,
+    ) -> CommandResult:
+        """Registra el tope de gasto de un servicio."""
+        order = Order(project_id, actor, _request_id(context), dry_run)
+        return set_budget(order, provider, unit, daily, monthly, source)
 
     return app
 

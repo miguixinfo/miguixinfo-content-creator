@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "PublishingModel": {
+      "additionalProperties": true,
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "runner": {
+          "enum": [
+            "cloud",
+            "local"
+          ],
+          "title": "Runner",
+          "type": "string"
+        },
+        "max_per_day": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max Per Day"
+        },
+        "stale_after_h": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Stale After H"
+        },
+        "slots": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Slots",
+          "type": "array"
+        },
+        "reserve_after": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reserve After"
+        }
+      },
+      "required": [
+        "enabled",
+        "runner",
+        "max_per_day",
+        "stale_after_h",
+        "slots",
+        "reserve_after"
+      ],
+      "title": "PublishingModel",
+      "type": "object"
+    }
+  },
+  "additionalProperties": true,
+  "description": "`account.yaml`: a profile on a network and the name of its credential.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "account_id": {
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "title": "Account Id",
+      "type": "string"
+    },
+    "platform": {
+      "enum": [
+        "instagram",
+        "youtube"
+      ],
+      "title": "Platform",
+      "type": "string"
+    },
+    "handle": {
+      "minLength": 1,
+      "title": "Handle",
+      "type": "string"
+    },
+    "timezone": {
+      "minLength": 1,
+      "title": "Timezone",
+      "type": "string"
+    },
+    "credential_ref": {
+      "maxLength": 48,
+      "pattern": "^[a-z][a-z0-9]{0,15}(-[a-z0-9]{1,16})*$",
+      "title": "Credential Ref",
+      "type": "string"
+    },
+    "credential_status": {
+      "enum": [
+        "valid",
+        "invalid",
+        "unknown"
+      ],
+      "title": "Credential Status",
+      "type": "string"
+    },
+    "publishing": {
+      "$ref": "#/$defs/PublishingModel"
+    }
+  },
+  "required": [
+    "schema_version",
+    "account_id",
+    "platform",
+    "handle",
+    "timezone",
+    "credential_ref",
+    "credential_status",
+    "publishing"
+  ],
+  "title": "AccountModel",
+  "type": "object"
+}

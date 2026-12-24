@@ -66,6 +66,31 @@ posteriores están en
   - `mcc.workspace.api.can_send` responde si un proyecto puede enviar; si no lo puede leer, lanza el error en vez
     de permitirlo. Cualquier cosa llamada `PAUSE` en la raíz pausa, y también no poder comprobarlo.
 
+- 2026-12-24 — Historia 2.5, cuentas y permisos:
+  - Órdenes: `mcc account create <account_id> --platform --handle --timezone --credential-ref [--runner]` y
+    `account show`; `mcc project add-account`, `authorize <proyecto> <cuenta> --mode … [--format …] --source` (o
+    `--revoke --source`) y `set-budget --provider --unit --daily --monthly --source`. Todas admiten `--dry-run`.
+    `add-account`, `set-budget` y `authorize --revoke` están pendientes de que el arquitecto las confirme en
+    contracts-outline.md. No hay orden para desasociar una cuenta ni para activar la publicación.
+  - Una cuenta nace con `runner: local` (salvo `--runner`), `credential_status: unknown` y sin límites ni horas.
+    `account show` solo devuelve los campos que conoce.
+  - Un nombre de credencial es kebab-case que empieza por letra, con palabras de hasta 16 caracteres, 48 en total y
+    como mucho 8 cifras: así no pasan claves, tokens ni UUID. Lo rechazado no se repite en ninguna salida.
+  - `granted_by` y `authorized_by` son siempre `owner`; quién dio la orden queda en el `actor` del evento, y el
+    origen en un campo nuevo y opcional `source` del evento. Tipos: `authorization.granted`,
+    `authorization.revoked` y `budget.approved`. Asociar una cuenta no anota evento: no concede nada.
+  - Hay una sola autorización vigente por cuenta: una nueva retira la anterior, que se conserva. `--revoke` retira
+    la de la cuenta entera. `scope` son los formatos que cubre; sin `--format` es `["*"]`, y vacío no vale. Si a
+    mano quedan dos vigentes y discrepan, se pide aprobación.
+  - Un tope exige `--daily` y `--monthly` (cero o más) y sustituye al anterior del mismo servicio y unidad.
+  - Las entradas de `authorizations[]` y `budgets[]` no admiten campos desconocidos, al contrario que el resto del
+    manifiesto: uno de una versión futura podría restringir el permiso. `schema_version` sigue en 1 porque hasta
+    ahora ninguna orden escribía entradas.
+  - La fachada ofrece `publishing_approval` y `spending_limit`. Ante cualquier manifiesto ilegible o no válido, o
+    una cuenta no asociada, lanzan el error en vez de permitir. Sin tope, el gasto es 0.
+  - Códigos nuevos: `INVALID_TIMEZONE` e `INVALID_CREDENTIAL_REF` (salida 3), `ACCOUNT_NOT_FOUND` y
+    `ACCOUNT_NOT_LINKED` (4).
+
 ## Resultados de spikes
 
 Cada spike añade aquí su fecha, lo que se probó, el resultado y la decisión que sale de él.

@@ -90,6 +90,8 @@ class Manifests(Protocol):
 
     def project(self, project_id: str) -> ManifestStore: ...
 
+    def account(self, account_id: str) -> ManifestStore: ...
+
     def project_ids(self) -> list[str]:
         """The folders that hold a project manifest, in order."""
         ...
@@ -242,6 +244,10 @@ class Projects:
     def open_project(self, project_id: str, writes: bool) -> tuple[Manifests, dict[str, Setting]]:
         """For an order about one project: its identifier and the store, both checked."""
         _require_identifier(project_id)
+        return self._open_checked(writes)
+
+    def open_store(self, writes: bool) -> tuple[Manifests, dict[str, Setting]]:
+        """For an order about what the store shares, such as an account."""
         return self._open_checked(writes)
 
     def lock(self, settings: Mapping[str, Setting], key: str) -> AbstractContextManager[None]:

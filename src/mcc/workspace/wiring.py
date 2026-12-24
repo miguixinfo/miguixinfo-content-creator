@@ -11,6 +11,7 @@ from typing import Any
 import typer
 
 from mcc.shared.api import Actor, CommandResult, HealthCheck, InstallHint, SchemaDocument
+from mcc.workspace.adapters.inbound.account_commands import account_app
 from mcc.workspace.adapters.inbound.config_commands import config_app
 from mcc.workspace.adapters.inbound.project_commands import project_app
 from mcc.workspace.adapters.outbound.events import FileEventLog
@@ -22,20 +23,31 @@ from mcc.workspace.adapters.outbound.machine import (
     repositories_of,
 )
 from mcc.workspace.adapters.outbound.manifests import FileManifests, manifest_schemas
+from mcc.workspace.application.accounts import Accounts
 from mcc.workspace.application.config import StoreCheck, Workspace, show_config
+from mcc.workspace.application.permissions import Order, Permissions
 from mcc.workspace.application.projects import Projects
 from mcc.workspace.application.status import ProjectStatus, SendStatus
 from mcc.workspace.domain.config import default_folders
+from mcc.workspace.domain.permissions import (
+    Mode,
+    NewAccount,
+    PublishingApproval,
+    SpendingLimit,
+)
 from mcc.workspace.domain.project import NewProject, Status, store_document, ulid
 
 CONFIG_FILE = Path(".config/mcc/config.toml")
 
 __all__ = [
+    "account_commands",
     "can_send",
     "config_commands",
     "contract_documents",
     "health_checks",
     "project_commands",
+    "publishing_approval",
+    "spending_limit",
 ]
 
 
@@ -70,8 +82,32 @@ def _project_status() -> ProjectStatus:
     return ProjectStatus(_projects(), FileEventLog, _new_event_id, _now)
 
 
+def _permissions() -> Permissions:
+    return Permissions(_projects(), FileEventLog, _new_event_id, _now)
+
+
 def can_send(project_id: str) -> SendStatus:
     return _project_status().can_send(project_id)
+
+
+def publishing_approval(
+    project_id: str, account_id: str, video_format: str | None = None
+) -> PublishingApproval:
+    return _permissions().publishing_approval(project_id, account_id, video_format)
+
+
+def spending_limit(project_id: str, provider: str, unit: str) -> SpendingLimit:
+    return _permissions().spending_limit(project_id, provider, unit)
+
+
+def account_commands() -> typer.Typer:
+    def create(new: NewAccount, dry_run: bool) -> CommandResult:
+        return Accounts(_projects()).create(new, dry_run)
+
+    def show(account_id: str) -> CommandResult:
+        return Accounts(_projects()).show(account_id)
+
+    return account_app(create, show)
 
 
 def project_commands() -> typer.Typer:
@@ -93,7 +129,25 @@ def project_commands() -> typer.Typer:
     ) -> CommandResult:
         return _project_status().change(project_id, target, actor, request_id, dry_run)
 
-    return project_app(create, list_all, show, validate, change)
+    def add_account(order: Order, account_id: str) -> CommandResult:
+        return _permissions().add_account(order, account_id)
+
+    def authorize(
+        order: Order,
+        account_id: str,
+        mode: Mode | None,
+        formats: list[str],
+        revoking: bool,
+        source: str,
+    ) -> CommandResult:
+        return _permissions().authorize(order, account_id, mode, formats, revoking, source)
+
+    def set_budget(
+        order: Order, provider: str, unit: str, daily: float, monthly: float, source: str
+    ) -> CommandResult:
+        return _permissions().set_budget(order, provider, unit, daily, monthly, source)
+
+    return project_app(create, list_all, show, validate, change, add_account, authorize, set_budget)
 
 
 def _new_store() -> dict[str, Any]:

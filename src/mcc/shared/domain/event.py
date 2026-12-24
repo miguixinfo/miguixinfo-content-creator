@@ -26,3 +26,5 @@ class Event:
     to_state: str
     request_id: str
     reason: str | None = None
+    # Where the decision came from, for a change of permissions.
+    source: str | None = None
