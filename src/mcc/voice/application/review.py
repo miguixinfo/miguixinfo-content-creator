@@ -8,10 +8,25 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any
 
-from mcc.shared.api import MANIFEST_INVALID, TAKE_NOT_FOUND, CommandError, CommandResult
+from mcc.shared.api import (
+    MANIFEST_INVALID,
+    REVIEW_UNAVAILABLE,
+    SCRIPT_INVALID,
+    TAKE_NOT_FOUND,
+    CommandError,
+    CommandResult,
+)
 from mcc.voice.application.ports import AudioEngine, TakeFolder, TakeReviewer
 from mcc.voice.application.scripts import ScriptSource
-from mcc.voice.domain.review import REVIEW_RATE, Finding, Review, review, seed_of
+from mcc.voice.domain.review import (
+    REVIEW_RATE,
+    Finding,
+    Review,
+    review,
+    seed_of,
+    unwritable,
+    words,
+)
 from mcc.voice.domain.timings import TAIL_S, Phrase, Timings
 
 TIMINGS_NAME = "timings.json"
@@ -36,7 +51,23 @@ class Reviewers:
     ) -> Review:
         heard = self.audio.listen(wav)
         model = self.reviewer.require()
-        findings = review(phrases, heard, self.reviewer.hear)
+        deaf = True
+
+        def hear(cut: bytes) -> str:
+            nonlocal deaf
+            said = self.reviewer.hear(cut)
+            deaf = deaf and not words(said)
+            return said
+
+        findings = review(phrases, heard, hear)
+        # A recogniser that writes nothing would fail every take, and each one is paid.
+        if deaf:
+            raise CommandError(
+                REVIEW_UNAVAILABLE,
+                f"No se puede revisar la voz: el reconocedor no ha oído nada en ningún corte "
+                f"de la toma {take}.",
+                "Compruébalo con `mcc doctor --profile studio` y escucha el audio.",
+            )
         return Review(take, seed, findings, model.name, model.sha256)
 
 
@@ -76,6 +107,16 @@ class ReviewTake:
                 details={"path": base},
             )
         times = self.read_timings(f"{base}/{TIMINGS_NAME}", written)
+        # A take made before the script refused them: it would never pass.
+        for phrase in times.phrases:
+            if unwritable(phrase.text):
+                raise CommandError(
+                    SCRIPT_INVALID,
+                    f"La frase «{phrase.text}» tiene cifras o letras que el revisor de voz no "
+                    "puede escribir; escríbelas con letras, como se dicen.",
+                    "Corrige el guion y rehaz la voz con `mcc voice take --execute`.",
+                    details={"path": f"{base}/{TIMINGS_NAME}", "phrase": phrase.index},
+                )
         seconds = len(self.reviewers.audio.listen(wav)) / 4 / REVIEW_RATE
         if abs(seconds + TAIL_S - times.duration_s) > _SAME_LENGTH_S:
             raise CommandError(

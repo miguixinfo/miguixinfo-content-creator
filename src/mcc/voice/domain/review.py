@@ -39,6 +39,9 @@ _WINDOW: Final = 160
 _WINDOW_S: Final = 0.01
 _QUIET: Final = 0.03
 _SEED_RANGE: Final = 2**32
+# Every character of the `tokens.txt` of the pinned model (its SHA-256 is in the sherpa
+# adapter; a `live` test compares both). There are no digits.
+MODEL_ALPHABET: Final = ",.?¿ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzÁÉÍÑÓÚÜáéíñóúü"
 
 # What a cut of samples (32-bit floats at `REVIEW_RATE`) sounds like.
 Hear = Callable[[bytes], str]
@@ -86,6 +89,21 @@ def words(text: str) -> list[str]:
         if unicodedata.category(char) != "Mn"
     )
     return re.sub(r"[^a-z0-9 ]", " ", plain).split()
+
+
+# Its letters as they are compared.
+_WRITABLE: Final = frozenset("".join(words(MODEL_ALPHABET)))
+
+
+def unwritable(text: str) -> str:
+    """The letters and figures of a phrase that the reviewer can never hear back: a phrase
+    with any of them does not pass, whatever the voice says."""
+    found = []
+    for char in unicodedata.normalize("NFC", text):
+        plain = "".join(words(char))
+        if char.isalnum() and not (plain and _WRITABLE.issuperset(plain)):
+            found.append(char)
+    return "".join(found)
 
 
 def sound(found: Sequence[str]) -> str:

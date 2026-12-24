@@ -159,7 +159,7 @@ def test_make_hooks_installs_everything() -> None:
     lines = (ROOT / "Makefile").read_text(encoding="utf-8").split("\nhooks:\n")[1].split("\n\n")[0]
 
     assert [line.strip() for line in lines.splitlines()] == [
-        "uv sync --locked",
+        "uv sync --locked --inexact",
         "$(MAKE) gitleaks",
         "uv run --locked lefthook install",
     ]

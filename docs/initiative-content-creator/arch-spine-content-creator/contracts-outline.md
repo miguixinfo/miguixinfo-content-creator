@@ -375,7 +375,7 @@ Historia 4.4. El esquema es estricto (`schemas/script.schema.json`): sin campos 
 |---|---|
 | `schema_version` | `1` |
 | `title` | 1 a 200 caracteres |
-| `paragraphs[]` | 1 a 200, de hasta 5.000 caracteres, sin espacios en los extremos, con alguna letra o número y terminados en `.?!:,` |
+| `paragraphs[]` | 1 a 200, de hasta 5.000 caracteres, sin espacios en los extremos, con alguna letra o número y terminados en `.?!:,`; sin cifras ni letras que el revisor no puede escribir (historia 4.5) |
 | `voice.provider`, `voice_ref`, `model` | `elevenlabs`; `fernando` o `tony`; el modelo. Obligatorios |
 | `voice.settings`, `speed`, `seed`, `single_take` | Opcionales. `settings` no vacío y sin `speed`; `speed` de 0,7 a 1,2; `single_take` `false` |
 | `phrase_split`, `engine` | `v1` |
@@ -462,12 +462,14 @@ deja `voice/take-0n.wav`, y `timings.json` y `review.json` son de la última rev
 `review` (`path`, `take`, `seed`, `verdict`, `reviewer`, `model_sha256`; `null` sin `--execute`). Si ninguna pasa:
 `TAKE_REJECTED` (3), con `details.phrases` (lo que falla en la última) y `data.takes`. Sin el extra `review`, sin el
 modelo o con otra huella: `REVIEW_UNAVAILABLE` (7) antes de pagar, aunque todo esté en la caché; si el
-reconocedor falla después, el mismo código y no se pide otra toma.
+reconocedor falla después, o no oye nada en ningún corte de una toma, el mismo código y no se pide otra toma. El
+modelo no escribe cifras: un guion con ellas es `SCRIPT_INVALID` (3) antes de reservar.
 
 `mcc voice review <video_id> --project <p> [--dry-run]` escucha la toma que nombra `review.json` (sin él, la 1) con las
 frases de `timings.json` y escribe solo `review.json`; sale con 0 sea cual sea el veredicto. `data`: `changed`,
 `video_id`, `take`, `seed`, `verdict`, `findings`, `reviewer`, `model_sha256`, `path` (`null` en el ensayo, que no
-escribe). Códigos: `TAKE_NOT_FOUND` (4, sin toma), `MANIFEST_INVALID` (3, `review.json` o `timings.json` no válidos,
+escribe). Códigos: `TAKE_NOT_FOUND` (4, sin toma), `SCRIPT_INVALID` (3, frases de la
+toma con cifras o letras que el modelo no escribe), `MANIFEST_INVALID` (3, `review.json` o `timings.json` no válidos,
 un enlace o un audio que no dura lo que sus tiempos), `REVIEW_UNAVAILABLE` (7) e `INVALID_TRANSITION` (5, proyecto
 archivado, salvo en el ensayo).
 

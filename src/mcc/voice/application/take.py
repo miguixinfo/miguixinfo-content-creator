@@ -26,6 +26,7 @@ from mcc.integrations.api import estimate_credits
 from mcc.media.api import SAMPLE_RATE, AudioError, Levelled
 from mcc.shared.api import (
     INTERNAL_ERROR,
+    REVIEW_UNAVAILABLE,
     TAKE_REJECTED,
     VOICE_CACHE_INVALID,
     CommandError,
@@ -285,6 +286,11 @@ class TakeVoice:
             message = f"{message} La voz «{name}» está pagada y no guardada."
             hint = f"Pagada y no guardada; repetirla la vuelve a pagar. {copy} {hint}"
             retryable = False
+        elif run.paid and error.code == REVIEW_UNAVAILABLE:
+            message = (
+                f"{message} No se pide otra toma; en esta orden se han gastado "
+                f"{_number(run.spent)} créditos, y lo pagado queda en la caché."
+            )
         elif run.paid:
             hint = f"{hint} En esta orden ya se han gastado {_number(run.spent)} créditos."
         if warnings := _once(run.warnings):

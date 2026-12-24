@@ -49,7 +49,7 @@ Si falta una herramienta obligatoria sale con código 7 (`TOOL_MISSING`). Los ho
 aviso (`make hooks`).
 
 El modelo de `mcc voice review` (unos 430 MB de las versiones de `k2-fsa/sherpa-onnx`) y el extra `review` los
-instala `scripts/bootstrap.sh`. `make check` quita el extra; `uv sync --locked --extra review` lo recupera. La prueba
+instala `scripts/bootstrap.sh`. `make check` y `make hooks` lo conservan; un `uv sync` sin `--inexact` lo quita, y `uv sync --locked --extra review` lo recupera. La prueba
 con el modelo real queda fuera de la CI: `MCC_LIVE_VOICE=<voz.json de la caché> uv run pytest -m live -s`.
 
 La suite de Python se ejecuta además en macOS cada semana (flujo `macos-weekly`, también a mano), fuera de

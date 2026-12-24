@@ -11,11 +11,13 @@ import pytest
 
 from mcc.voice.domain.review import (
     MISMATCH,
+    MODEL_ALPHABET,
     SLOW_WORD,
     Finding,
     review,
     seed_of,
     sound,
+    unwritable,
     words,
 )
 from mcc.voice.domain.timings import Phrase
@@ -189,3 +191,21 @@ def test_a_word_added_at_an_edge_passes_by_its_context_as_in_the_current_reviewe
     assert run([phrase(0.5, 0.9, "Vale.", 0)], STEADY, "vale pues")[0][:1] != [
         (MISMATCH, 0.5, None)
     ]
+
+
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        ("Mil novecientos cincuenta y seis.", ""),
+        ("¿Qué pasó, Iñaki? ¡Pingüino, à bientôt, garçon!", ""),
+        ("En 1956.", "1956"),
+        ("El 1º, m² y ½.", "1º²½"),
+        ("Straße.", "ß"),
+    ],
+)
+def test_what_the_reviewer_cannot_write_is_found(text: str, found: str) -> None:
+    assert unwritable(text) == found
+
+
+def test_the_alphabet_of_the_model_has_no_digits() -> None:
+    assert not any(char.isdigit() for char in MODEL_ALPHABET)

@@ -428,3 +428,78 @@ def test_an_archived_project_is_only_reviewed_dry(machine: Machine, serve: Serve
     machine.ok(*review(video_id, "--dry-run"))
 
     assert tree(machine.store) == before
+
+
+# What the reviewer cannot write.
+
+
+@pytest.mark.parametrize("flags", [(), ("--execute",)], ids=["plan", "execute"])
+def test_a_figure_in_the_script_is_refused_before_anything_is_paid(
+    machine: Machine, serve: Serve, flags: tuple[str, ...]
+) -> None:
+    fake = serve()
+    video_id, _ = takes.new(machine, [TEXT, "Fue en 1956."])
+    takes.budget(machine)
+    before = tree(machine.store)
+
+    for order in (takes.take(video_id, *flags), scripts.validate(video_id)):
+        error = takes.failed(machine, 3, "SCRIPT_INVALID", *order)["error"]
+        assert "«Fue en 1956.»" in error["message"] and "con letras" in error["message"]
+        assert error["details"]["field"] == "/paragraphs/1"
+
+    assert fake.requests == [] and tree(machine.store) == before
+    assert not (machine.folder("uno") / "spend").exists()
+
+
+@pytest.mark.parametrize("flags", [(), ("--dry-run",)])
+def test_review_refuses_a_take_whose_phrases_have_figures(
+    machine: Machine, serve: Serve, flags: tuple[str, ...]
+) -> None:
+    serve()
+    video_id, folder = ready(machine)
+    machine.ok(*takes.take(video_id, "--execute"))
+    times = folder / "voice" / "timings.json"
+    times.write_text(times.read_text(encoding="utf-8").replace(TEXT, "Hola 1956."), "utf-8")
+    before = tree(machine.store)
+
+    error = takes.failed(machine, 3, "SCRIPT_INVALID", *review(video_id, *flags))["error"]
+
+    assert "«Hola 1956.»" in error["message"] and tree(machine.store) == before
+
+
+# A reviewer that hears nothing.
+
+
+@pytest.mark.parametrize("nothing", ["", " . "])
+def test_a_take_of_which_nothing_is_heard_stops_the_loop(
+    machine: Machine, serve: Serve, monkeypatch: pytest.MonkeyPatch, nothing: str
+) -> None:
+    fake = serve()
+    heard = listen(monkeypatch, nothing, nothing, nothing)
+    video_id, folder = ready(machine)
+
+    document = takes.failed(machine, 7, "REVIEW_UNAVAILABLE", *takes.take(video_id, "--execute"))
+
+    assert len(fake.requests) == 1 and set(heard.heard) == {1}
+    assert "7 créditos" in document["error"]["message"]
+    assert (document["data"]["spent_credits"], document["data"]["takes"]) == (7, [])
+    assert len(list(takes.cached(machine).iterdir())) == 1
+    assert list((folder / "voice").iterdir()) == []
+
+    again = takes.failed(machine, 7, "REVIEW_UNAVAILABLE", *takes.take(video_id, "--execute"))
+
+    assert len(fake.requests) == 1 and again["data"]["spent_credits"] == 0
+
+
+def test_review_of_which_nothing_is_heard_writes_nothing(
+    machine: Machine, serve: Serve, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    serve()
+    video_id, _ = ready(machine)
+    machine.ok(*takes.take(video_id, "--execute"))
+    listen(monkeypatch, "")
+    before = tree(machine.store)
+
+    takes.failed(machine, 7, "REVIEW_UNAVAILABLE", *review(video_id))
+
+    assert tree(machine.store) == before

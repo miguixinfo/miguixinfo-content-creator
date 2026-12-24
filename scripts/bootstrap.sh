@@ -32,7 +32,7 @@ make hooks >&2
 
 # The model that listens to the voices (`mcc voice review`): the extra and about 430 MB, from
 # GitHub, with its SHA-256 checked. Without it everything else works, so a failure only warns.
-# `make check` removes the extra again; `uv sync --locked --extra review` brings it back.
+# `make check` keeps it; a `uv sync` without `--inexact` removes it.
 if uv sync --locked --extra review >&2; then
   uv run --locked python -m scripts.review_model >&2 || echo "bootstrap: sigue sin el modelo de revisión" >&2
 else

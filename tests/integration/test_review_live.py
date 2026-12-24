@@ -12,14 +12,28 @@ from pathlib import Path
 import pytest
 
 from mcc.media.api import audio_tool
-from mcc.voice.adapters.outbound.sherpa import SherpaReviewer
+from mcc.voice.adapters.outbound.sherpa import (
+    VOCABULARY_FILE,
+    SherpaReviewer,
+    model_folder,
+)
 from mcc.voice.domain.cache import read_entry
-from mcc.voice.domain.review import MISMATCH, review
+from mcc.voice.domain.review import MISMATCH, MODEL_ALPHABET, review
 from mcc.voice.domain.script import PHRASE
 from mcc.voice.domain.timings import Take, Timings, timings, voice_track
 from mcc.workspace.api import cache_folder
 
 pytestmark = pytest.mark.live
+
+
+def test_the_recorded_alphabet_is_that_of_the_installed_model() -> None:
+    # Checks the files against their fingerprints first.
+    SherpaReviewer(cache_folder).require()
+    tokens = (model_folder(cache_folder()) / VOCABULARY_FILE).read_text(encoding="utf-8")
+    pieces = [line.rsplit(" ", 1)[0] for line in tokens.splitlines()]
+    written = {char for piece in pieces if not piece.startswith("<") for char in piece}
+
+    assert written - {"▁"} == set(MODEL_ALPHABET)
 
 
 def test_a_repetition_is_named_by_the_real_model() -> None:
