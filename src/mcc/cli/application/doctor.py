@@ -21,9 +21,9 @@ def run_doctor(checks: Sequence[HealthCheck], profile: str, system: str) -> Comm
         known = ", ".join(sorted({check.profile for check in checks}))
         raise CommandError(
             USAGE_ERROR,
-            f"No existe el perfil «{profile}».",
+            "No existe ese perfil.",
             f"Perfiles disponibles: {known}.",
-            details={"reason": f"perfil desconocido: {profile}"},
+            details={"reason": "perfil desconocido"},
         )
     report = [_report(check, system) for check in selected]
     data = {"profile": profile, "checks": report}

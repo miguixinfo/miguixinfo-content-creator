@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Final
 
-from mcc.workspace.domain.project import SCHEMA_VERSION
+from mcc.workspace.domain.project import SCHEMA_VERSION, SendBlock
 
 ACCOUNTS: Final = "accounts"
 ACCOUNT_FILE: Final = "account.yaml"
@@ -18,11 +18,15 @@ EVERY_FORMAT: Final = "*"
 # Only Miguel grants; `--source` refers to the message where the decision was given.
 GRANTOR: Final = "owner"
 
-# A credential is named, never written: short kebab-case words that start with a letter.
-CREDENTIAL_REF_PATTERN: Final = r"^[a-z][a-z0-9]{0,15}(-[a-z0-9]{1,16})*$"
-CREDENTIAL_REF_LENGTH: Final = 48
+# A credential is named, never written: the `<REF>` of `MCC_SECRET_<REF>` (AD-10).
+CREDENTIAL_REF_PATTERN: Final = r"^[A-Z][A-Z0-9]{0,15}(_[A-Z0-9]{1,16})*$"
+# A service or a unit, written one way only: two spellings would be two caps.
+SERVICE_NAME_PATTERN: Final = r"^[a-z][a-z0-9]{0,15}([-_][a-z0-9]{1,16})*$"
+NAME_LENGTH: Final = 48
 # Enough for `meta-2`; a hexadecimal key or a UUID has many more.
-CREDENTIAL_REF_DIGITS: Final = 8
+NAME_DIGITS: Final = 8
+# How keys and tokens of well-known services begin.
+_SECRET_PREFIX: Final = re.compile(r"(sk|pk|rk|ghp|gho|ghs|xox[a-z])[-_]", re.IGNORECASE)
 
 # What `account show` answers: a field written by hand might hold a secret.
 ACCOUNT_FIELDS: Final = (
@@ -60,12 +64,22 @@ class Mode(StrEnum):
     STANDING = "standing"
 
 
-def is_credential_ref(value: str) -> bool:
+def _is_name(value: str, pattern: str) -> bool:
+    """Whether it has the shape of a name and does not look like a secret."""
     return (
-        len(value) <= CREDENTIAL_REF_LENGTH
-        and re.fullmatch(CREDENTIAL_REF_PATTERN, value) is not None
-        and sum(char.isdigit() for char in value) <= CREDENTIAL_REF_DIGITS
+        len(value) <= NAME_LENGTH
+        and re.fullmatch(pattern, value) is not None
+        and sum(char.isdigit() for char in value) <= NAME_DIGITS
+        and _SECRET_PREFIX.match(value) is None
     )
+
+
+def is_credential_ref(value: str) -> bool:
+    return _is_name(value, CREDENTIAL_REF_PATTERN)
+
+
+def is_service_name(value: str) -> bool:
+    return _is_name(value, SERVICE_NAME_PATTERN)
 
 
 def is_text(value: str) -> bool:
@@ -234,25 +248,59 @@ def _amount(value: float) -> float:
     return int(value) if value == int(value) else value
 
 
+class Refusal(StrEnum):
+    """Why something is not allowed. The blocks of sending keep their own values."""
+
+    STORE_PAUSED = "store_paused"
+    PROJECT_PAUSED = "project_paused"
+    PROJECT_ARCHIVED = "project_archived"
+    ACCOUNT_DISABLED = "account_disabled"
+    CREDENTIAL_INVALID = "credential_invalid"
+    TIMEZONE_INVALID = "timezone_invalid"
+    NO_STANDING_AUTHORIZATION = "no_standing_authorization"
+    NO_BUDGET = "no_budget"
+
+
 @dataclass(frozen=True)
 class PublishingApproval:
-    """`required` is True unless a standing authorization in force covers the video."""
+    """Allowed only by a standing authorization that covers the video; else `reason` says why."""
 
-    required: bool
+    reason: Refusal | None
+
+    @property
+    def allowed(self) -> bool:
+        return self.reason is None
+
+    @property
+    def required(self) -> bool:
+        """Whether Miguel has to approve this video."""
+        return not self.allowed
 
 
 def publishing_approval(
-    project: Mapping[str, Any], account_id: str, video_format: str | None
+    project: Mapping[str, Any],
+    account: Mapping[str, Any],
+    video_format: str | None,
+    block: SendBlock | None,
+    known_timezone: bool,
 ) -> PublishingApproval:
     """INV-6.1. An unknown format is covered only by an authorization for every format."""
+    if block is not None:
+        return PublishingApproval(Refusal(block.value))
+    if not account["publishing"]["enabled"]:
+        return PublishingApproval(Refusal.ACCOUNT_DISABLED)
+    if account["credential_status"] == "invalid":
+        return PublishingApproval(Refusal.CREDENTIAL_INVALID)
+    if not known_timezone:
+        return PublishingApproval(Refusal.TIMEZONE_INVALID)
     covering = [
         e
-        for e in _in_force(project["authorizations"], account_id)
+        for e in _in_force(project["authorizations"], account["account_id"])
         if EVERY_FORMAT in e["scope"] or video_format in e["scope"]
     ]
     # Should two disagree, the one that asks Miguel wins.
     standing = bool(covering) and all(e["mode"] == Mode.STANDING for e in covering)
-    return PublishingApproval(required=not standing)
+    return PublishingApproval(None if standing else Refusal.NO_STANDING_AUTHORIZATION)
 
 
 @dataclass(frozen=True)
@@ -261,14 +309,21 @@ class SpendingLimit:
 
     daily: float = 0
     monthly: float = 0
+    reason: Refusal | None = None
 
     @property
     def allowed(self) -> bool:
         return self.daily > 0 and self.monthly > 0
 
 
-def spending_limit(project: Mapping[str, Any], provider: str, unit: str) -> SpendingLimit:
+def spending_limit(
+    project: Mapping[str, Any], provider: str, unit: str, block: SendBlock | None
+) -> SpendingLimit:
+    if block is not None:
+        return SpendingLimit(reason=Refusal(block.value))
     for entry in project["budgets"]:
         if (entry["provider"], entry["unit"]) == (provider, unit):
-            return SpendingLimit(entry["daily"], entry["monthly"])
-    return SpendingLimit()
+            daily, monthly = entry["daily"], entry["monthly"]
+            reason = None if daily > 0 and monthly > 0 else Refusal.NO_BUDGET
+            return SpendingLimit(daily, monthly, reason)
+    return SpendingLimit(reason=Refusal.NO_BUDGET)

@@ -90,6 +90,10 @@ class Accounts:
         )
 
 
+def is_timezone(name: str) -> bool:
+    return name not in _NOT_ZONES and name in zoneinfo.available_timezones()
+
+
 def require_account(manifests: Manifests, account_id: str) -> dict[str, Any]:
     """The whole manifest of an account that exists and is valid."""
     folder = manifests.account(account_id)
@@ -122,10 +126,10 @@ def _check(new: NewAccount) -> None:
             INVALID_CREDENTIAL_REF,
             "`--credential-ref` no tiene forma de nombre de credencial.",
             "Indica el nombre con el que está guardada, nunca su valor: por ejemplo "
-            "`instagram-principal`.",
+            "`INSTAGRAM_PRINCIPAL`.",
         )
     require_account_identifier(new.account_id)
-    if new.timezone in _NOT_ZONES or new.timezone not in zoneinfo.available_timezones():
+    if not is_timezone(new.timezone):
         raise CommandError(
             INVALID_TIMEZONE,
             "La zona horaria no existe.",

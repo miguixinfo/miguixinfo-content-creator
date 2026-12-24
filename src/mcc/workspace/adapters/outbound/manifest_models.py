@@ -4,20 +4,26 @@ Unknown fields are accepted and kept. A new optional field keeps `schema_version
 other change raises it.
 """
 
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 from mcc.workspace.domain.config import HOST_ID_SHAPE
 from mcc.workspace.domain.permissions import (
-    CREDENTIAL_REF_LENGTH,
     CREDENTIAL_REF_PATTERN,
+    NAME_LENGTH,
+    SERVICE_NAME_PATTERN,
     is_credential_ref,
+    is_service_name,
+    is_text,
 )
 from mcc.workspace.domain.project import PROJECT_ID_LENGTH, PROJECT_ID_PATTERN
 
 # RFC 3339 with its offset: a date without a zone is forbidden.
 TIMESTAMP_PATTERN = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$"
+# How far ahead the clock of the machine that granted something may be.
+CLOCK_SKEW = timedelta(minutes=5)
 
 
 class _Model(BaseModel):
@@ -58,24 +64,58 @@ Identifier = Annotated[str, Field(pattern=PROJECT_ID_PATTERN, max_length=PROJECT
 Amount = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 
 
+def _says_something(value: str) -> str:
+    if not is_text(value):
+        raise ValueError("está en blanco")
+    return value
+
+
+def _exists(value: str) -> str:
+    # The pattern alone accepts a month 99.
+    datetime.fromisoformat(value)
+    return value
+
+
+def _has_happened(value: str) -> str:
+    if datetime.fromisoformat(value) > datetime.now(UTC) + CLOCK_SKEW:
+        raise ValueError("es una fecha futura")
+    return value
+
+
+def _service_name(value: str) -> str:
+    if not is_service_name(value):
+        raise ValueError("no es un nombre de servicio o unidad")
+    return value
+
+
+Source = Annotated[Text, AfterValidator(_says_something)]
+Instant = Annotated[str, Field(pattern=TIMESTAMP_PATTERN), AfterValidator(_exists)]
+PastInstant = Annotated[Instant, AfterValidator(_has_happened)]
+ServiceName = Annotated[
+    str,
+    Field(pattern=SERVICE_NAME_PATTERN, max_length=NAME_LENGTH),
+    AfterValidator(_service_name),
+]
+
+
 class AuthorizationModel(_Permission):
     account_id: Identifier
     mode: Literal["per_video", "standing"]
     scope: list[Text] = Field(min_length=1)
     granted_by: Literal["owner"]
-    granted_at: str = Field(pattern=TIMESTAMP_PATTERN)
-    source: Text
-    revoked_at: str | None = Field(pattern=TIMESTAMP_PATTERN)
+    granted_at: PastInstant
+    source: Source
+    revoked_at: Instant | None
 
 
 class BudgetModel(_Permission):
-    provider: Text
-    unit: Text
+    provider: ServiceName
+    unit: ServiceName
     daily: Amount
     monthly: Amount
     authorized_by: Literal["owner"]
-    authorized_at: str = Field(pattern=TIMESTAMP_PATTERN)
-    source: Text
+    authorized_at: PastInstant
+    source: Source
 
 
 class PublishingModel(_Model):
@@ -95,7 +135,7 @@ class AccountModel(_Model):
     platform: Literal["instagram", "youtube"]
     handle: Text
     timezone: Text
-    credential_ref: str = Field(pattern=CREDENTIAL_REF_PATTERN, max_length=CREDENTIAL_REF_LENGTH)
+    credential_ref: str = Field(pattern=CREDENTIAL_REF_PATTERN, max_length=NAME_LENGTH)
     credential_status: Literal["valid", "invalid", "unknown"]
     publishing: PublishingModel
 
@@ -128,7 +168,7 @@ class ProjectModel(_Model):
     @field_validator("budgets")
     @classmethod
     def one_per_service_and_unit(cls, budgets: list[BudgetModel]) -> list[BudgetModel]:
-        if len({(b.provider, b.unit) for b in budgets}) != len(budgets):
+        if len({(b.provider.casefold(), b.unit.casefold()) for b in budgets}) != len(budgets):
             raise ValueError("hay dos topes para el mismo servicio y unidad")
         return budgets
 

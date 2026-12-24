@@ -71,12 +71,14 @@
       "additionalProperties": false,
       "properties": {
         "provider": {
-          "minLength": 1,
+          "maxLength": 48,
+          "pattern": "^[a-z][a-z0-9]{0,15}([-_][a-z0-9]{1,16})*$",
           "title": "Provider",
           "type": "string"
         },
         "unit": {
-          "minLength": 1,
+          "maxLength": 48,
+          "pattern": "^[a-z][a-z0-9]{0,15}([-_][a-z0-9]{1,16})*$",
           "title": "Unit",
           "type": "string"
         },

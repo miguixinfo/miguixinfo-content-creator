@@ -12,6 +12,7 @@ from typing import Any
 
 from mcc.shared.api import (
     ACCOUNT_NOT_LINKED,
+    INVALID_TRANSITION,
     MANIFEST_INVALID,
     USAGE_ERROR,
     Actor,
@@ -20,14 +21,26 @@ from mcc.shared.api import (
     Event,
     WarningInfo,
 )
-from mcc.workspace.application.accounts import require_account, require_account_identifier
+from mcc.workspace.application.accounts import (
+    is_timezone,
+    require_account,
+    require_account_identifier,
+)
 from mcc.workspace.application.history import EventLog, record
 from mcc.workspace.application.projects import Manifests, Projects, sync_warnings
 from mcc.workspace.domain import permissions as rules
 from mcc.workspace.domain.config import HOST_ID
-from mcc.workspace.domain.project import PROJECT_FILE, STORE_FILE
+from mcc.workspace.domain.project import (
+    PROJECT_FILE,
+    STORE_FILE,
+    SendBlock,
+    Status,
+    send_block,
+)
 
 Document = dict[str, Any]
+# The source of the revocations that linking an account makes.
+RELINK = "relink"
 # What to write, decided from the manifest just read; None when nothing would change.
 Decision = Callable[[Manifests, Document], Document | rules.PermissionChange | None]
 
@@ -53,14 +66,19 @@ class Permissions:
     def add_account(self, order: Order, account_id: str) -> CommandResult:
         require_account_identifier(account_id)
 
-        def decide(manifests: Manifests, project: Document) -> Document | None:
+        def decide(
+            manifests: Manifests, project: Document
+        ) -> Document | rules.PermissionChange | None:
             require_account(manifests, account_id)
             if account_id in project["accounts"]:
                 return None
-            return project | {"accounts": [*project["accounts"], account_id]}
+            document = project | {"accounts": [*project["accounts"], account_id]}
+            # A permission from before this link, such as one left by unlinking by hand,
+            # does not come back with it.
+            return rules.revoke(document, account_id, self.now()) or document
 
         text = f"La cuenta «{account_id}» queda asociada a «{order.project_id}»."
-        return self._change(order, decide, None, text)
+        return self._change(order, decide, RELINK, text)
 
     def authorize(
         self,
@@ -89,6 +107,7 @@ class Permissions:
                 ):
                     raise _not_linked(order.project_id, account_id)
                 return rules.revoke(project, account_id, self.now())
+            _require_not_archived(order.project_id, project)
             if not linked:
                 raise _not_linked(order.project_id, account_id)
             require_account(manifests, account_id)
@@ -109,13 +128,14 @@ class Permissions:
     ) -> CommandResult:
         _require_source(source)
         for field, name in (("provider", provider), ("unit", unit)):
-            if not rules.is_text(name) or name != name.strip():
+            if not rules.is_service_name(name):
                 raise _invalid_value(field)
         for field, amount in (("daily", daily), ("monthly", monthly)):
             if not isfinite(amount) or amount < 0:
                 raise _invalid_value(field)
 
         def decide(manifests: Manifests, project: Document) -> rules.PermissionChange | None:
+            _require_not_archived(order.project_id, project)
             return rules.set_budget(project, provider, unit, daily, monthly, source, self.now())
 
         text = f"Tope de {provider} ({unit}) registrado en «{order.project_id}»."
@@ -129,13 +149,19 @@ class Permissions:
         manifests, project = self._read(project_id)
         if account_id not in project["accounts"]:
             raise _not_linked(project_id, account_id)
-        require_account(manifests, account_id)
-        return rules.publishing_approval(project, account_id, video_format)
+        account = require_account(manifests, account_id)
+        return rules.publishing_approval(
+            project,
+            account,
+            video_format,
+            _block(manifests, project),
+            is_timezone(account["timezone"]),
+        )
 
     def spending_limit(self, project_id: str, provider: str, unit: str) -> rules.SpendingLimit:
         """INV-5.1."""
-        _, project = self._read(project_id)
-        return rules.spending_limit(project, provider, unit)
+        manifests, project = self._read(project_id)
+        return rules.spending_limit(project, provider, unit, _block(manifests, project))
 
     def _read(self, project_id: str) -> tuple[Manifests, Document]:
         manifests, _ = self.projects.open_project(project_id, writes=False)
@@ -195,6 +221,21 @@ class Permissions:
         return CommandResult(data=data, text=text, warnings=warnings)
 
 
+def _block(manifests: Manifests, project: Document) -> SendBlock | None:
+    return send_block(project["status"], manifests.paused())
+
+
+def _require_not_archived(project_id: str, project: Document) -> None:
+    """An archived project takes no new permission; revoking one is still possible."""
+    if project["status"] == Status.ARCHIVED:
+        raise CommandError(
+            INVALID_TRANSITION,
+            f"El proyecto «{project_id}» está archivado y no admite permisos nuevos.",
+            "Un proyecto archivado ya no cambia; solo se pueden retirar autorizaciones.",
+            details={"project_id": project_id, "status": Status.ARCHIVED.value},
+        )
+
+
 def _require_source(source: str) -> None:
     """E02-REQ-03.1: no permission without saying where it comes from."""
     if not rules.is_text(source):
@@ -214,7 +255,7 @@ def _invalid_value(field: str) -> CommandError:
     return CommandError(
         MANIFEST_INVALID,
         f"El valor de `{field}` no sirve para un tope.",
-        "Usa un nombre sin espacios alrededor y cantidades de cero o más.",
+        "Usa nombres en minúsculas, como `elevenlabs` y `credits`, y cantidades de cero o más.",
         details={"field": field},
     )
 
