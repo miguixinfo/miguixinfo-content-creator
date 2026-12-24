@@ -205,10 +205,13 @@ class FileManifests:
             raise _outside(name)
         return ManifestFolder(Path(self.store) / group / name, self.disk)
 
-    def video_folders(self, project_id: str) -> list[str]:
+    def video_folders(
+        self, project_id: str, unreadable: list[CommandError] | None = None
+    ) -> list[str]:
         """The folders of a project that hold a video manifest, in order.
 
-        Unlike `lexists`, it raises when it cannot tell: a video must not look missing.
+        Unlike `lexists`, it raises when it cannot tell: a video must not look missing. With
+        `unreadable`, the failure of one folder goes there and the others are still found.
         """
         folder = Path(self._named(PROJECTS, project_id).path(VIDEOS))
         if folder.resolve() != folder:
@@ -226,7 +229,10 @@ class FileManifests:
             except (FileNotFoundError, NotADirectoryError):
                 continue
             except OSError as error:
-                raise _unreadable(entry) from error
+                if unreadable is None:
+                    raise _unreadable(entry) from error
+                unreadable.append(_unreadable(entry))
+                continue
             found.append(entry.name)
         return found
 
@@ -300,6 +306,9 @@ class ManifestFolder:
         # The change time and the file number catch a rewrite that keeps date and size.
         parts = (status.st_mtime_ns, status.st_size, status.st_ctime_ns, status.st_ino)
         return ":".join(str(part) for part in parts)
+
+    def present(self, name: str) -> bool:
+        return os.path.lexists(self._inside(name))
 
     def load(self, name: str) -> Snapshot | None:
         target = self._inside(name)

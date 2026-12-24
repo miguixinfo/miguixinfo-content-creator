@@ -1,14 +1,20 @@
 """E02-REQ-10 and 11: `video list` over a local index that can be thrown away."""
 
+import base64
+import json
 import os
 import shutil
 import sqlite3
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from mcc.workspace.adapters.outbound.index import SqliteIndex
+from mcc.workspace.adapters.outbound.locks import FileLocks
 from mcc.workspace.adapters.outbound.manifests import ManifestFolder
 from tests.integration import test_video as videos
 
@@ -480,3 +486,198 @@ def test_processes_rebuilding_and_listing_at_once_do_not_break_the_index(two: Ma
     with sqlite3.connect(index_file(two)) as db:
         assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     assert [p.name for p in two.state.glob("*index-*")] == [index_file(two).name]
+
+
+# What cannot be looked at, hand edits and leftovers.
+
+
+def test_an_unreadable_video_folder_does_not_hide_its_project(
+    two: Machine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    listed(two)
+    closed = manifest(two, "b")
+    video_id = read(manifest(two, "a"))["id"]
+    original = Path.lstat
+
+    def lstat(path: Path) -> os.stat_result:
+        if path == closed:
+            raise PermissionError(path)
+        return original(path)
+
+    monkeypatch.setattr(Path, "lstat", lstat)
+
+    for order in (("video", "list", "--project", "uno"), ("index", "rebuild")):
+        (warning,) = two.ok(*order)["warnings"]
+        assert warning["code"] == "MANIFEST_INVALID"
+        assert str(closed.parent) in warning["message"]
+    assert slugs(listed(two)) == ["d", "a", "c"]
+    # Looking for one video still refuses: the closed folder may be it.
+    exit_code, refused = two.run("video", "show", video_id, "--project", "uno")
+    assert (exit_code, refused["error"]["code"]) == (3, "MANIFEST_INVALID")
+
+
+def test_a_dangling_manifest_link_is_reported(two: Machine) -> None:
+    listed(two)
+    path = manifest(two, "b")
+    path.unlink()
+    path.symlink_to("no-esta.json")
+
+    document = listed(two, "--project", "uno")
+
+    assert slugs(document) == ["a", "c"]
+    (warning,) = document["warnings"]
+    assert warning["code"] == "MANIFEST_INVALID"
+    assert str(path) in warning["message"]
+
+
+@pytest.mark.parametrize(
+    "edit_row",
+    [
+        "item = json_set(item, '$.video_id', json('[1]'))",
+        "item = json_set(item, '$.status', NULL)",
+        "item = json_set(item, '$.reserve', 'no')",
+        "item = json_set(item, '$.revision', json('true'))",
+        "item = json_set(item, '$.title', 7)",
+        "item = json_set(item, '$.project_id', 'otro')",
+        "status = 'approved'",
+        "stamp = x'00'",
+    ],
+)
+def test_a_row_edited_by_hand_rebuilds_the_index(two: Machine, edit_row: str) -> None:
+    before = listed(two)["data"]
+    with sqlite3.connect(index_file(two)) as db:
+        db.execute(f"UPDATE videos SET {edit_row}")
+
+    assert slugs(listed(two, "--status", "approved")) == []
+    # As text: `True == 1`, but they are not the same answer.
+    assert json.dumps(listed(two)["data"]) == json.dumps(before)
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("--project", "dos"),
+        ("--status", "idea"),
+        ("--account", "cuenta-uno"),
+        (),
+    ],
+)
+def test_a_cursor_of_another_query_is_refused(two: Machine, args: tuple[str, ...]) -> None:
+    cursor = listed(two, "--project", "uno", "--limit", "1")["data"]["next_cursor"]
+
+    exit_code, document = two.run("video", "list", *args, "--cursor", cursor)
+
+    assert (exit_code, document["error"]["code"]) == (3, "INVALID_IDENTIFIER")
+    assert cursor not in str(document)
+
+
+def test_a_tampered_cursor_is_refused(two: Machine) -> None:
+    cursor = listed(two, "--limit", "1")["data"]["next_cursor"]
+    text = base64.urlsafe_b64decode(cursor).replace(b"20261224-d", b"20261224-a")
+    forged = base64.urlsafe_b64encode(text).decode("ascii")
+
+    exit_code, document = two.run("video", "list", "--cursor", forged)
+
+    assert forged != cursor
+    assert (exit_code, document["error"]["code"]) == (3, "INVALID_IDENTIFIER")
+
+
+def test_a_rebuild_clears_only_its_own_old_leftovers(two: Machine) -> None:
+    listed(two)
+    name = index_file(two).name
+    old = [f".{name}.abcd1234.tmp", f".{name}.abcd1234.tmp-journal"]
+    kept = [
+        f".{name}.zzzz9999.tmp",  # too recent
+        ".index-otro.sqlite.abcd1234.tmp",
+        f".{name}.abcd1234.tmp.bak",
+        f".{name}.mine.tmp",
+    ]
+    for leftover in (*old, *kept):
+        (two.state / leftover).write_bytes(b"x")
+    past = time.time() - 7200
+    for leftover in (*old, *kept[1:]):
+        os.utime(two.state / leftover, (past, past))
+
+    two.ok("index", "rebuild")
+
+    assert [p for p in old if (two.state / p).exists()] == []
+    assert [p for p in kept if not (two.state / p).exists()] == []
+
+
+def test_the_index_is_only_touched_under_its_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held: list[str] = []
+    seen: list[list[str]] = []
+    connect = sqlite3.connect
+
+    @contextmanager
+    def hold(_: FileLocks, key: str) -> Iterator[None]:
+        held.append(key)
+        try:
+            yield
+        finally:
+            held.remove(key)
+
+    def spy(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+        seen.append(list(held))
+        db: sqlite3.Connection = connect(*args, **kwargs)
+        return db
+
+    monkeypatch.setattr(FileLocks, "hold", hold)
+    monkeypatch.setattr(sqlite3, "connect", spy)
+    index = SqliteIndex(str(tmp_path), "sto_1")
+
+    for use in (lambda: index.rebuild(()), lambda: index.entries(None)):
+        seen.clear()
+        use()
+        assert seen and all(locks == [index.path] for locks in seen)
+
+
+def _wrong_free_list(path: Path) -> None:
+    """Damage that no query meets: the header counts free pages that are not there."""
+    content = bytearray(path.read_bytes())
+    content[36:40] = (3).to_bytes(4, "big")
+    path.write_bytes(bytes(content))
+
+
+def _one_more_column(path: Path) -> None:
+    with sqlite3.connect(path) as db:
+        db.execute("ALTER TABLE videos ADD COLUMN extra TEXT")
+
+
+@pytest.mark.parametrize("damage", [_wrong_free_list, _one_more_column])
+def test_damage_that_no_query_would_meet_is_repaired_too(two: Machine, damage: Any) -> None:
+    listed(two)
+    damage(index_file(two))
+
+    listed(two)
+
+    with sqlite3.connect(index_file(two)) as db:
+        assert db.execute("PRAGMA quick_check").fetchall() == [("ok",)]
+        assert len(db.execute("PRAGMA table_info(videos)").fetchall()) == 5
+
+
+def test_a_link_to_a_good_index_elsewhere_is_replaced(two: Machine, tmp_path: Path) -> None:
+    listed(two)
+    path = index_file(two)
+    elsewhere = tmp_path / "elsewhere.sqlite"
+    path.rename(elsewhere)
+    path.symlink_to(elsewhere)
+    before = elsewhere.read_bytes()
+    edit(manifest(two, "a"), title="Otro")
+
+    listed(two)
+
+    assert not path.is_symlink()
+    assert elsewhere.read_bytes() == before
+
+
+def test_a_query_about_one_project_keeps_what_is_held_of_the_others(two: Machine) -> None:
+    listed(two)
+
+    listed(two, "--project", "uno")
+
+    with sqlite3.connect(index_file(two)) as db:
+        held = db.execute("SELECT count(*) FROM videos WHERE project_id = 'dos'").fetchone()[0]
+    assert held == 1

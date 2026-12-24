@@ -176,7 +176,8 @@ Consulta e índice (historia 2.8):
 - `video list [--project] [--account] [--status] [--limit] [--cursor]`: `data.items[]` (`video_id`, `project_id`,
   `slug`, `title`, `kind`, `status`, `length_class`, `aspect`, `reserve`, `revision`, `accounts[]` y `path`, la
   carpeta del vídeo), en orden de proyecto y carpeta, y `data.next_cursor` (texto opaco o `null`). Los filtros se
-  cumplen todos. `--limit` va de 1 a 500 (50); fuera de ese margen, código 2. Un cursor que no vale da
+  cumplen todos. `--limit` va de 1 a 500 (50); fuera de ese margen, código 2. El cursor solo vale con
+  los mismos `--project`, `--account` y `--status`; uno de otra consulta, o que no vale, da
   `INVALID_IDENTIFIER`; un `--project` que no existe, `PROJECT_NOT_FOUND`; una cuenta sin vídeos, una lista vacía.
 - Lo que no se puede leer no sale en la lista y va en `warnings` con su código (`MANIFEST_INVALID`,
   `SCHEMA_TOO_NEW` o `PATH_OUTSIDE_PROJECT`) y la ruta en `message`; la orden sale con 0. Con `--project`, un

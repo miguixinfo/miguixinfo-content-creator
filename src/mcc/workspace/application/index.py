@@ -78,7 +78,7 @@ class VideoIndex:
             if value is not None and not is_project_id(value):
                 raise _invalid_identifier(f"El valor de `{name}` no está en kebab-case.")
         if cursor is not None:
-            after = decode_cursor(cursor)
+            after = decode_cursor(cursor, query)
             if after is None:
                 raise _invalid_identifier("El valor de `--cursor` no es un cursor de esta lista.")
             query = replace(query, after=after)
@@ -91,7 +91,9 @@ class VideoIndex:
             entries, warnings = _scan(self.projects, store.manifests, query.project_id, held)
             # One more than asked tells whether there is a next page.
             page = store.index.search(entries, replace(query, limit=query.limit + 1))
-        next_cursor = encode_cursor(page[query.limit - 1].key) if len(page) > query.limit else None
+        next_cursor = None
+        if len(page) > query.limit:
+            next_cursor = encode_cursor(page[query.limit - 1].key, query)
         items = [
             {
                 **entry.summary,
@@ -168,7 +170,7 @@ def _scan(
     for name in manifests.project_ids() if project_id is None else [project_id]:
         try:
             project = projects.snapshot(manifests.project(name), name).document
-            folders = manifests.video_folders(name)
+            folders = manifests.video_folders(name, failures)
         except CommandError as error:
             failures.append(error)
             continue
@@ -202,7 +204,10 @@ def _entry(
     # Taken before reading: a change in between is seen next time.
     stamp = store.stamp(VIDEO_FILE)
     if stamp is None:
-        return None
+        if not store.present(VIDEO_FILE):
+            return None
+        # A link to nothing: reading it reports it, as `project validate` does.
+        stamp = ""
     if (
         held is not None
         and stamp

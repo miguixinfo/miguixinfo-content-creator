@@ -6,21 +6,26 @@ rebuilt file can be swapped in. No WAL: its side files would outlive the swap.
 
 import json
 import os
+import re
 import sqlite3
 import tempfile
+import time
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import closing
+from contextlib import closing, suppress
 from pathlib import Path
 
 from mcc.shared.api import WORK_DIR_NOT_USABLE, CommandError
 from mcc.workspace.adapters.outbound.locks import FileLocks
 from mcc.workspace.domain.index import (
     INDEX_VERSION,
-    SUMMARY_KEYS,
     Entry,
     Key,
     Query,
+    is_summary,
 )
+
+# A temporary file this old belongs to a process that died, not to one still writing.
+LEFTOVER_AGE_SECONDS = 3600
 
 _TABLES = {
     "videos": (
@@ -128,6 +133,7 @@ class SqliteIndex:
     def _create(self, entries: Sequence[Entry]) -> None:
         """Built aside and swapped in, so that the file is never half made."""
         self._file.parent.mkdir(parents=True, exist_ok=True)
+        self._clear_leftovers()
         handle, name = tempfile.mkstemp(
             dir=self._file.parent, prefix=f".{self._file.name}.", suffix=".tmp"
         )
@@ -147,6 +153,18 @@ class SqliteIndex:
             temporary.unlink(missing_ok=True)
             Path(f"{temporary}-journal").unlink(missing_ok=True)
 
+    def _clear_leftovers(self) -> None:
+        """Removes what a rebuild of this index left behind when it was killed."""
+        # The names that `_create` gives, and the journal that SQLite adds to them.
+        own = re.compile(rf"\.{re.escape(self._file.name)}\.[a-z0-9_]{{8}}\.tmp(-journal)?")
+        limit = time.time() - LEFTOVER_AGE_SECONDS
+        for path in self._file.parent.iterdir():
+            if own.fullmatch(path.name):
+                # Tidying up is no reason to refuse the order.
+                with suppress(OSError):
+                    if path.lstat().st_mtime < limit:
+                        path.unlink()
+
     def _unusable(self) -> CommandError:
         return CommandError(
             WORK_DIR_NOT_USABLE,
@@ -164,11 +182,17 @@ def _held(db: sqlite3.Connection, project_id: str | None) -> dict[Key, Entry]:
     for project, folder, account_id in db.execute(links, parameters):
         accounts.setdefault((project, folder), []).append(account_id)
     held = {}
-    rows = f"SELECT project_id, folder, stamp, item FROM videos {where}"
-    for project, folder, stamp, item in db.execute(rows, parameters):
+    rows = f"SELECT project_id, folder, stamp, status, item FROM videos {where}"
+    for project, folder, stamp, status, item in db.execute(rows, parameters):
         summary = json.loads(item)
-        # What the scan reads from a row must be there.
-        if set(summary) != SUMMARY_KEYS:
+        # A row edited by hand: what the scan reads must be there, and the columns that
+        # the search looks at must say the same.
+        if not (
+            is_summary(summary)
+            and (summary["project_id"], summary["status"]) == (project, status)
+            and isinstance(folder, str)
+            and isinstance(stamp, str)
+        ):
             raise ValueError("a row of the index makes no sense")
         linked = tuple(accounts.get((project, folder), ()))
         held[project, folder] = Entry(project, folder, stamp, summary, linked)

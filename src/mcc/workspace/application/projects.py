@@ -72,6 +72,10 @@ class ManifestStore(Protocol):
         """
         ...
 
+    def present(self, name: str) -> bool:
+        """Whether something has that name, even a link to nothing."""
+        ...
+
     def replace(self, name: str, document: Mapping[str, Any], fingerprint: str) -> Written:
         """Swap in a valid manifest, only if the file is still the one read (E02-REQ-08).
 
@@ -105,8 +109,14 @@ class Manifests(Protocol):
         """The folders that hold a project manifest, in order."""
         ...
 
-    def video_folders(self, project_id: str) -> list[str]:
-        """The folders of a project that hold a video manifest; raises when it cannot tell."""
+    def video_folders(
+        self, project_id: str, unreadable: list[CommandError] | None = None
+    ) -> list[str]:
+        """The folders of a project that hold a video manifest, in order.
+
+        Raises when it cannot tell, unless `unreadable` is given: then a folder that cannot
+        be looked into is left out and its failure is added there.
+        """
         ...
 
     def publication_accounts(self, project_id: str, folder: str) -> list[str]:
