@@ -13,6 +13,7 @@ import typer
 
 from mcc.shared.api import Actor, CommandResult, HealthCheck, InstallHint, SchemaDocument
 from mcc.workspace.adapters.inbound.account_commands import account_app
+from mcc.workspace.adapters.inbound.asset_commands import asset_app
 from mcc.workspace.adapters.inbound.config_commands import config_app
 from mcc.workspace.adapters.inbound.project_commands import project_app
 from mcc.workspace.adapters.inbound.video_commands import video_app
@@ -25,7 +26,9 @@ from mcc.workspace.adapters.outbound.machine import (
     repositories_of,
 )
 from mcc.workspace.adapters.outbound.manifests import FileManifests, manifest_schemas
+from mcc.workspace.adapters.outbound.renders import FileRenders
 from mcc.workspace.application.accounts import Accounts
+from mcc.workspace.application.approvals import Approvals
 from mcc.workspace.application.config import StoreCheck, Workspace, show_config
 from mcc.workspace.application.permissions import Order, Permissions
 from mcc.workspace.application.projects import Projects
@@ -37,6 +40,7 @@ from mcc.workspace.application.videos import (
     Videos,
     check_videos,
 )
+from mcc.workspace.domain.approval import Approver, VideoApproval
 from mcc.workspace.domain.config import default_folders
 from mcc.workspace.domain.permissions import (
     Mode,
@@ -51,13 +55,16 @@ CONFIG_FILE = Path(".config/mcc/config.toml")
 
 __all__ = [
     "account_commands",
+    "asset_commands",
     "can_send",
     "config_commands",
     "contract_documents",
     "health_checks",
     "project_commands",
     "publishing_approval",
+    "register_render",
     "spending_limit",
+    "video_approval",
     "video_commands",
 ]
 
@@ -108,6 +115,42 @@ def _videos() -> Videos:
     )
 
 
+def _approvals() -> Approvals:
+    return Approvals(_videos(), FileRenders(), _new_render_id)
+
+
+def register_render(
+    project_id: str,
+    video_id: str,
+    path: str,
+    kind: str,
+    duration_s: float,
+    *,
+    request_id: str,
+    actor: Actor = Actor.AGENT,
+    dry_run: bool = False,
+) -> CommandResult:
+    order = Order(project_id, actor, request_id, dry_run)
+    return _approvals().register(order, video_id, path, kind, duration_s)
+
+
+def video_approval(project_id: str, video_id: str) -> VideoApproval:
+    """Whether the video is approved, checked against its file at this moment.
+
+    The answer can be outdated as soon as it is given. Whoever publishes (E05) must upload
+    the very bytes that were verified, through a descriptor already open and verified or a
+    verified copy, and never by opening `path` again.
+    """
+    return _approvals().approval(project_id, video_id)
+
+
+def asset_commands() -> typer.Typer:
+    def resolve(project_id: str, render_id: str) -> CommandResult:
+        return _approvals().resolve(project_id, render_id)
+
+    return asset_app(resolve)
+
+
 def video_commands() -> typer.Typer:
     def create(order: Order, new: NewVideo) -> CommandResult:
         return _videos().create(order, new)
@@ -126,7 +169,15 @@ def video_commands() -> typer.Typer:
     ) -> CommandResult:
         return _videos().set_hypothesis(order, video_id, learning_id, variable)
 
-    return video_app(create, show, transition, add_fact, set_hypothesis)
+    def approve(
+        order: Order, video_id: str, render_id: str, approver: Approver, source: str | None
+    ) -> CommandResult:
+        return _approvals().approve(order, video_id, render_id, approver, source)
+
+    def reject(order: Order, video_id: str, reason: str) -> CommandResult:
+        return _approvals().reject(order, video_id, reason)
+
+    return video_app(create, show, transition, add_fact, set_hypothesis, approve, reject)
 
 
 def can_send(project_id: str) -> SendStatus:
@@ -203,6 +254,10 @@ def _new_event_id() -> str:
 
 def _new_video_id() -> str:
     return _identifier("vid")
+
+
+def _new_render_id() -> str:
+    return _identifier("rnd")
 
 
 def _today() -> str:

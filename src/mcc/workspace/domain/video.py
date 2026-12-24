@@ -101,6 +101,7 @@ STATUS_EVENTS: Final[Mapping[VideoStatus, str]] = {
 }
 FACT_ADDED: Final = "video.fact_added"
 HYPOTHESIS_SET: Final = "video.hypothesis_set"
+RENDER_REGISTERED: Final = "video.render_registered"
 
 
 def allowed_targets(current: VideoStatus, kind: VideoKind) -> tuple[VideoStatus, ...]:

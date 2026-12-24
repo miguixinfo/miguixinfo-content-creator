@@ -277,6 +277,52 @@ class PublishingApproval:
         return not self.allowed
 
 
+def _covering(
+    project: Mapping[str, Any], account_id: str, video_format: str | None
+) -> list[Mapping[str, Any]]:
+    """The authorizations in force for the account that cover the format."""
+    return [
+        e
+        for e in _in_force(project["authorizations"], account_id)
+        if EVERY_FORMAT in e["scope"] or video_format in e["scope"]
+    ]
+
+
+def standing_grant(
+    project: Mapping[str, Any], account_id: str, video_format: str | None
+) -> tuple[dict[str, Any], str]:
+    """Which authorization gives the permission, and its source.
+
+    Only for an account that `publishing_approval` allows. The entries are only ever added
+    to, so the number of one among those of its account tells it apart from a later one,
+    even if granted within the same second.
+    """
+    entry = _covering(project, account_id, video_format)[-1]
+    own = [e for e in project["authorizations"] if e["account_id"] == account_id]
+    reference = {
+        "account_id": account_id,
+        "granted_at": entry["granted_at"],
+        "number": own.index(entry) + 1,
+    }
+    return reference, entry["source"]
+
+
+def is_grant_in_force(
+    project: Mapping[str, Any],
+    reference: Mapping[str, Any],
+    source: str,
+    video_format: str | None,
+) -> bool:
+    """Whether that very authorization still stands and covers the format."""
+    account_id, number = reference["account_id"], reference["number"]
+    own = [e for e in project["authorizations"] if e["account_id"] == account_id]
+    if not 1 <= number <= len(own):
+        return False
+    entry = own[number - 1]
+    same = (entry["granted_at"], entry["source"]) == (reference["granted_at"], source)
+    return same and entry in _covering(project, account_id, video_format)
+
+
 def publishing_approval(
     project: Mapping[str, Any],
     account: Mapping[str, Any],
@@ -293,11 +339,7 @@ def publishing_approval(
         return PublishingApproval(Refusal.CREDENTIAL_INVALID)
     if not known_timezone:
         return PublishingApproval(Refusal.TIMEZONE_INVALID)
-    covering = [
-        e
-        for e in _in_force(project["authorizations"], account["account_id"])
-        if EVERY_FORMAT in e["scope"] or video_format in e["scope"]
-    ]
+    covering = _covering(project, account["account_id"], video_format)
     # Should two disagree, the one that asks Miguel wins.
     standing = bool(covering) and all(e["mode"] == Mode.STANDING for e in covering)
     return PublishingApproval(None if standing else Refusal.NO_STANDING_AUTHORIZATION)

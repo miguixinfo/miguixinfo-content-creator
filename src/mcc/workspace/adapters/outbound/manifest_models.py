@@ -205,10 +205,19 @@ class ExperimentModel(_Model):
 
 class RenderModel(_Model):
     render_id: Text
+    kind: Literal["preview", "final"]
     version: int = Field(ge=1)
     path: Text
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     duration_s: float = Field(ge=0, allow_inf_nan=False)
+
+
+class GrantModel(_Permission):
+    """The authorization behind a `standing` approval."""
+
+    account_id: Identifier
+    granted_at: Instant
+    number: int = Field(ge=1)
 
 
 class ApprovalModel(_Permission):
@@ -217,6 +226,21 @@ class ApprovalModel(_Permission):
     approved_by: Literal["owner", "standing"]
     approved_at: PastInstant
     source: Source
+    authorization: GrantModel | None = None
+
+
+class DecisionModel(_Model):
+    """One approval or rejection, kept for good."""
+
+    decision: Literal["approved", "rejected"]
+    at: PastInstant
+    actor: Literal["agent", "owner", "schedule", "migration"] | None
+    render_id: str | None
+    sha256: str | None = Field(pattern=r"^[0-9a-f]{64}$")
+    approved_by: Literal["owner", "standing"] | None
+    source: str | None
+    reason: str | None
+    authorization: GrantModel | None = None
 
 
 class VideoModel(_Model):
@@ -249,6 +273,15 @@ class VideoModel(_Model):
     reserve: bool
     ai_generated: bool
     legacy: dict[str, object] | None = None
+    decisions: list[DecisionModel] = Field(default_factory=list)
+
+    @field_validator("renders")
+    @classmethod
+    def renders_are_told_apart(cls, renders: list[RenderModel]) -> list[RenderModel]:
+        for key in ("render_id", "version"):
+            if len({getattr(render, key) for render in renders}) != len(renders):
+                raise ValueError(f"hay dos renders con el mismo `{key}`")
+        return renders
 
     @field_validator("approval")
     @classmethod

@@ -31,6 +31,17 @@
           "minLength": 1,
           "title": "Source",
           "type": "string"
+        },
+        "authorization": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GrantModel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -41,6 +52,125 @@
         "source"
       ],
       "title": "ApprovalModel",
+      "type": "object"
+    },
+    "DecisionModel": {
+      "additionalProperties": true,
+      "description": "One approval or rejection, kept for good.",
+      "properties": {
+        "decision": {
+          "enum": [
+            "approved",
+            "rejected"
+          ],
+          "title": "Decision",
+          "type": "string"
+        },
+        "at": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+          "title": "At",
+          "type": "string"
+        },
+        "actor": {
+          "anyOf": [
+            {
+              "enum": [
+                "agent",
+                "owner",
+                "schedule",
+                "migration"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Actor"
+        },
+        "render_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Render Id"
+        },
+        "sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sha256"
+        },
+        "approved_by": {
+          "anyOf": [
+            {
+              "enum": [
+                "owner",
+                "standing"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Approved By"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "authorization": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GrantModel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "decision",
+        "at",
+        "actor",
+        "render_id",
+        "sha256",
+        "approved_by",
+        "source",
+        "reason"
+      ],
+      "title": "DecisionModel",
       "type": "object"
     },
     "ExperimentModel": {
@@ -129,12 +259,49 @@
       "title": "FactModel",
       "type": "object"
     },
+    "GrantModel": {
+      "additionalProperties": false,
+      "description": "The authorization behind a `standing` approval.",
+      "properties": {
+        "account_id": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Account Id",
+          "type": "string"
+        },
+        "granted_at": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+          "title": "Granted At",
+          "type": "string"
+        },
+        "number": {
+          "minimum": 1,
+          "title": "Number",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "account_id",
+        "granted_at",
+        "number"
+      ],
+      "title": "GrantModel",
+      "type": "object"
+    },
     "RenderModel": {
       "additionalProperties": true,
       "properties": {
         "render_id": {
           "minLength": 1,
           "title": "Render Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "preview",
+            "final"
+          ],
+          "title": "Kind",
           "type": "string"
         },
         "version": {
@@ -160,6 +327,7 @@
       },
       "required": [
         "render_id",
+        "kind",
         "version",
         "path",
         "sha256",
@@ -323,6 +491,13 @@
       ],
       "default": null,
       "title": "Legacy"
+    },
+    "decisions": {
+      "items": {
+        "$ref": "#/$defs/DecisionModel"
+      },
+      "title": "Decisions",
+      "type": "array"
     }
   },
   "required": [

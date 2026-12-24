@@ -14,6 +14,7 @@ EXIT_USAGE: Final = 2
 EXIT_INVALID: Final = 3
 EXIT_NOT_FOUND: Final = 4
 EXIT_CONFLICT: Final = 5
+EXIT_UNAUTHORIZED: Final = 6
 EXIT_ENVIRONMENT: Final = 7
 
 EXIT_MEANINGS: Final[Mapping[int, str]] = {
@@ -23,7 +24,7 @@ EXIT_MEANINGS: Final[Mapping[int, str]] = {
     EXIT_INVALID: "Validación o configuración",
     EXIT_NOT_FOUND: "No existe",
     EXIT_CONFLICT: "Conflicto: revisión, transición, sincronización o ejecutor",
-    6: "Falta autorización o presupuesto",
+    EXIT_UNAUTHORIZED: "Falta autorización o presupuesto",
     EXIT_ENVIRONMENT: "Falta una herramienta o el sitio no es el adecuado",
     8: "Falló un servicio externo",
     9: "Resultado externo desconocido",
@@ -56,6 +57,11 @@ INVALID_CREDENTIAL_REF: Final = "INVALID_CREDENTIAL_REF"
 VIDEO_NOT_FOUND: Final = "VIDEO_NOT_FOUND"
 EVIDENCE_MISSING: Final = "EVIDENCE_MISSING"
 INVALID_FACT: Final = "INVALID_FACT"
+AUTHORIZATION_REQUIRED: Final = "AUTHORIZATION_REQUIRED"
+RENDER_NOT_FOUND: Final = "RENDER_NOT_FOUND"
+RENDER_UNREADABLE: Final = "RENDER_UNREADABLE"
+RENDER_CHANGED: Final = "RENDER_CHANGED"
+RENDER_SUPERSEDED: Final = "RENDER_SUPERSEDED"
 
 
 @dataclass(frozen=True)
@@ -92,6 +98,11 @@ CATALOG: Final = (
     CatalogEntry(VIDEO_NOT_FOUND, EXIT_NOT_FOUND),
     CatalogEntry(EVIDENCE_MISSING, EXIT_INVALID),
     CatalogEntry(INVALID_FACT, EXIT_INVALID),
+    CatalogEntry(AUTHORIZATION_REQUIRED, EXIT_UNAUTHORIZED),
+    CatalogEntry(RENDER_NOT_FOUND, EXIT_NOT_FOUND),
+    CatalogEntry(RENDER_UNREADABLE, EXIT_INVALID),
+    CatalogEntry(RENDER_CHANGED, EXIT_CONFLICT),
+    CatalogEntry(RENDER_SUPERSEDED, EXIT_CONFLICT),
 )
 
 

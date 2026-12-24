@@ -93,6 +93,21 @@
     },
     "INVALID_FACT": {
       "exit_code": 3
+    },
+    "AUTHORIZATION_REQUIRED": {
+      "exit_code": 6
+    },
+    "RENDER_NOT_FOUND": {
+      "exit_code": 4
+    },
+    "RENDER_UNREADABLE": {
+      "exit_code": 3
+    },
+    "RENDER_CHANGED": {
+      "exit_code": 5
+    },
+    "RENDER_SUPERSEDED": {
+      "exit_code": 5
     }
   }
 }
