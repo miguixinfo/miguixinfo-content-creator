@@ -9,8 +9,10 @@ from mcc.brain.application.cards import (
     CREDENTIAL,
     BadCard,
     CardCodec,
+    VideoIds,
     card_invalid,
     read_card,
+    with_videos,
 )
 from mcc.brain.domain.cards import STATES, Card, CardType, card_file, is_card_id
 from mcc.shared.api import (
@@ -82,6 +84,7 @@ class NewCards:
     codec: CardCodec
     # The day in UTC.
     today: Callable[[], date]
+    video_ids: VideoIds
 
     def create(self, new: NewCard, dry_run: bool) -> CommandResult:
         _check_identifiers(new)
@@ -101,7 +104,7 @@ class NewCards:
         existing = folder.read(file)
         written: list[Written] = []
         if existing is not None:
-            card = self._read(existing, path, new, today)
+            card = with_videos(self._read(existing, path, new, today), self.video_ids)
             if fields := new.differences(card):
                 raise CommandError(
                     ALREADY_EXISTS,

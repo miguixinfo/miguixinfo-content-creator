@@ -12,11 +12,19 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Any
 
-from mcc.brain.application.cards import CREDENTIAL, CardCodec, card_invalid, read_card
+from mcc.brain.application.cards import (
+    CREDENTIAL,
+    CardCodec,
+    card_invalid,
+    read_card,
+    with_videos,
+)
 from mcc.brain.application.compare import CompareVideos
 from mcc.brain.application.new_card import FIX_ARGUMENT, BrainFolders
 from mcc.brain.domain.cards import Card, CardType, card_file, is_card_id
+from mcc.brain.domain.compare import UNNOTED
 from mcc.brain.domain.grade import (
+    COMPARED,
     DISCARDED,
     PROVEN,
     TARGETS,
@@ -24,7 +32,9 @@ from mcc.brain.domain.grade import (
     Pair,
     Shortfall,
     Side,
+    broken_proof,
     shortfall,
+    swaps_a_discarded,
 )
 from mcc.shared.api import (
     INVALID_IDENTIFIER,
@@ -41,8 +51,6 @@ from mcc.shared.api import (
 from mcc.workspace.api import ProjectChange, ProjectVideos, Written, sync_warnings
 
 LEARNING_GRADED = "learning.graded"
-# What must not change between the proof of a grade and the next one.
-_SAME = ("field", "metric", "length_class")
 
 
 @dataclass(frozen=True)
@@ -77,6 +85,7 @@ class GradeLearning:
     now: Callable[[], datetime]
     videos: Callable[[str], ProjectVideos]
     note: Callable[[str, ProjectChange], tuple[WarningInfo, ...]]
+    video_ids: Callable[[str], frozenset[str]]
 
     def grade(self, order: GradeOrder) -> CommandResult:
         if not is_card_id(order.learning_id):
@@ -101,6 +110,8 @@ class GradeLearning:
         card = read_card(
             self.codec, content, path, CardType.LEARNING, order.project_id, self.today()
         )
+        _check_proof(order, card, path)
+        card = with_videos(card, self.video_ids)
         current = card.effective_status
         if _is_done(order, card, current):
             return _result(order, path, current, None, ())
@@ -164,8 +175,15 @@ class GradeLearning:
                     "different_comparison",
                     "Las pruebas anteriores comparan otra cosa: repite el campo, las "
                     "opciones, el tipo y la métrica, o vuelve a `hipotesis`.",
-                    {key: previous[key] for key in _SAME},
+                    {key: previous[key] for key in COMPARED},
                 )
+        claim = (comparison.field, comparison.better, comparison.than)
+        if swaps_a_discarded(card.evidence, *claim):
+            raise _refused(
+                "swapped_claim",
+                "Este aprendizaje ya descartó lo contrario: no cambia de opción defendida. "
+                "Anota la otra afirmación en un aprendizaje nuevo.",
+            )
         platform = scope.get("platform")
         if platform is None:
             raise _refused("no_platform", "El aprendizaje no dice de qué red es.")
@@ -175,7 +193,7 @@ class GradeLearning:
         if scope.get("niche") not in (None, found.niche):
             raise _refused("other_niche", "El aprendizaje es de otro nicho que el proyecto.")
         total = self._measure(order.project_id, comparison, platform, found)
-        entry |= {key: getattr(comparison, key) for key in _SAME}
+        entry |= {key: getattr(comparison, key) for key in COMPARED}
         new = None
         if order.target == PROVEN:
             used = {v for side in ("better", "than") for v in previous[side]["videos"]}
@@ -219,11 +237,29 @@ def _check_arguments(order: GradeOrder, path: str) -> None:
     for field, value in texts:
         if value is None:
             continue
+        if field != "reason" and value == UNNOTED:
+            reason = "son los vídeos sin anotar, no una opción"
+            raise card_invalid(path, field, reason, FIX_ARGUMENT)
         if looks_secret(value):
             raise card_invalid(path, field, CREDENTIAL, FIX_ARGUMENT)
         if not value.strip() or not value.isprintable() or len(value) > 300:
             reason = "debe ser una línea de 1 a 300 caracteres"
             raise card_invalid(path, field, reason, FIX_ARGUMENT)
+
+
+def _check_proof(order: GradeOrder, card: Card, path: str) -> None:
+    """A grade whose proof is incomplete or impossible only goes back to `hipotesis`."""
+    claimed = card.status != UNTRIED and card.evidence and card.evidence[-1]["to"] == card.status
+    if order.target == UNTRIED or not claimed:
+        return
+    if broken := broken_proof(card.evidence):
+        index, field = broken
+        raise card_invalid(
+            path,
+            f"evidence.{index}.{field}",
+            "falta o no puede ser en una prueba",
+            "Vuelve a `hipotesis` con `mcc brain grade --to hipotesis --reason <motivo>`.",
+        )
 
 
 def _is_done(order: GradeOrder, card: Card, current: str) -> bool:
@@ -237,7 +273,7 @@ def _is_done(order: GradeOrder, card: Card, current: str) -> bool:
 
 
 def _same(comparison: Comparison, proof: Any) -> bool:
-    return all(proof[key] == getattr(comparison, key) for key in _SAME) and (
+    return all(proof[key] == getattr(comparison, key) for key in COMPARED) and (
         proof["better"]["value"],
         proof["than"]["value"],
     ) == (comparison.better, comparison.than)

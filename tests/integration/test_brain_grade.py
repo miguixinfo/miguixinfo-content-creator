@@ -1,6 +1,7 @@
 """E03-REQ-10, INV-11 and INV-13.5: `mcc brain grade`."""
 
 import json
+import shutil
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -486,3 +487,108 @@ def test_evidence_only_goes_on_learnings_and_holds_valid_figures(box: Sandbox) -
     )
     exit_code, document = box.run("brain", "index", "--project", "viajes")
     assert "evidence" in [i["field"] for i in document["data"]["invalid"]]
+
+
+def tamper(box: Sandbox, change: Any) -> None:
+    """Edit the header as a person could, leaving the rest of the card."""
+    path = card_path(box)
+    parsed = CardFiles().parse(path.read_bytes())
+    new = dict(parsed.header)
+    change(new)
+    path.write_bytes(CardFiles().render(new, parsed.body))
+
+
+def seen(box: Sandbox) -> tuple[str, list[str]]:
+    """The grade that `context` and `index` give, and their warnings about it."""
+    found = []
+    messages = []
+    for order in ("context", "index"):
+        exit_code, document = box.run("brain", order, "--project", "viajes")
+        assert exit_code == 0, document
+        items = document["data"]["items"]
+        found += [i["status"] for i in items if i["path"].endswith("gancho.md")]
+        messages += [w["message"] for w in document["warnings"] if w["code"] == "UNBACKED_GRADE"]
+    assert len(set(found)) == 1
+    return found[0], messages
+
+
+def test_an_incomplete_proof_is_named_and_never_crashes(box: Sandbox) -> None:
+    both(box, 5)
+    assert grade(box, "indicio")[0] == 0
+    tamper(box, lambda h: h["evidence"][0].pop("field"))
+
+    status, messages = seen(box)
+    assert (status, len(messages)) == ("hipotesis", 2)
+    before = snapshot(box.store)
+    for target in ("indicio", "probado", "descartado"):
+        exit_code, document = grade(box, target)
+        assert (exit_code, document["error"]["code"]) == (3, "CARD_INVALID"), document
+        assert document["error"]["details"]["field"] == "evidence.0.field"
+    assert snapshot(box.store) == before
+
+    assert grade(box, "hipotesis", "--reason", "Prueba rota.")[0] == 0
+    assert grade(box, "indicio")[0] == 0
+    assert seen(box) == ("indicio", [])
+
+
+def test_a_proof_with_a_video_that_is_not_there_does_not_count(box: Sandbox) -> None:
+    both(box, 5)
+    (extra,) = videos(box, "pregunta", 1, 150, batch="extra")
+    assert grade(box, "indicio")[0] == 0
+    assert seen(box) == ("indicio", [])
+
+    shutil.rmtree(extra)
+
+    status, messages = seen(box)
+    assert status == "hipotesis"
+    assert len(messages) == 2
+    assert all("evidence_video_missing" in message for message in messages)
+    order = ["brain", "new", "learning", "gancho", "--project", "viajes", "--niche", "faros"]
+    again = box.run(*order, "--platform", "instagram", "--summary", "Inventado.")[1]
+    assert again["data"]["card"]["status"] == "hipotesis"
+    exit_code, document = grade(box, "probado")
+    assert (exit_code, document["error"]["code"]) == (5, "INVALID_TRANSITION")
+    # The videos that are left still give the grade: a new proof replaces the old one.
+    videos(box, "pregunta", 1, 150, batch="otra")
+    assert grade(box, "indicio")[0] == 0
+    assert seen(box) == ("indicio", [])
+
+
+def test_the_learnings_of_another_project_need_their_videos(box: Sandbox) -> None:
+    both(box, 5)
+    assert grade(box, "indicio")[0] == 0
+
+    def foreign() -> str:
+        items = box.run("brain", "context", "--project", "astro")[1]["data"]["items"]
+        return next(str(i["status"]) for i in items if i["path"].endswith("gancho.md"))
+
+    assert foreign() == "indicio"
+    shutil.rmtree(box.store / "projects" / "viajes" / "videos" / "20260301-dato-a-0")
+    assert foreign() == "hipotesis"
+
+
+@pytest.mark.parametrize("option", ["--better", "--than"])
+def test_the_videos_without_annotation_are_no_option(box: Sandbox, option: str) -> None:
+    both(box, 5)
+    before = snapshot(box.store)
+
+    exit_code, document = grade(box, "indicio", option, "(sin anotar)")
+
+    assert (exit_code, document["error"]["code"]) == (3, "CARD_INVALID"), document
+    assert document["error"]["details"]["field"] == option.removeprefix("--")
+    assert snapshot(box.store) == before
+
+
+def test_a_discarded_claim_cannot_be_proven_the_other_way_round(box: Sandbox) -> None:
+    both(box, 5, best=100)
+    assert grade(box, "descartado")[0] == 0
+    (entry,) = header(box)["evidence"]
+    assert (entry["better"]["value"], entry["than"]["value"]) == ("pregunta", "dato")
+    assert grade(box, "hipotesis", "--reason", "Otra vez.")[0] == 0
+    videos(box, "dato", 5, 900, batch="b")
+    before = snapshot(box.store)
+
+    exit_code, document = grade(box, "indicio", "--better", "dato", "--than", "pregunta")
+
+    assert (exit_code, document["error"]["details"]["reason"]) == (3, "swapped_claim")
+    assert snapshot(box.store) == before

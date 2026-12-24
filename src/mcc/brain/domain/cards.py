@@ -7,7 +7,7 @@ from datetime import date
 from enum import StrEnum
 from typing import Any, Final
 
-from mcc.brain.domain.grade import effective_status
+from mcc.brain.domain.grade import UNTRIED, effective_status
 
 
 class CardType(StrEnum):
@@ -120,12 +120,16 @@ class Card:
     summary_line: int = 1
     # The proofs of the grades of a learning, oldest first.
     evidence: tuple[Mapping[str, Any], ...] = ()
+    # A video of the proofs of the grade is not in the project.
+    videos_missing: bool = False
 
     @property
     def effective_status(self) -> str:
         """What the status is worth: a grade of a learning needs its proof (E03-REQ-10.9)."""
         if self.card_type != CardType.LEARNING:
             return self.status
+        if self.videos_missing:
+            return UNTRIED
         return effective_status(self.status, self.scope or {}, self.evidence)
 
 

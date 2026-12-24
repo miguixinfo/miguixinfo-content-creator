@@ -8,9 +8,17 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
+from functools import cache
 from typing import Any
 
-from mcc.brain.application.cards import CREDENTIAL, CardCodec, card_invalid, read_card
+from mcc.brain.application.cards import (
+    CREDENTIAL,
+    CardCodec,
+    VideoIds,
+    card_invalid,
+    read_card,
+    with_videos,
+)
 from mcc.brain.application.new_card import BrainFolders
 from mcc.brain.domain.cards import Card, is_card_id, is_stale
 from mcc.brain.domain.figures import has_unsourced_figure, unsourced_lines
@@ -40,6 +48,7 @@ class IndexCards:
     codec: CardCodec
     # The day in UTC.
     today: Callable[[], date]
+    video_ids: VideoIds
 
     def index(self, project_id: str | None, dry_run: bool) -> CommandResult:
         folder = (
@@ -53,7 +62,9 @@ class IndexCards:
         folder.check(INDEX)
         # Read before the cards: whoever writes it meanwhile is not overwritten.
         previous = folder.read(INDEX)
-        entries, rows, failures = scan_scope(self.codec, folder, project_id, base, self.today())
+        entries, rows, failures = scan_scope(
+            self.codec, folder, project_id, base, self.today(), self.video_ids
+        )
         content = render(rows, project_id).encode("utf-8")
         outdated = content != previous
 
@@ -110,6 +121,7 @@ def scan_scope(
     project_id: str | None,
     base: str,
     today: date,
+    video_ids: VideoIds,
     groups: tuple[str, ...] = GROUPS,
 ) -> tuple[list[Entry], list[str], list[CommandError]]:
     """The valid cards of `groups` by path, their rows and what is wrong with the others."""
@@ -125,9 +137,10 @@ def scan_scope(
                     failures.append(_unknown(name, base))
         except CommandError as error:
             failures.append(_at(error, base + group))
+    video_ids = cache(video_ids)
     for file in sorted(files):
         try:
-            entry = _entry(codec, folder, file, project_id, base, today)
+            entry = _entry(codec, folder, file, project_id, base, today, video_ids)
             if entry is None:
                 continue
             line = row(entry)
@@ -147,6 +160,7 @@ def _entry(
     project_id: str | None,
     base: str,
     today: date,
+    video_ids: VideoIds,
 ) -> Entry | None:
     """None if the file is gone since it was listed."""
     path = base + file
@@ -167,6 +181,7 @@ def _entry(
     if content is None:
         return None
     card = read_card(codec, content, path, card_type, project_id, today)
+    card = with_videos(card, video_ids)
     return Entry(
         file,
         card,
@@ -234,8 +249,9 @@ def unbacked_warning(entry: Entry, base: str) -> WarningInfo:
     """E03-REQ-10.9. A name that is no identifier could be any text, so it is not said."""
     path = base + entry.file
     what = f"«{path}»" if PLAIN_PATH.fullmatch(path) else f"un aprendizaje de «{base}»"
+    why = " (evidence_video_missing)" if entry.card.videos_missing else ""
     message = (
-        f"El grado de {what} no tiene pruebas que lo sostengan: cuenta como `hipotesis`. "
+        f"El grado de {what} no tiene pruebas que lo sostengan: cuenta como `hipotesis`{why}. "
         "Cámbialo con `mcc brain grade`."
     )
     return WarningInfo(UNBACKED_GRADE, message)

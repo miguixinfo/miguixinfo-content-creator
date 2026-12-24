@@ -92,6 +92,7 @@ __all__ = [
     "project_commands",
     "project_ids",
     "project_profile",
+    "project_video_ids",
     "project_videos",
     "publishing_approval",
     "read_yaml",
@@ -158,6 +159,11 @@ def project_profile(project_id: str) -> ProjectProfile:
 def project_videos(project_id: str) -> ProjectVideos:
     """The videos of a project with their measurements, read only."""
     return Measurements(_projects()).read(project_id)
+
+
+def project_video_ids(project_id: str) -> frozenset[str]:
+    """The identifiers of the videos of a project, read only."""
+    return Measurements(_projects()).ids(project_id)
 
 
 def project_ids() -> list[str]:

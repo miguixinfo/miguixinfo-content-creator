@@ -418,3 +418,18 @@ Con esas cifras se ajusta la espera de AD-14.
   - Un proyecto en pausa admite cambios de grado; uno archivado, no.
   - Al escribir, la cabecera se vuelve a generar: se pierden sus comentarios. `updated` no cambia.
   - Límite conocido: quien escriba a mano el estado y una prueba coherente a la vez no se detecta.
+  - Qué se comprueba al leer un grado (`context`, `index`, `brain new` y `grade`): que la última prueba y las que la
+    preceden hasta `hipotesis` estén completas (`field`, `metric`, `length_class`, opciones, medianas y vídeos), que
+    las dos opciones sean distintas y ninguna `(sin anotar)`, que no compartan vídeos, que `new` sea parte del total y
+    no esté en la prueba del `indicio`, que cada `from`→`to` sea posible y encadene, que sus cifras lleguen al umbral y
+    que cada vídeo de esas pruebas siga en el proyecto (`evidence_video_missing` en el aviso). Un `video.json` ilegible
+    cuenta como ausente.
+  - Qué **no** se comprueba: no se recalculan medianas ni se mira si el vídeo tiene esa opción, esa red o esa medición.
+    No se detectan una prueba coherente inventada a mano ni medianas que han quedado viejas. Una comprobación completa
+    (algo como `mcc brain grade --recheck`) es un posible seguimiento, sin construir.
+  - `grade` sobre un grado cuya prueba está incompleta o es imposible sale con `CARD_INVALID` y el campo
+    (`evidence.<n>.<campo>`); solo admite `--to hipotesis`.
+  - El umbral de 1,5 se compara en decimal, tal como se escriben las medianas: 3,3 frente a 2,2 llega.
+  - Una afirmación descartada no vuelve del revés en el mismo aprendizaje (`swapped_claim`).
+  - Pregunta abierta para el arquitecto: la cabecera y la plantilla no declaran qué opciones afirma un aprendizaje, así
+    que `--better` y `--than` no se pueden contrastar con ellas. ¿Deben declararse al crear la ficha?

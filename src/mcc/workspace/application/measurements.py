@@ -49,6 +49,19 @@ class ProjectVideos:
 class Measurements:
     projects: Projects
 
+    def ids(self, project_id: str) -> frozenset[str]:
+        """The identifiers of the videos that can be read, without their measurements."""
+        manifests, _ = self.projects.open_project(project_id, writes=False)
+        project = self.projects.snapshot(manifests.project(project_id), project_id).document
+        found = set()
+        for name in manifests.video_folders(project_id, []):
+            try:
+                _, snapshot = load_video(manifests, project_id, name, project["kind"])
+            except CommandError:
+                continue
+            found.add(snapshot.document["id"])
+        return frozenset(found)
+
     def read(self, project_id: str) -> ProjectVideos:
         manifests, _ = self.projects.open_project(project_id, writes=False)
         project = self.projects.snapshot(manifests.project(project_id), project_id).document

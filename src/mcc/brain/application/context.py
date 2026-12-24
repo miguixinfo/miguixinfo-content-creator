@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
-from mcc.brain.application.cards import CardCodec
+from mcc.brain.application.cards import CardCodec, VideoIds
 from mcc.brain.application.index_cards import (
     PLAIN_PATH,
     scan_scope,
@@ -59,6 +59,7 @@ class ProjectContext:
     today: Callable[[], date]
     profile: Callable[[str], ProjectProfile]
     project_ids: Callable[[], list[str]]
+    video_ids: VideoIds
 
     def context(
         self,
@@ -109,7 +110,9 @@ class ProjectContext:
                 f"projects/{project_id}/brain/",
             ),
         ):
-            entries, _, failures = scan_scope(self.codec, folder, owner, base, today)
+            entries, _, failures = scan_scope(
+                self.codec, folder, owner, base, today, self.video_ids
+            )
             warnings += [_broken(failure, base, owner) for failure in failures]
             for entry in entries:
                 if owner is not None or applies(entry, own.niche, platforms):
@@ -200,7 +203,7 @@ class ProjectContext:
         name = shown(project_id)
         base = f"projects/{project_id}/brain/"
         entries, _, failures = scan_scope(
-            self.codec, folder, project_id, base, today, (_LEARNINGS,)
+            self.codec, folder, project_id, base, today, self.video_ids, (_LEARNINGS,)
         )
         # A file name or a header key of theirs could say anything, so neither is repeated.
         if failures:

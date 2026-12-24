@@ -82,26 +82,49 @@ def learning(
     scope += "" if niche is None else f"  niche: {niche}\n"
     scope += "" if platform is None else f"  platform: {platform}\n"
     path = box.brain(project_id) / "learnings" / f"{card_id}.md"
-    proof = "" if status == "hipotesis" else evidence(project_id, status, platform, niche)
+    proof = "" if status == "hipotesis" else evidence(box, project_id, status, platform, niche)
     return card(path, status=status, extra=scope + proof, **more)
 
 
-def evidence(project_id: str, status: str, platform: str | None, niche: str | None) -> str:
-    """A proof that holds the grade, as `brain grade` writes it (E03-REQ-10.9)."""
+def tried(box: Sandbox, project_id: str, option: str) -> list[str]:
+    """The identifiers of ten videos of the project, made the first time they are asked for."""
+    found = []
+    for number in range(10):
+        order = ["video", "create", f"{option}-{number}", "--project", project_id]
+        exit_code, document = box.run(*order, "--date", "20260301", "--length-class", "short")
+        assert exit_code == 0, document
+        found.append(document["data"]["video"]["id"])
+    return found
 
-    def side(value: str, median: int) -> dict[str, Any]:
-        videos = [f"vid_{value}_{number}" for number in range(10)]
-        return {"value": value, "median": median, "count": 10, "videos": videos}
 
-    better, than = side("a", 100 if status == "descartado" else 150), side("b", 100)
-    entry: dict[str, Any] = {"date": "2026-06-01", "from": "hipotesis", "to": status}
-    entry["actor"] = "agent"
-    entry |= {"project_id": project_id, "platform": platform, "niche": niche}
-    entry |= {"better": better, "than": than}
+def evidence(
+    box: Sandbox, project_id: str, status: str, platform: str | None, niche: str | None
+) -> str:
+    """The proofs that hold the grade, as `brain grade` writes them (E03-REQ-10.9)."""
+    ids = {value: tried(box, project_id, value) for value in ("a", "b")}
+
+    def sides(to: str, chosen: slice) -> dict[str, Any]:
+        found = {}
+        for name, value in (("better", "a"), ("than", "b")):
+            videos = ids[value][chosen]
+            median = 150 if name == "better" and to != "descartado" else 100
+            side = {"value": value, "median": median, "count": len(videos), "videos": videos}
+            found[name] = side
+        return found
+
+    def entry(start: str, to: str, chosen: slice) -> dict[str, Any]:
+        found: dict[str, Any] = {"date": "2026-06-01", "from": start, "to": to, "actor": "agent"}
+        found |= {"project_id": project_id, "platform": platform, "niche": niche}
+        found |= {"field": "hook", "metric": "views", "length_class": "short"}
+        return found | sides(to, chosen)
+
     if status == "probado":
-        entry["new"] = {"better": better, "than": than}
+        proofs = [entry("hipotesis", "indicio", slice(5))]
+        proofs.append(entry("indicio", "probado", slice(10)) | {"new": sides(status, slice(5, 10))})
+    else:
+        proofs = [entry("hipotesis", status, slice(10))]
     # JSON is YAML too.
-    return f"evidence: {json.dumps([entry])}\n"
+    return f"evidence: {json.dumps(proofs)}\n"
 
 
 def knowledge(box: Sandbox) -> None:

@@ -351,12 +351,13 @@ opciones (si no, código 2). Devuelve `data.changed`, `data.learning_id`, `data.
   `probado` añade `new` (`better`, `than`) con los vídeos que no estaban en la prueba del `indicio`.
 - `THRESHOLD_NOT_MET` (3): `details.reason` es `too_few_videos` (con `missing.better` y `missing.than`),
   `no_advantage`, `advantage_holds`, `incomplete_data` (con `excluded[]` y `codes[]`), `different_comparison`,
-  `no_platform`, `no_niche` u `other_niche`.
+  `no_platform`, `no_niche`, `other_niche` o `swapped_claim`.
 - Otros errores: `LEARNING_NOT_FOUND` (4), `REVISION_CONFLICT` (5, la ficha cambió durante la orden),
   `INVALID_TRANSITION` (también en un proyecto archivado) y `CARD_INVALID` (3, también un argumento con forma de
-  credencial). Evento nuevo: `learning.graded` (`subject_id`: el aprendizaje).
+  credencial, `(sin anotar)` como opción, o una prueba incompleta o imposible, con `details.field`
+  `evidence.<n>.<campo>`). Evento nuevo: `learning.graded` (`subject_id`: el aprendizaje).
 - En `context` e `index`, un grado que la última prueba no sostiene sale como `status: hipotesis`, con
-  `declared_status` y el aviso `UNBACKED_GRADE`.
+  `declared_status` y el aviso `UNBACKED_GRADE`; el mensaje dice `evidence_video_missing` si falta un vídeo de la prueba.
 
 ## Vídeo generado (E04)
 
