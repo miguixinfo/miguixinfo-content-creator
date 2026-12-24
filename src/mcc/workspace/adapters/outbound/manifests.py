@@ -206,7 +206,7 @@ class FileManifests:
 
     def _named(self, group: str, name: str) -> "ManifestFolder":
         if name in ("", ".", "..") or PurePosixPath(name).name != name:
-            raise _outside(name)
+            raise outside(name)
         return ManifestFolder(Path(self.store) / group / name, self.disk)
 
     def video_folders(
@@ -219,14 +219,14 @@ class FileManifests:
         """
         folder = Path(self._named(PROJECTS, project_id).path(VIDEOS))
         if folder.resolve() != folder:
-            raise _outside(str(folder))
+            raise outside(str(folder))
         found = []
         try:
             entries = sorted(folder.iterdir())
         except FileNotFoundError:
             return []
         except OSError as error:
-            raise _unreadable(folder) from error
+            raise unreadable_file(folder) from error
         for entry in entries:
             try:
                 (entry / VIDEO_FILE).lstat()
@@ -234,8 +234,8 @@ class FileManifests:
                 continue
             except OSError as error:
                 if unreadable is None:
-                    raise _unreadable(entry) from error
-                unreadable.append(_unreadable(entry))
+                    raise unreadable_file(entry) from error
+                unreadable.append(unreadable_file(entry))
                 continue
             found.append(entry.name)
         return found
@@ -245,7 +245,7 @@ class FileManifests:
         publications = video / PUBLICATIONS
         # A linked folder would answer with the publications of another video.
         if publications.resolve() != publications:
-            raise _outside(str(publications))
+            raise outside(str(publications))
         try:
             return sorted(
                 entry.stem
@@ -256,7 +256,7 @@ class FileManifests:
             return []
         except OSError as error:
             # A file where the folder goes too: its publications must not look like none.
-            raise _unreadable(publications) from error
+            raise unreadable_file(publications) from error
 
     def metric_accounts(self, project_id: str, folder: str) -> list[str]:
         metrics = self._metrics_folder(project_id, folder)
@@ -265,13 +265,13 @@ class FileManifests:
         except FileNotFoundError:
             return []
         except OSError as error:
-            raise _unreadable(metrics) from error
+            raise unreadable_file(metrics) from error
 
     def metrics(self, project_id: str, folder: str, account_id: str) -> bytes | None:
         target = self._metrics_file(project_id, folder, account_id)
         content = _current(target)
         if content is not None and len(content) > MAX_BYTES:
-            raise _unreadable(target)
+            raise unreadable_file(target)
         return content
 
     def write_metrics(
@@ -304,13 +304,13 @@ class FileManifests:
         metrics = Path(self.video(project_id, folder).path(METRICS))
         # A linked folder would answer with the measurements of another video.
         if metrics.resolve() != metrics:
-            raise _outside(str(metrics))
+            raise outside(str(metrics))
         return metrics
 
     def _metrics_file(self, project_id: str, folder: str, account_id: str) -> Path:
         target = self._metrics_folder(project_id, folder) / f"{account_id}.jsonl"
         if PurePosixPath(account_id).name != account_id or target.resolve() != target:
-            raise _outside(str(target))
+            raise outside(str(target))
         return target
 
     def paused(self) -> bool:
@@ -327,7 +327,7 @@ class FileManifests:
         folder = Path(self.store) / PROJECTS
         # A linked folder would list the projects of somewhere else.
         if folder.resolve() != folder:
-            raise _outside(str(folder))
+            raise outside(str(folder))
         try:
             # `lexists`: a linked manifest is listed, so that reading it reports it.
             return sorted(
@@ -336,7 +336,7 @@ class FileManifests:
         except (FileNotFoundError, NotADirectoryError):
             return []
         except OSError as error:
-            raise _unreadable(folder) from error
+            raise unreadable_file(folder) from error
 
 
 class ManifestFolder:
@@ -360,7 +360,7 @@ class ManifestFolder:
         except (FileNotFoundError, NotADirectoryError):
             return None
         except OSError as error:
-            raise _unreadable(target) from error
+            raise unreadable_file(target) from error
         if time.time_ns() - status.st_mtime_ns < SETTLE_NS:
             return ""
         # The change time and the file number catch a rewrite that keeps date and size.
@@ -441,7 +441,7 @@ class ManifestFolder:
         """The file that `name` means, if it is in this folder once links are resolved."""
         relative = PurePosixPath(name)
         if relative.is_absolute() or not relative.parts or ".." in relative.parts:
-            raise _outside(name)
+            raise outside(name)
         target = self._folder / relative
         try:
             # The folder itself may not be a link either: it would be another project.
@@ -451,7 +451,7 @@ class ManifestFolder:
         except (OSError, RuntimeError, ValueError):
             inside = False
         if not inside:
-            raise _outside(str(target))
+            raise outside(str(target))
         return target
 
 
@@ -465,7 +465,7 @@ def _current(target: Path) -> bytes | None:
         # A file where a folder should be: nothing to read, and the write reports it.
         return None
     except OSError as error:
-        raise _unreadable(target) from error
+        raise unreadable_file(target) from error
 
 
 def _fingerprint(content: bytes) -> str:
@@ -531,14 +531,14 @@ def _replace(disk: Disk, target: Path, content: bytes, before: Callable[[], bool
     finally:
         temporary.unlink(missing_ok=True)
     try:
-        _sync_folder(disk, target.parent)
+        sync_folder(disk, target.parent)
     except OSError:
         # The new file is already in place: saying that it was not written would be false.
         return Written(synced=False)
     return Written()
 
 
-def _sync_folder(disk: Disk, folder: Path) -> None:
+def sync_folder(disk: Disk, folder: Path) -> None:
     """Make the new name itself survive a cut."""
     handle = os.open(folder, os.O_RDONLY)
     try:
@@ -616,7 +616,7 @@ def _not_writable(path: Path) -> CommandError:
     )
 
 
-def _unreadable(path: Path) -> CommandError:
+def unreadable_file(path: Path) -> CommandError:
     return _invalid(path, None, "no se puede leer")
 
 
@@ -629,7 +629,7 @@ def _conflict(path: Path) -> CommandError:
     )
 
 
-def _outside(path: str) -> CommandError:
+def outside(path: str) -> CommandError:
     return CommandError(
         PATH_OUTSIDE_PROJECT,
         f"La ruta «{path}» sale de la carpeta que le corresponde.",
@@ -759,7 +759,7 @@ class TextFolder:
         except (OSError, RuntimeError, ValueError):
             inside = False
         if not inside:
-            raise _outside(str(target))
+            raise outside(str(target))
         return target
 
 
@@ -767,7 +767,7 @@ def repository_brain_folder(repository: Path) -> Path:
     """`brain/` of a git repository: without `.git`, any folder could pass for one."""
     folder = repository.resolve() / "brain"
     if folder.resolve() != folder:
-        raise _outside(str(folder))
+        raise outside(str(folder))
     if not (os.path.lexists(folder.parent / ".git") and folder.is_dir()):
         raise CommandError(
             BRAIN_NOT_FOUND,

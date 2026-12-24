@@ -4,6 +4,7 @@ import os
 import platform
 import time
 from collections.abc import Mapping
+from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -27,6 +28,7 @@ from mcc.workspace.adapters.inbound.project_commands import project_app
 from mcc.workspace.adapters.inbound.video_commands import video_app
 from mcc.workspace.adapters.outbound.events import FileEventLog
 from mcc.workspace.adapters.outbound.index import SqliteIndex
+from mcc.workspace.adapters.outbound.lines import FileLines
 from mcc.workspace.adapters.outbound.locks import FileLocks
 from mcc.workspace.adapters.outbound.machine import (
     HostIdFile,
@@ -56,6 +58,7 @@ from mcc.workspace.application.permissions import Order, Permissions
 from mcc.workspace.application.profiles import Profiles, ProjectProfile
 from mcc.workspace.application.projects import Projects
 from mcc.workspace.application.status import ProjectChange, ProjectStatus, SendStatus
+from mcc.workspace.application.turns import ProjectTurn, Turns
 from mcc.workspace.application.videos import (
     EvidenceCheck,
     Fact,
@@ -92,6 +95,7 @@ __all__ = [
     "project_commands",
     "project_ids",
     "project_profile",
+    "project_turn",
     "project_video_ids",
     "project_videos",
     "publishing_approval",
@@ -154,6 +158,19 @@ def repository_brain(repository: str) -> TextStore:
 def project_profile(project_id: str) -> ProjectProfile:
     """The niche and accounts of a project, read only."""
     return Profiles(_projects()).profile(project_id)
+
+
+def project_turn(
+    project_id: str, group: str, *, writes: bool
+) -> AbstractContextManager[ProjectTurn]:
+    """The turn of a project to add lines to `<group>/<yyyymm>-<host_id>.jsonl`.
+
+    Only the spend ledger uses it. Nothing else of the project may change while it lasts, on
+    this machine, so no order about the same project runs inside it.
+    """
+    if group != "spend":
+        raise ValueError("no such folder of lines")
+    return Turns(_projects(), FileLines).take(project_id, group, writes)
 
 
 def project_videos(project_id: str) -> ProjectVideos:

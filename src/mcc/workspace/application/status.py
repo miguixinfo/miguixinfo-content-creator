@@ -51,6 +51,8 @@ class ProjectChange:
     actor: Actor
     request_id: str
     reason: str | None = None
+    # Where the decision came from, for a change of permissions.
+    source: str | None = None
 
 
 @dataclass(frozen=True)
@@ -77,6 +79,7 @@ class ProjectStatus:
             to_state=change.to_state,
             request_id=change.request_id,
             reason=change.reason,
+            source=change.source,
         )
         return record(self.events(manifests.project(project_id).path("")), event)
 
