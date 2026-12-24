@@ -119,3 +119,4 @@ Los requisitos son literales del PRD; la PO solo añade la etiqueta `(OKR-N)` al
 - Decision: 2026-12-23. El importador de E02 trae proyecto, cuenta, autorización, topes y vídeos. El cerebro entra en E03, el estudio en E04 y las publicaciones en E05.
 - Assumption: AD-7 pide `revision` en todo manifiesto que escribe `mcc`, y contracts-outline.md exime a los YAML. Se sigue contracts-outline.md, más concreto: en `project.yaml` y `account.yaml` el conflicto se detecta por huella del archivo. El arquitecto debe confirmarlo.
 - Assumption: contracts-outline.md no nombra la orden que asocia una cuenta a un proyecto ni la que fija un tope permanente. La historia 5 propone nombres; el arquitecto los confirma.
+- Decision: 2026-12-23. SP-13 ([resultado](../../../decisions.md#sp-13--montaje-de-la-nube-2026-12-23)): AD-7 y AD-14 siguen igual; AD-14 espera 360 s, provisional hasta medir con dos máquinas.
