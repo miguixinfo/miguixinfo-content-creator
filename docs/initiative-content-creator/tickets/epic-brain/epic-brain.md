@@ -11,7 +11,7 @@ companions:
   - docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md
   - docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md
 after: []
-refined: false
+refined: true
 risk: medium
 ---
 
