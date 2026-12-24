@@ -35,6 +35,10 @@ components:
       - .claude/hooks/
       - pyproject.toml
       - uv.lock
+      - release-please-config.json
+      - .release-please-manifest.json
+      - .github/dependabot.yml
+      - .github/pull_request_template.md
     # `check` es lo que ejecuta la CI e incluye contracts, media-guard y gitleaks; `hooks` prepara las
     # guardas locales.
     make_targets:

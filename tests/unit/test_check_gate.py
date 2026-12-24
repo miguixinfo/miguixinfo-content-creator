@@ -121,7 +121,11 @@ def test_workflow_triggers_permissions_and_concurrency() -> None:
     # YAML 1.1 reads the `on` key as the boolean True.
     triggers = workflow[True]  # type: ignore[index]
 
-    assert triggers == {"pull_request": None, "push": {"branches": ["main"]}}
+    assert triggers == {
+        # `edited` so that changing the title or the body checks `pr-policy` again.
+        "pull_request": {"types": ["opened", "edited", "synchronize", "reopened"]},
+        "push": {"branches": ["main"]},
+    }
     assert workflow["permissions"] == {"contents": "read"}
     # Only a newer push to a pull request cancels a run: every commit on main is checked.
     assert workflow["concurrency"]["cancel-in-progress"] == (
