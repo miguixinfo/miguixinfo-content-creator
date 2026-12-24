@@ -295,6 +295,16 @@ extensión en cualquier caja) fuera de su sitio y toda carpeta o enlace que no s
 `templates/`. En un proyecto archivado `index` nunca escribe: lista con `changed: false` y, si el índice cambiaría,
 con el aviso `INDEX_NOT_REFRESHED`.
 
+`mcc brain context --project <p> [--platform <red>]` no escribe nada. Devuelve `data.project_id`, `data.niche`,
+`data.platforms` (las redes que valen: la pedida o las de sus cuentas), `data.next_cursor` (siempre `null`: va todo en
+una respuesta) y `data.items[]`: `id`, `scope` (`general` o `project`), `type`, `name`, `summary`, `updated`, `status`,
+`path` (las generales desde el repositorio, `projects/…` desde la raíz del almacén), `stale` y `estimates` (cuántas
+líneas o resúmenes tienen cifras sin fuente). Un aprendizaje añade `declared_status`, `niche`, `platform` y
+`project_id`. Orden: generales, las del proyecto y aprendizajes ajenos por proyecto; dentro, por ruta. Avisos, todos con
+código 0: `STALE_CARD`, `CARD_INVALID` y `PATH_OUTSIDE_PROJECT` (fichas propias o generales con su ruta; de un proyecto
+ajeno solo cuántas, con `CARD_INVALID`), `PROJECT_UNREADABLE` y `LEARNING_WITHHELD`. Errores: `BRAIN_NOT_FOUND` e
+`INVALID_IDENTIFIER` (3) y `PROJECT_NOT_FOUND` (4).
+
 ## Vídeo generado (E04)
 
 **`script.json`**: `title`, `paragraphs[]`, `voice` (`provider`, `voice_ref`, `model`, `settings`, `speed`, `seed`,

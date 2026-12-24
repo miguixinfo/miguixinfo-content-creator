@@ -16,6 +16,7 @@ General = Annotated[bool, typer.Option("--general", help="Fichas generales, en b
 def brain_app(
     create: Callable[[NewCard, bool], CommandResult],
     index: Callable[[str | None, bool], CommandResult],
+    context: Callable[[str, str | None], CommandResult],
 ) -> typer.Typer:
     app = typer.Typer(rich_markup_mode=None, help="Fichas de conocimiento.")
 
@@ -72,6 +73,17 @@ def brain_app(
         """Comprueba las fichas de un ámbito, las lista y escribe su INDEX.md."""
         _require_one_scope(project, general)
         return index(project, dry_run)
+
+    @app.command("context")
+    def context_command(
+        project: Annotated[str, typer.Option("--project", help="Proyecto del que se pide.")],
+        platform: Annotated[
+            str | None,
+            typer.Option("--platform", help="Red; si falta, las de las cuentas del proyecto."),
+        ] = None,
+    ) -> CommandResult:
+        """Devuelve lo que se sabe para trabajar en un proyecto; no escribe nada."""
+        return context(project, platform)
 
     return app
 

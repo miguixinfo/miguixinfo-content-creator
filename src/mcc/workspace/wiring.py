@@ -45,6 +45,7 @@ from mcc.workspace.application.documents import TextStore
 from mcc.workspace.application.guard import check_work_dirs
 from mcc.workspace.application.index import VideoIndex
 from mcc.workspace.application.permissions import Order, Permissions
+from mcc.workspace.application.profiles import Profiles, ProjectProfile
 from mcc.workspace.application.projects import Projects
 from mcc.workspace.application.status import ProjectStatus, SendStatus
 from mcc.workspace.application.videos import (
@@ -80,6 +81,8 @@ __all__ = [
     "health_checks",
     "index_commands",
     "project_commands",
+    "project_ids",
+    "project_profile",
     "publishing_approval",
     "read_yaml",
     "register_render",
@@ -135,6 +138,15 @@ def repository_brain(repository: str) -> TextStore:
     workspace = _workspace()
     checked = check_work_dirs(workspace.settings({}), workspace.inspector)
     return TextFolder(folder, FileLocks(checked[STATE_DIR]))
+
+
+def project_profile(project_id: str) -> ProjectProfile:
+    """The niche and accounts of a project, read only."""
+    return Profiles(_projects()).profile(project_id)
+
+
+def project_ids() -> list[str]:
+    return Profiles(_projects()).project_ids()
 
 
 def _value(setting: Setting) -> str:

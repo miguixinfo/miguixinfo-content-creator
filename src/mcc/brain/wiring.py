@@ -10,10 +10,12 @@ from mcc.brain.adapters.inbound.commands import brain_app
 from mcc.brain.adapters.outbound.cards import CardFiles, card_schema
 from mcc.brain.adapters.outbound.folders import Folders
 from mcc.brain.application.adopt_card import AdoptCard
+from mcc.brain.application.context import ProjectContext
 from mcc.brain.application.index_cards import IndexCards
 from mcc.brain.application.new_card import NewCard, NewCards
 from mcc.brain.domain.cards import AdoptedCard, CardSeed
 from mcc.shared.api import CommandResult, SchemaDocument
+from mcc.workspace.api import project_ids, project_profile
 
 __all__ = [
     "adopt_card",
@@ -52,7 +54,13 @@ def brain_commands(repository: Callable[[], Path]) -> typer.Typer:
     def index(project_id: str | None, dry_run: bool) -> CommandResult:
         return IndexCards(Folders(repository), CardFiles(), _today).index(project_id, dry_run)
 
-    return brain_app(new, index)
+    def context(project_id: str, platform: str | None) -> CommandResult:
+        order = ProjectContext(
+            Folders(repository), CardFiles(), _today, project_profile, project_ids
+        )
+        return order.context(project_id, platform)
+
+    return brain_app(new, index, context)
 
 
 def contract_documents() -> tuple[SchemaDocument, ...]:
