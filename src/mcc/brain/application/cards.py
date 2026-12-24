@@ -1,5 +1,6 @@
 """Read one card, or say which file and field are wrong (E03-REQ-03.6, 03.8)."""
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
@@ -10,6 +11,7 @@ from mcc.shared.api import CARD_INVALID, CommandError, looks_secret
 
 CREDENTIAL = "contiene un texto con forma de credencial; escribe solo su nombre"
 FIX_FILE = "Corrige el archivo a mano; mcc no lo ha cambiado."
+_SUMMARY = re.compile(r"""\s*["']?summary["']?\s*:""")
 
 
 @dataclass(frozen=True)
@@ -69,7 +71,14 @@ def read_card(
         header.get("scope"),
         parsed.body,
         parsed.first_body_line,
+        _summary_line(parsed.text),
     )
+
+
+def _summary_line(text: str) -> int:
+    """The first line if the header writes the field in a way not looked for."""
+    lines = enumerate(text.split("\n"), 1)
+    return next((number for number, line in lines if _SUMMARY.match(line)), 1)
 
 
 def card_invalid(path: str, field: str | None, reason: str, hint: str = FIX_FILE) -> CommandError:

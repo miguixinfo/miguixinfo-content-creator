@@ -226,7 +226,7 @@ posteriores están en
   - Pendiente: la reserva (`reserva-*.mp4`) no tiene ficha y no entra; el informe la nombra.
 
 - 2026-12-24 — Historia 3.1, cerebro, pasos 1 a 3 (lo añadido a contracts-outline.md está pendiente de que el
-  arquitecto lo confirme). `brain index` (paso 4) no cabía en una PR revisable y va aparte.
+  arquitecto lo confirme).
   - `name` es el nombre visible y el identificador es el del archivo. «La misma orden» son `name`, `summary` y
     `scope`: lo que se cambie después a mano (texto, estado, fecha) no convierte la repetición en conflicto. Nicho y
     voz de un proyecto tienen un solo archivo, así que otro nombre es un nombre ocupado.
@@ -243,6 +243,15 @@ posteriores están en
     sus turnos usan `MCC_STATE_DIR` y no necesita almacén.
   - Códigos nuevos, de salida 3: `CARD_INVALID` y `BRAIN_NOT_FOUND`.
   - `pyproject.toml` no cambia: el contrato de capas ya incluía `brain`.
+  - `brain index`: es ficha todo `.md` de `brain/` y de sus carpetas de fichas salvo `AGENTS.md` e `INDEX.md`
+    (`templates/` no se mira). Uno en el sitio de otro ámbito o sin nombre en kebab-case es no válido, para que no
+    se pierda en silencio.
+  - Un archivo o carpeta que es un enlace, una tubería o un directorio se informa sin seguirlo y el resto se lista.
+    Un `brain/` o un `INDEX.md` enlazados rechazan la orden entera.
+  - Con fichas no válidas el índice se escribe con las demás y la orden sale con código 3.
+  - En un proyecto archivado se listan las fichas, pero el índice no cambia (`INVALID_TRANSITION`).
+  - La marca de caducidad en `INDEX.md` depende del día: la orden puede cambiarlo sin que cambie ninguna ficha.
+  - En las celdas se escapan `&`, `<`, `\`, `|`, la comilla invertida y los corchetes.
 
 ## Resultados de spikes
 

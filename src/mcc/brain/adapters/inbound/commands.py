@@ -9,11 +9,14 @@ from mcc.brain.application.new_card import NewCard
 from mcc.brain.domain.cards import GENERAL_TYPES, PROJECT_TYPES, CardType
 from mcc.shared.api import CommandResult
 
-Project = Annotated[str | None, typer.Option("--project", help="Ficha de un proyecto.")]
-General = Annotated[bool, typer.Option("--general", help="Ficha general, en brain/.")]
+Project = Annotated[str | None, typer.Option("--project", help="Fichas de un proyecto.")]
+General = Annotated[bool, typer.Option("--general", help="Fichas generales, en brain/.")]
 
 
-def brain_app(create: Callable[[NewCard, bool], CommandResult]) -> typer.Typer:
+def brain_app(
+    create: Callable[[NewCard, bool], CommandResult],
+    index: Callable[[str | None, bool], CommandResult],
+) -> typer.Typer:
     app = typer.Typer(rich_markup_mode=None, help="Fichas de conocimiento.")
 
     @app.callback()
@@ -57,6 +60,18 @@ def brain_app(create: Callable[[NewCard, bool], CommandResult]) -> typer.Typer:
             niche,
         )
         return create(new, dry_run)
+
+    @app.command("index")
+    def index_command(
+        project: Project = None,
+        general: General = False,
+        dry_run: Annotated[
+            bool, typer.Option("--dry-run", help="Muestra lo que escribiría sin escribir.")
+        ] = False,
+    ) -> CommandResult:
+        """Comprueba las fichas de un ámbito, las lista y escribe su INDEX.md."""
+        _require_one_scope(project, general)
+        return index(project, dry_run)
 
     return app
 

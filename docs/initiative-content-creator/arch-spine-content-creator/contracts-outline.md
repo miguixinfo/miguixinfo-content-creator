@@ -258,6 +258,14 @@ y conserva los valores de `status`.
 [--dry-run]` devuelve `data.changed` y `data.card` (`type`, `name`, `status`, `updated`, `summary`, `path`
 relativa); con `--dry-run`, además `data.plan.creates`. `--platform` y `--niche` son solo de `learning`.
 
+`mcc brain index (--project <p> | --general) [--dry-run]` escribe `INDEX.md` y devuelve `data.changed`, `data.path`,
+`data.items[]` (`type`, `name`, `status`, `updated`, `summary`, `path`, `stale`, `estimates[]`: líneas del archivo con
+una cifra sin fuente, incluido el resumen) y `data.invalid[]` (`path`, `field` o `null`, `code`, `message`); con
+`--dry-run`, además `data.plan.writes`. Cada ficha caducada añade un aviso `STALE_CARD`. Con alguna ficha no válida
+se escribe el índice de las demás y sale con código 3 (`CARD_INVALID` o `PATH_OUTSIDE_PROJECT`, `details` de la
+primera); `data` va completo, pero sin `warnings`. En un proyecto archivado cuyo índice cambiaría, sale con
+`INVALID_TRANSITION` (5) sin escribir.
+
 ## Vídeo generado (E04)
 
 **`script.json`**: `title`, `paragraphs[]`, `voice` (`provider`, `voice_ref`, `model`, `settings`, `speed`, `seed`,
