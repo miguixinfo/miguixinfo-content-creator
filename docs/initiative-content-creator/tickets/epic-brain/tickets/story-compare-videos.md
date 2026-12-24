@@ -121,8 +121,9 @@ Verify: Con los mismos datos, `mcc brain compare` y `cerebro.py comparar` dan la
   `mcc.workspace.adoption_api`, que solo usa la migración.
 - La referencia de E03-REQ-08.1 es una copia, en `tests/support/`, de las dos funciones puras de `cerebro.py` que eligen la
   medición y calculan la mediana. No lleva datos reales.
-- El 2026-12-24 ninguna ficha real tiene mediciones, y la credencial actual no lee visitas (OQ-14). La comparación con datos
-  reales se repite en E05, cuando los haya; hasta entonces solo se demuestra con datos sintéticos.
+- El 2026-12-24 dos fichas reales tienen una medición del día 2 cada una, con las vistas en `null`, y la credencial actual
+  no lee visitas (OQ-14). La comparación con datos reales se repite en E05, cuando haya cifras del día 7; hasta entonces
+  solo se demuestra con datos sintéticos.
 - Ficheros que crea: el caso de uso, el puerto y su adaptador en `src/mcc/brain/`. Cambia `src/mcc/migration/`, las fachadas de
   `mcc.workspace`, `contracts-outline.md` y `docs/decisions.md`. `schemas/metric-snapshot.schema.json` es de E05.
 - Definición de hecho: `make check` y `gate` en verde.

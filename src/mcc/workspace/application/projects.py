@@ -132,6 +132,17 @@ class Manifests(Protocol):
         """That file, or None if there is none."""
         ...
 
+    def write_metrics(
+        self,
+        project_id: str,
+        folder: str,
+        account_id: str,
+        content: bytes,
+        previous: bytes | None,
+    ) -> Written:
+        """Put `content` there, only if the file is still `previous` (None: no file)."""
+        ...
+
     def paused(self) -> bool:
         """Whether the whole store is paused; also when that cannot be told."""
         ...

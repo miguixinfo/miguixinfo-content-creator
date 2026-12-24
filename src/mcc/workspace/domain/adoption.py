@@ -4,7 +4,9 @@ A seed only adds what is missing. Nothing that is already in the store is rewrit
 permission that was revoked is not granted again, and publishing is never enabled.
 """
 
-from collections.abc import Mapping
+import json
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -13,12 +15,17 @@ from mcc.workspace.domain import permissions
 VIDEO_IMPORTED: Final = "video.imported"
 KNOWLEDGE_IMPORTED: Final = "knowledge.imported"
 PUBLICATION_RECORDED: Final = "video.publication_recorded"
+MEASUREMENTS_IMPORTED: Final = "video.measurements_imported"
 # How much each legacy publication state commits; the last two are never taken back.
 _PUBLICATION_RANK: Final = {"none": 0, "queued": 1, "sent_unknown": 2, "published": 3}
 # How many revisions of a video are only the migration writing down a publication.
 REFRESHES: Final = "refreshes"
 # Where the first version of an adopted video is copied to, inside its folder.
 FIRST_RENDER: Final = "renders/v001.mp4"
+# The fields of a line of `metrics/` that are not figures of the video.
+_NOT_FIGURES: Final = frozenset(
+    {"publication_id", "window_day", "age_days", "fetched_at", "missing", "source"}
+)
 
 
 @dataclass(frozen=True)
@@ -180,3 +187,96 @@ def source_differences(wanted: Mapping[str, Any], existing: Mapping[str, Any]) -
     if prints[0] != prints[1]:
         names.append("renders")
     return tuple(names)
+
+
+@dataclass(frozen=True)
+class AdoptedMeasurements:
+    """What happened to the measurements of one card."""
+
+    added: int = 0
+    # The ages of those that the source now says differently; the stored ones stay.
+    source_changed: tuple[float | None, ...] = ()
+    # The ages of those that the source no longer has; they stay too.
+    removed_at_source: tuple[float | None, ...] = ()
+    # The ages of those not added because another source has all their figures.
+    measured_by_mcc: tuple[float | None, ...] = ()
+    synced: bool = True
+    history_recorded: bool = True
+
+
+@dataclass(frozen=True)
+class Appended:
+    content: bytes
+    found: AdoptedMeasurements
+    # How many lines of this source the file already had.
+    before: int
+
+
+def append_measurements(
+    previous: bytes | None, source: str, rows: Sequence[Mapping[str, Any]]
+) -> Appended | None:
+    """`previous` with the rows of `source` that it lacks; what it holds is never rewritten.
+
+    Among those of one source and age, identical lines are matched first, wherever they are;
+    only the rest are paired in order, as a change at the source. A row is not added when
+    another source already has every figure it brings. None if a stored line cannot be read:
+    nothing could be told apart then.
+    """
+    # The lines of this source not matched yet, by age; the figures of the others.
+    stored: defaultdict[Any, list[Mapping[str, Any]]] = defaultdict(list)
+    others: defaultdict[Any, set[str]] = defaultdict(set)
+    try:
+        for line in (previous or b"").decode("utf-8").split("\n"):
+            if line.strip():
+                row = json.loads(line)
+                if row["source"] == source:
+                    stored[row["age_days"]].append(row)
+                else:
+                    others[row["age_days"]] |= _figures(row)
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        return None
+    before = sum(map(len, stored.values()))
+    unmatched = []
+    for row in rows:
+        lines = stored[row["age_days"]]
+        wanted = _canonical(row)
+        for position, kept in enumerate(lines):
+            if _canonical({name: kept.get(name) for name in row}) == wanted:
+                del lines[position]
+                break
+        else:
+            unmatched.append(row)
+    added: list[str] = []
+    changed: list[float | None] = []
+    measured: list[float | None] = []
+    for row in unmatched:
+        age = row["age_days"]
+        theirs = others.get(age)
+        if stored[age]:
+            del stored[age][0]
+            changed.append(age)
+        elif theirs and _figures(row) <= theirs:
+            measured.append(age)
+        else:
+            added.append(json.dumps(row, ensure_ascii=False) + "\n")
+    removed = tuple(age for age, lines in stored.items() for _ in lines)
+    content = previous or b""
+    if added and content and not content.endswith(b"\n"):
+        content += b"\n"
+    found = AdoptedMeasurements(len(added), tuple(changed), removed, tuple(measured))
+    return Appended(content + "".join(added).encode("utf-8"), found, before)
+
+
+def _figures(row: Mapping[str, Any]) -> set[str]:
+    """The figures that a line does have."""
+    return {
+        name
+        for name, value in row.items()
+        if name not in _NOT_FIGURES
+        and isinstance(value, int | float)
+        and not isinstance(value, bool)
+    }
+
+
+def _canonical(row: Mapping[str, Any]) -> str:
+    return json.dumps(row, sort_keys=True)

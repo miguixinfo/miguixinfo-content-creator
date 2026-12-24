@@ -9,10 +9,11 @@ import unicodedata
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Final
 from zoneinfo import ZoneInfo
 
+from mcc.shared.domain.secrets import REDACTED
 from mcc.shared.domain.secrets import looks_secret_strict as looks_secret
 
 ROUTINE: Final = "diario/RUTINA.md"
@@ -42,6 +43,23 @@ _MAX_DURATION_S: Final = 86_400
 _MAX_DIGITS: Final = 10
 _POST_URL: Final = re.compile(r"https://www\.instagram\.com/(reel|p)/[A-Za-z0-9_-]{5,20}/?")
 _SHA256: Final = re.compile(r"[0-9a-f]{64}")
+# The names of `cerebro/videos/` and those of `metrics/<account_id>.jsonl`.
+_METRICS: Final = {
+    "vistas": "views",
+    "alcance": "reach",
+    "me_gusta": "likes",
+    "comentarios": "comments",
+    "compartidos": "shares",
+    "guardados": "saves",
+    "segundos_medios": "avg_watch_s",
+    "retencion_pct": "retention_pct",
+    "seguidores": "followers",
+}
+_MAX_VALUE: Final = 1e12
+# `medir.py` takes each window on its day or up to three days later.
+_WINDOWS: Final = (2, 7, 28)
+_WINDOW_MARGIN: Final = 3
+_MAX_MEASUREMENTS: Final = 200
 
 
 class Excluded(Exception):
@@ -181,6 +199,8 @@ class Card:
     format: str | None
     hook: str | None
     published_on: str | None = None
+    # As the card holds them; `measurements` reads them.
+    measured: object = None
     # Fields left out because they look like a credential.
     dropped: tuple[str, ...] = ()
 
@@ -231,8 +251,104 @@ def card(name: str, data: object) -> Card:
         format=format_,
         hook=hook,
         published_on=_day(data.get("publicado")),
+        measured=data.get("mediciones"),
         dropped=tuple(dropped),
     )
+
+
+@dataclass(frozen=True)
+class Measurements:
+    """The measurements of a card: every one is a row or is excluded."""
+
+    rows: list[dict[str, Any]]
+    # `index` in the card (None: the whole list) and `reason`; never the value.
+    excluded: list[dict[str, Any]]
+    # `index` and legacy `field` of the figures of a row that were not taken.
+    invalid: list[dict[str, Any]]
+    # `index` and name of the fields that are not taken; a name like a secret is hidden.
+    unknown: list[dict[str, Any]]
+
+
+def measurements(card_: Card, today: date) -> Measurements:
+    """The measurements of a card as lines of `metrics/`.
+
+    Nothing is made up: one without a date is no fact and is left out (INV-9); a figure that
+    is missing or is no sensible number is `null` with its reason.
+    """
+    result = Measurements([], [], [], [])
+    found = card_.measured
+    if found is None:
+        return result
+    if not isinstance(found, list) or len(found) > _MAX_MEASUREMENTS:
+        result.excluded.append({"index": None, "reason": "invalid_field"})
+        return result
+    for index, item in enumerate(found):
+        try:
+            row = _measurement(card_, item, today)
+        except Excluded as error:
+            result.excluded.append({"index": index, "reason": error.reason})
+            continue
+        result.rows.append(row)
+        result.unknown.extend(
+            {"index": index, "field": REDACTED if looks_secret(name) else name[:_SLUG_LENGTH]}
+            for name in item
+            if name != "dia" and name not in _METRICS
+        )
+        result.invalid.extend(
+            {"index": index, "field": theirs}
+            for theirs, ours in _METRICS.items()
+            if row["missing"].get(ours) == "invalid_value"
+        )
+    return result
+
+
+def left_out(data: object, reason: str) -> list[dict[str, Any]]:
+    """The measurements of a card that did not come in: one entry each, without values."""
+    found = data.get("mediciones") if isinstance(data, dict) else None
+    if found is None or found == []:
+        return []
+    if not isinstance(found, list) or len(found) > _MAX_MEASUREMENTS:
+        return [{"index": None, "reason": reason}]
+    return [{"index": index, "reason": reason} for index in range(len(found))]
+
+
+def _measurement(card_: Card, item: object, today: date) -> dict[str, Any]:
+    if not isinstance(item, dict):
+        raise Excluded("invalid_record")
+    age = item.get("dia")
+    if age is None:
+        raise Excluded("no_age")
+    if type(age) is not int or age < 0:
+        raise Excluded("invalid_age")
+    if card_.published_on is None:
+        raise Excluded("no_publication_date")
+    published = date.fromisoformat(card_.published_on)
+    # Compared as numbers: a huge age would overflow a date.
+    if age > (today - published).days:
+        raise Excluded("future_date")
+    day = published + timedelta(days=age)
+    missing = {"publication_id": "not_imported"}
+    window = next((w for w in _WINDOWS if w <= age <= w + _WINDOW_MARGIN), None)
+    if window is None:
+        missing["window_day"] = "outside_windows"
+    row: dict[str, Any] = {
+        "publication_id": None,
+        "window_day": window,
+        "age_days": age,
+        "fetched_at": datetime(day.year, day.month, day.day, tzinfo=ZoneInfo(TIMEZONE)).isoformat(),
+    }
+    for theirs, ours in _METRICS.items():
+        value = item.get(theirs)
+        sensible = (
+            isinstance(value, int | float)
+            and not isinstance(value, bool)
+            # False for NaN too.
+            and 0 <= value <= _MAX_VALUE
+        )
+        row[ours] = value if sensible else None
+        if not sensible:
+            missing[ours] = "not_in_source" if value is None else "invalid_value"
+    return row | {"missing": missing, "source": f"{CARDS}/{card_.stem}.json"}
 
 
 def _day(value: object) -> str | None:

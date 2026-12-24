@@ -103,7 +103,7 @@ class CompareVideos:
             "excluded": excluded,
             "incomplete": incomplete,
         }
-        text = _text(groups, metric, unmeasured, warnings)
+        text = _text(groups, metric, unmeasured)
         return CommandResult(data=data, text=text, warnings=tuple(warnings))
 
 
@@ -174,9 +174,7 @@ def _option(video: MeasuredVideo, field: str) -> str:
     return REDACTED if looks_secret(value) else value
 
 
-def _text(
-    groups: list[dict[str, Any]], metric: str, unmeasured: int, warnings: list[WarningInfo]
-) -> str:
+def _text(groups: list[dict[str, Any]], metric: str, unmeasured: int) -> str:
     lines = []
     for group in groups:
         lines.append(f"{group['platform']}, {group['length_class']}: {group['result']}")
@@ -192,5 +190,4 @@ def _text(
         lines.append("No hay vídeos con medición del día 7 para esa selección.")
     if unmeasured:
         lines.append(f"Sin medición del día 7: {unmeasured}")
-    lines += [warning.message for warning in warnings]
     return "\n".join(lines)

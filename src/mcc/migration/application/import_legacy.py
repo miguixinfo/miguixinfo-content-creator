@@ -6,6 +6,7 @@ source that cannot be understood leaves nothing.
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from datetime import date
 from pathlib import PurePosixPath
 from typing import Any, Protocol
 
@@ -23,6 +24,7 @@ from mcc.shared.api import (
 from mcc.shared.api import looks_secret_strict as looks_secret
 from mcc.workspace.adoption_api import (
     AccountSeed,
+    AdoptedMeasurements,
     AdoptedProject,
     AdoptedVideo,
     BudgetSeed,
@@ -37,6 +39,7 @@ FIELD_DROPPED = "FIELD_DROPPED"
 PUBLICATION_CHANGED = "PUBLICATION_CHANGED"
 UNMATCHED_PUBLICATION = "UNMATCHED_PUBLICATION"
 IMPORT_INCOMPLETE = "IMPORT_INCOMPLETE"
+MEASUREMENT_CHANGED = "MEASUREMENT_CHANGED"
 
 
 class Store(Protocol):
@@ -61,6 +64,19 @@ class Store(Protocol):
         """Record a publication on the video adopted from a card; None if there is none."""
         ...
 
+    def measurements(
+        self,
+        project_id: str,
+        account_id: str,
+        stem: str,
+        source: str,
+        rows: Sequence[Mapping[str, Any]],
+        request_id: str,
+        dry_run: bool,
+    ) -> AdoptedMeasurements | None:
+        """Append what the video adopted from a card lacks; None if there is none."""
+        ...
+
 
 @dataclass(frozen=True)
 class _Prepared:
@@ -75,6 +91,7 @@ class ImportLegacy:
     open_source: Callable[[str, str], LegacySource]
     store: Store
     brain: Brain
+    today: Callable[[], date]
 
     def run(self, folder: str, request_id: str, dry_run: bool, with_general: bool) -> CommandResult:
         store_root, work = self.store.write_roots()
@@ -153,6 +170,9 @@ class ImportLegacy:
                 continue
             adopted.append(result)
             videos.append(item.entry | _outcome(item, result))
+        unwritten = self._measurements(
+            seed, cards, project.niche or seed.niche, videos + failed, request_id, dry_run
+        )
         matched = {number for item in prepared for number in item.records}
         for stem in sorted(stems):
             trace = legacy.trace(stem, None, queue, published, _Files(source).prints(stem, queue))
@@ -206,8 +226,83 @@ class ImportLegacy:
             with_general=with_general,
             dry_run=dry_run,
         )
-        findings = _Findings(excluded, unused, unmatched, routine.dropped, len(failed))
+        findings = _Findings(
+            excluded,
+            unused,
+            unmatched,
+            routine.dropped,
+            len(failed) + unwritten.failures,
+            unwritten,
+        )
         return _report(source.root, project, seed, videos, adopted, findings, placed, dry_run)
+
+    def _measurements(
+        self,
+        seed: ProjectSeed,
+        cards: Sequence[legacy.Card],
+        niche: str | None,
+        videos: Sequence[dict[str, Any]],
+        request_id: str,
+        dry_run: bool,
+    ) -> "_Measured":
+        """Append those of each card to its video, and say in its entry what became of each."""
+        entries = {v["source"]: v for v in videos}
+        today = self.today()
+        results: list[AdoptedMeasurements] = []
+        failures = 0
+        for card in cards:
+            found = legacy.measurements(card, today)
+            source = f"{legacy.CARDS}/{card.stem}.json"
+            entry = entries[source]
+            total = len(found.rows) + len(found.excluded)
+            # A list that cannot be read says nothing about what was removed from it.
+            unreadable = any(e["index"] is None for e in found.excluded)
+            result, reason = None, None
+            if entry["outcome"] in ("conflict", "excluded"):
+                reason = "video_not_imported"
+            elif found.rows and (card.niche is None or niche is None):
+                reason = "no_niche"
+            elif found.rows and card.niche != niche:
+                reason = "other_niche"
+            elif dry_run and entry["outcome"] == "imported":
+                result = AdoptedMeasurements(len(found.rows)) if found.rows else None
+            elif not unreadable:
+                # Asked with no rows too: what is stored may be gone from the source.
+                try:
+                    result = self.store.measurements(
+                        seed.project_id,
+                        seed.account.account_id,
+                        card.stem,
+                        source,
+                        found.rows,
+                        request_id,
+                        dry_run,
+                    )
+                    reason = None if result else "video_not_imported"
+                except CommandError as error:
+                    reason = error.code
+                    failures += 1
+            removed = result is not None and bool(result.removed_at_source)
+            if not total and not removed and reason in (None, "video_not_imported"):
+                continue
+            excluded = list(found.excluded)
+            if reason is not None:
+                # None of them came in; one already left out keeps its own reason.
+                own = {e["index"]: e["reason"] for e in excluded}
+                if None not in own:
+                    excluded = [{"index": i, "reason": own.get(i, reason)} for i in range(total)]
+                if not total:
+                    excluded = [{"index": None, "reason": reason}]
+            if result is not None:
+                results.append(result)
+            entry["measurements"] = _measurement_report(
+                result,
+                len(found.rows),
+                excluded,
+                found.invalid if reason is None else [],
+                found.unknown if reason is None else [],
+            )
+        return _Measured(tuple(results), failures)
 
     def _require_brain_apart(self, source: str) -> None:
         """The general cards are written in the repository, which may not cross the source."""
@@ -293,14 +388,19 @@ def _cards(
 ) -> list[legacy.Card]:
     cards = []
     for number, name in enumerate(names):
+        data: object = None
         # A file name can hold a secret too.
         shown = f"{legacy.CARDS}/#{number}" if looks_secret(name) else f"{legacy.CARDS}/{name}"
         try:
-            cards.append(legacy.card(name, source.data(f"{legacy.CARDS}/{name}")))
+            data = source.data(f"{legacy.CARDS}/{name}")
+            cards.append(legacy.card(name, data))
         except Unreadable as error:
             excluded.append(_excluded(shown, error.reason))
         except legacy.Excluded as error:
-            excluded.append(_excluded(shown, error.reason, error.field))
+            entry = _excluded(shown, error.reason, error.field)
+            if lost := legacy.left_out(data, error.reason):
+                entry["measurements"] = _measurement_report(None, 0, lost, [], [])
+            excluded.append(entry)
     return cards
 
 
@@ -449,6 +549,34 @@ def _excluded(source: str, reason: str, field: str | None = None) -> dict[str, A
     return entry if field is None else entry | {"field": field}
 
 
+def _measurement_report(
+    result: AdoptedMeasurements | None,
+    rows: int,
+    excluded: list[dict[str, Any]],
+    invalid: list[dict[str, Any]],
+    unknown: list[dict[str, Any]],
+) -> dict[str, Any]:
+    done = result or AdoptedMeasurements()
+    rest = len(done.source_changed) + len(done.measured_by_mcc)
+    return {
+        "added": done.added,
+        "unchanged": rows - done.added - rest if result else 0,
+        "source_changed": list(done.source_changed),
+        "removed_at_source": list(done.removed_at_source),
+        "measured_by_mcc": list(done.measured_by_mcc),
+        "excluded": excluded,
+        "invalid": invalid,
+        "unknown_fields": unknown,
+    }
+
+
+@dataclass(frozen=True)
+class _Measured:
+    results: tuple[AdoptedMeasurements, ...]
+    # Cards whose measurements could not be written.
+    failures: int
+
+
 @dataclass(frozen=True)
 class _Findings:
     """What the report says besides the videos that came in."""
@@ -459,6 +587,7 @@ class _Findings:
     # Fields of the routine that were left out.
     dropped: tuple[str, ...]
     failures: int
+    measured: _Measured
 
 
 def _report(
@@ -471,7 +600,9 @@ def _report(
     placed: Placed,
     dry_run: bool,
 ) -> CommandResult:
+    measured = findings.measured
     changed = project.changed or placed.changed or any(v.changed for v in adopted)
+    changed = changed or (not dry_run and any(r.added for r in measured.results))
     failures = findings.failures + placed.failures
     data: dict[str, Any] = {
         "changed": changed,
@@ -507,6 +638,9 @@ def _report(
             creates.append(f"{video['folder']}/video.json")
             if video["mp4"]:
                 creates.append(f"{video['folder']}/renders/v001.mp4")
+            if video.get("measurements", {}).get("added"):
+                account = seed.account.account_id
+                creates.append(f"{video['folder']}/metrics/{account}.jsonl")
         creates += [
             k["destination"]
             for k in placed.entries
@@ -523,6 +657,7 @@ def _report(
         if _is_problem(k)
     ]
     warnings += cards_of_brain.warnings(placed, seed.project_id)
+    warnings += _measurement_warnings(videos)
     if failures:
         warnings.insert(
             0,
@@ -550,11 +685,15 @@ def _report(
         WarningInfo(FIELD_DROPPED, f"{where}: no se copia «{field}», parece una credencial.")
         for where, field in dropped
     ]
-    if not (project.synced and placed.synced and all(v.synced for v in adopted)):
+    synced = all(v.synced for v in adopted) and all(r.synced for r in measured.results)
+    if not (project.synced and placed.synced and synced):
         warnings.append(
             WarningInfo("WRITE_NOT_SYNCED", "Algún cambio no se ha podido asegurar en disco.")
         )
-    if not (project.history_recorded and all(v.history_recorded for v in adopted)):
+    recorded = all(v.history_recorded for v in adopted) and all(
+        r.history_recorded for r in measured.results
+    )
+    if not (project.history_recorded and recorded):
         warnings.append(
             WarningInfo("EVENT_NOT_RECORDED", "Algún cambio no se ha anotado en el historial.")
         )
@@ -567,6 +706,44 @@ def _report(
         f"{k['source']}: {k['outcome']} {k['destination'] or k['reason']}" for k in placed.entries
     ]
     return CommandResult(data=data, text="\n".join(lines), warnings=tuple(warnings))
+
+
+def _measurement_warnings(videos: Sequence[Mapping[str, Any]]) -> list[WarningInfo]:
+    """One line per card and reason: what did not come in, or changed at the source."""
+    warnings = []
+    for video in videos:
+        report, source = video.get("measurements"), video["source"]
+        if report is None:
+            continue
+        for reason in dict.fromkeys(e["reason"] for e in report["excluded"]):
+            number = sum(e["reason"] == reason for e in report["excluded"])
+            message = f"{source} (mediciones): {reason} ({number})."
+            warnings.append(WarningInfo(RECORD_EXCLUDED, message))
+        if report["invalid"]:
+            fields = ", ".join(sorted({i["field"] for i in report["invalid"]}))
+            message = f"{source} (mediciones): invalid_value en {fields}; quedan en null."
+            warnings.append(WarningInfo(RECORD_EXCLUDED, message))
+        if report["unknown_fields"]:
+            number = len(report["unknown_fields"])
+            message = f"{source} (mediciones): unknown_field ({number}); no se copian."
+            warnings.append(WarningInfo(RECORD_EXCLUDED, message))
+        for age in report["measured_by_mcc"]:
+            message = (
+                f"{source} (mediciones): measured_by_mcc, día {age}; mcc ya tiene sus cifras "
+                "y la antigua no se añade."
+            )
+            warnings.append(WarningInfo(RECORD_EXCLUDED, message))
+        for field, said in (
+            ("source_changed", "cambian en el origen"),
+            ("removed_at_source", "ya no están en el origen"),
+        ):
+            if report[field]:
+                message = (
+                    f"{source}: {said} las mediciones de los días {report[field]}; "
+                    "se conservan las guardadas."
+                )
+                warnings.append(WarningInfo(MEASUREMENT_CHANGED, message))
+    return warnings
 
 
 def _is_problem(entry: Mapping[str, Any]) -> bool:

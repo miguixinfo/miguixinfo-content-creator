@@ -1,15 +1,17 @@
 """The content store and the brain, only through their public facades."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from mcc.brain.api import AdoptedCard, CardSeed, adopt_card, general_brain, imported_cards
 from mcc.workspace.adoption_api import (
+    AdoptedMeasurements,
     AdoptedProject,
     AdoptedVideo,
     ProjectSeed,
     VideoSeed,
+    adopt_measurements,
     adopt_project,
     adopt_video,
     record_knowledge,
@@ -48,6 +50,28 @@ class WorkspaceStore:
         date, slug = stem[:10].replace("-", ""), stem[11:]
         return record_publication(
             project_id, date, slug, facts, request_id=request_id, dry_run=dry_run
+        )
+
+    def measurements(
+        self,
+        project_id: str,
+        account_id: str,
+        stem: str,
+        source: str,
+        rows: Sequence[Mapping[str, Any]],
+        request_id: str,
+        dry_run: bool,
+    ) -> AdoptedMeasurements | None:
+        date, slug = stem[:10].replace("-", ""), stem[11:]
+        return adopt_measurements(
+            project_id,
+            account_id,
+            date,
+            slug,
+            source,
+            rows,
+            request_id=request_id,
+            dry_run=dry_run,
         )
 
 

@@ -191,7 +191,7 @@ def test_the_report_has_every_file_of_the_source(
     assert entries["plantillas/herramienta.md"]["replaced_by"] == "brain/templates/tool.md"
     video = entries[f"videos/{old.PUBLISHED}.json"]
     assert video["destination"] == f"projects/{PROJECT}/videos/20260303-un-faro"
-    assert video["not_copied"] == ["mediciones", "notas"]
+    assert video["not_copied"] == ["notas"]
     assert all(e["outcome"] and (e["destination"] or e["reason"]) for e in entries.values())
 
 

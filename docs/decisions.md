@@ -372,7 +372,7 @@ Con esas cifras se ajusta la espera de AD-14.
     escribible, porque E02-REQ-04 rechaza un almacén que no lo sea.
 
 - 2026-12-24 — Historia 3.4, comparar vídeos (paso 1; lo añadido a contracts-outline.md está pendiente de que el
-  arquitecto lo confirme). La importación de las mediciones antiguas (E03-REQ-07.3 a 07.6) va en otra PR.
+  arquitecto lo confirme). El paso 2 es la entrada siguiente.
   - Mediana como `statistics.median`: el valor central o la media de los dos centrales, sin redondear; solo el texto
     de `--human` usa `:g`, como `cerebro.py`. A igual distancia del día 7 vale la primera línea (por cuenta y orden);
     a igual mediana, primero la opción del primer vídeo por carpeta.
@@ -387,3 +387,16 @@ Con esas cifras se ajusta la espera de AD-14.
   - A diferencia de `cerebro.py`, una cifra negativa, no finita, mayor que 10^12 o que no es un número, y una medición
     sin fuente o fecha, quedan fuera con su motivo.
   - El puerto de lectura es `mcc.workspace.api.project_videos`.
+- 2026-12-24 — Historia 3.4, importar las mediciones antiguas (paso 2; lo añadido a contracts-outline.md está
+  pendiente de que el arquitecto lo confirme):
+  - Sin fecha no hay línea (INV-9): una medición sin `dia`, de una ficha sin `publicado` o fechada en el futuro queda
+    fuera con su motivo y entra en una importación posterior si la ficha se corrige. E03-REQ-07.5 (`null` con motivo)
+    vale para las cifras, `window_day` y `publication_id`.
+  - Entre las de una ficha y un `dia`, primero se emparejan las líneas idénticas, estén donde estén; solo las
+    restantes se emparejan por orden y salen en `source_changed` (se conserva la guardada, también si lo que cambia es
+    la fecha de publicación). Las que sobran en el origen se añaden; las que sobran en el almacén, en
+    `removed_at_source`.
+  - La antigua no se añade solo si otra fuente (`mcc`, E05) tiene ese día todas las cifras que trae (y alguna): sale en
+    `measured_by_mcc` con su aviso. Si le falta alguna, se añade detrás. `brain compare` toma, a igual distancia del
+    día 7, la primera línea que tiene la métrica: la de `mcc` si la tiene, y si no, la antigua.
+  - Las fichas sin nicho quedan fuera (`no_niche`): no se supone que sean del nicho del proyecto.
