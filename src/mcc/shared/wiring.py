@@ -1,6 +1,7 @@
 """Builds the shared adapters. Only `cli` calls this."""
 
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 from mcc.shared.adapters.outbound.contracts import contract_documents, serialize_envelope
@@ -22,6 +23,7 @@ from mcc.shared.application.health import (
 from mcc.shared.application.schema_export import export_schemas
 from mcc.shared.domain.envelope import CommandResult
 from mcc.shared.domain.health import InstallHint
+from mcc.shared.domain.schema import SchemaDocument
 
 # Where `uv sync` and `make gitleaks` leave the pinned versions, as the git hooks expect.
 LOCAL_TOOLS = Path(".venv/bin")
@@ -34,17 +36,24 @@ __all__ = [
     "export_contracts",
     "health_checks",
     "ndjson_logging",
+    "project_root",
     "serialize_envelope",
 ]
 
 
-def export_contracts(directory: Path) -> CommandResult:
-    return export_schemas(contract_documents(), SchemaFolder(directory))
+def export_contracts(directory: Path, others: Sequence[SchemaDocument] = ()) -> CommandResult:
+    """Its own contracts and those of the modules above it, which `cli` gathers."""
+    return export_schemas((*contract_documents(), *others), SchemaFolder(directory))
+
+
+def project_root() -> Path:
+    """The repository that holds the current folder."""
+    return repository_root(Path.cwd())
 
 
 def health_checks() -> tuple[HealthCheck, ...]:
     """The checks `shared` offers to `mcc doctor`, on this machine."""
-    local = repository_root(Path.cwd()) / LOCAL_TOOLS
+    local = project_root() / LOCAL_TOOLS
     return core_health_checks(SubprocessRunner(), HookFolder(), sys.version_info[:2], local)
 
 

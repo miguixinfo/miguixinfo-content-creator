@@ -28,8 +28,93 @@ posteriores están en
   se libran las de release-please y Dependabot, por rama y autor a la vez.
 - 2026-12-23 — release-please usa la acción `v5` y no la `v4` de la factory, que corre sobre Node 20. El tipo
   `python` no toca `uv.lock`, así que se actualiza con `extra-files`.
+- 2026-12-23 — Historia 2.2: `mcc config show` es, por ahora, la orden que usa el almacén: si no es válido sale con
+  código 3, pero devuelve en `data` cada valor con su origen. Las carpetas de trabajo dentro de git dan también
+  `CONTENT_ROOT_IN_GIT`, con la variable en `details`. Una carpeta sin bits de escritura no es escribible ni para
+  root. En `doctor` el almacén no válido es un aviso, porque una máquina de desarrollo no tiene almacén.
+- 2026-12-24 — Historia 2.3, proyectos:
+  - La orden es `mcc project create <project_id> --kind …`, con `--name` (por defecto, el identificador), `--niche`,
+    `--language` (`es-ES`) y `--dry-run`. «Los mismos datos» son nombre, tipo, nicho e idioma: lo que cambie después en
+    el manifiesto (estado, temas, ubicación) no convierte la repetición en conflicto. `--dry-run` no escribe nada, ni
+    siquiera el identificador de la máquina, y devuelve `data.plan.creates`.
+  - `store.json` lleva `schema_version`, `store_id` (`sto_` y un ULID), `revision` y `created_at`.
+  - Códigos nuevos: `INVALID_IDENTIFIER`, `MANIFEST_INVALID`, `SCHEMA_TOO_NEW` y `PATH_OUTSIDE_PROJECT` (salida 3),
+    `PROJECT_NOT_FOUND` (4) y `ALREADY_EXISTS` (5). Si el almacén no deja escribir un manifiesto se usa
+    `CONTENT_ROOT_NOT_WRITABLE`.
+  - `ManifestStore` trabaja con el documento leído, no con un objeto reconstruido: así conserva los campos que no
+    conoce. No conserva los comentarios YAML al reescribir. Al leer YAML, una fecha sigue siendo texto (cargador
+    derivado de `SafeLoader`).
+  - La carpeta de un proyecto no puede ser un enlace, ni siquiera a otra carpeta del almacén.
+  - Cada escritura usa un temporal de nombre único; el que abandone un proceso muerto se queda y nadie lo lee.
+  - `list` y `validate` salen con error si algún manifiesto no es válido, con lo que sí se pudo leer en `data`.
+  - Dos `create` simultáneos del mismo identificador no se detectan todavía: la serialización entre procesos es
+    E02-REQ-08.2 (historia 4). No se usa `os.link` porque un montaje rclone puede no admitirlo.
 
 ## Resultados de spikes
 
-Cada spike añade aquí su fecha, lo que se probó, el resultado y la decisión que sale de él. Todavía no hay
-ninguno.
+Cada spike añade aquí su fecha, lo que se probó, el resultado y la decisión que sale de él.
+
+### SP-13 — Montaje de la nube (2026-12-23)
+
+**Alcance:** medido desde **una sola máquina** de nube; no se pudo usar una segunda. La visibilidad y los añadidos
+**entre máquinas no se han medido** y siguen pendientes.
+
+**Método.** Un programa de usar y tirar (no se guarda en el repositorio; lo que sigue basta para repetirlo), en una
+subcarpeta propia del montaje (`/mnt/project-files/_spike-sp13/`, borrada al terminar) y, como referencia, en una carpeta de `/tmp`.
+
+- Sustitución: un proceso lee 1.000 veces un archivo de 256 KiB mientras otro lo reemplaza sin parar con
+  `os.replace`, alternando dos contenidos. Una lectura es «a medias» si no coincide entera con ninguno.
+- Visibilidad: 50 veces, un proceso reemplaza un archivo y otro lo abre en bucle (con 1 ms entre intentos) hasta
+  ver el contenido nuevo. El tiempo cuenta desde que empieza la escritura.
+- Añadidos: dos procesos a la vez escriben 200 líneas cada uno, abriendo y cerrando el archivo en cada línea; a un
+  archivo común y a uno por proceso. Se cuenta al terminar y 30 s después.
+
+**Entorno.** Montaje `fuse.rclone` (`rw,nosuid,nodev,relatime,user_id=0,group_id=0,allow_other,max_read=1048576`),
+servido por `rclone-filestore multimount --config /dev/shm/rclone-boot/config.json`. Ni `mount` ni `ps` muestran
+los ajustes de caché (VFS, caché de carpetas, subida diferida); el archivo de configuración no se abrió.
+
+| Sustitución atómica (1.000 lecturas) | Montaje | `/tmp` |
+|---|---|---|
+| Completas | 1.000 | 1.000 |
+| A medias | 0 | 0 |
+| Vacías | 0 | 0 |
+| Fallidas | 0 | 0 |
+| Reemplazos durante las lecturas | 690 | 441 |
+| Cambios de contenido vistos por el lector | 689 | 316 |
+
+| Visibilidad, misma máquina (50 repeticiones) | Montaje: mediana / máximo | `/tmp`: mediana / máximo |
+|---|---|---|
+| Hasta verlo desde otro proceso | 3,48 ms / 8,56 ms | 2,96 ms / 3,50 ms |
+| Duración de la escritura | 2,16 ms / 7,35 ms | 2,12 ms / 2,76 ms |
+| **Entre dos máquinas** | **no medido** | — |
+
+Los tiempos no incluyen el arranque del proceso que escribe.
+
+| Añadidos (400 líneas, dos procesos) | Montaje: perdidas al terminar / a los 30 s | `/tmp` | Errores |
+|---|---|---|---|
+| Archivo común | 0 / 0 | 0 / 0 | 0 |
+| Un archivo por proceso | 0 / 0 | 0 / 0 | 0 |
+| **Desde dos máquinas** | **no medido** | — | — |
+
+En el archivo común del montaje las líneas de ambos procesos quedaron intercaladas (370 tramos), así que hubo
+concurrencia real.
+
+**Consecuencia para AD-7: sigue igual.** En una máquina, el temporal más `os.replace` no dejó ver ningún archivo a
+medias. Que no se perdieran líneas en el archivo común **no** permite compartirlo entre máquinas: se mantiene un
+archivo de eventos por máquina y ninguna regla depende de un bloqueo.
+
+**Consecuencia para AD-14: sigue igual, con una espera provisional de 360 s** entre escribir el intento y releerlo.
+No sale de una medida: es un margen provisional sobre los valores por defecto que documenta rclone para
+`mount` (caché de carpetas de 5 min y subida diferida de 5 s), que **no se han comprobado** en este montaje. La
+espera no da exclusión mutua. AD-13 solo compara el papel de la máquina, así que dos ejecuciones de nube a la vez
+pasan las dos: ese caso descansa en la relectura y en la consulta a la red antes de `commit`, y **sigue sin medir**.
+Con como mucho una publicación por orden, 6 minutos son asumibles.
+
+**Pendiente (con dos sesiones de nube):**
+
+- Mediana y máximo del tiempo que tarda la segunda máquina en ver un cambio, en 50 repeticiones.
+- Líneas perdidas al añadir desde dos máquinas, a un archivo común y a uno por máquina.
+- Si la relectura en la máquina que escribió llega a mostrar un cambio ajeno o devuelve su copia en caché.
+- Qué ve un lector de la segunda máquina durante un `os.replace`.
+
+Con esas cifras se ajusta la espera de AD-14.

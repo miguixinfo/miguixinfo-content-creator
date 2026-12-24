@@ -124,11 +124,12 @@ su ficha.
 - Decision: 2026-12-23. OQ-9 queda cerrada por AD-20: la ingesta copia los originales y `--reference` permite enlazarlos donde estén.
 - Decision: 2026-12-23. E01 y E02 están refinadas. E03 a E10 tienen sus historias planificadas y se refinan al empezar cada una.
 - Open question: OQ-1, ¿son correctas las bandas de los OKR? Valor de trabajo: las propuestas. La cierra Miguel.
-- Open question: OQ-2, ¿quién integra las PR en `main`? La cierra Miguel, antes de E01.
+- Decision: 2026-12-23. Miguel aprobó la especificación.
+- Decision: 2026-12-23. OQ-2 queda cerrada: «Claude fusiona cada PR con `gate` en verde y revisión de otro agente; Miguel aprueba la especificación y los cambios de reglas.»
 - Open question: OQ-3, ¿permite el plan de GitHub exigir `gate`? La cierra Miguel, en E01.
 - Open question: OQ-4, OQ-5, OQ-6, OQ-13 y OQ-14 (prueba en paralelo, canal de YouTube, segunda cuenta, mediciones y permiso de estadísticas): afectan a E05. OQ-13 la cierra la PO; las demás, Miguel.
 - Open question: OQ-7 y OQ-8 (espacio y alcance de Drive): afectan a E06. Las cierra Miguel.
 - Open question: OQ-10 y OQ-15 (equipos de Miguel y envío de fotogramas al modelo): afectan a E07. Las cierra Miguel.
 - Open question: OQ-11 (panel en el móvil): afecta a E10. La cierra Miguel.
-- Open question: OQ-12, ¿puede esperar algo tras una primera versión? Valor de trabajo: nada se recorta. La cierra Miguel.
+- Decision: 2026-12-23. OQ-12 queda cerrada: «Miguel: todo de corrido, sin recortar; después se prueba y se afina.»
 - Open question: OQ-16 (licencia de la tipografía): afecta a E04. La cierra el agente.

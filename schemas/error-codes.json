@@ -24,6 +24,45 @@
     },
     "TOOL_MISSING": {
       "exit_code": 7
+    },
+    "SKILL_INVALID": {
+      "exit_code": 3
+    },
+    "CONFIG_INVALID": {
+      "exit_code": 3
+    },
+    "CONTENT_ROOT_MISSING": {
+      "exit_code": 3
+    },
+    "CONTENT_ROOT_NOT_FOUND": {
+      "exit_code": 3
+    },
+    "CONTENT_ROOT_NOT_WRITABLE": {
+      "exit_code": 3
+    },
+    "CONTENT_ROOT_IN_GIT": {
+      "exit_code": 3
+    },
+    "WORK_DIR_NOT_USABLE": {
+      "exit_code": 3
+    },
+    "INVALID_IDENTIFIER": {
+      "exit_code": 3
+    },
+    "MANIFEST_INVALID": {
+      "exit_code": 3
+    },
+    "SCHEMA_TOO_NEW": {
+      "exit_code": 3
+    },
+    "PATH_OUTSIDE_PROJECT": {
+      "exit_code": 3
+    },
+    "PROJECT_NOT_FOUND": {
+      "exit_code": 4
+    },
+    "ALREADY_EXISTS": {
+      "exit_code": 5
     }
   }
 }
