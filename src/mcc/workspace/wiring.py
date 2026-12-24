@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import typer
 
@@ -14,6 +15,7 @@ from mcc.shared.api import Actor, CommandResult, HealthCheck, InstallHint, Schem
 from mcc.workspace.adapters.inbound.account_commands import account_app
 from mcc.workspace.adapters.inbound.config_commands import config_app
 from mcc.workspace.adapters.inbound.project_commands import project_app
+from mcc.workspace.adapters.inbound.video_commands import video_app
 from mcc.workspace.adapters.outbound.events import FileEventLog
 from mcc.workspace.adapters.outbound.locks import FileLocks
 from mcc.workspace.adapters.outbound.machine import (
@@ -28,6 +30,13 @@ from mcc.workspace.application.config import StoreCheck, Workspace, show_config
 from mcc.workspace.application.permissions import Order, Permissions
 from mcc.workspace.application.projects import Projects
 from mcc.workspace.application.status import ProjectStatus, SendStatus
+from mcc.workspace.application.videos import (
+    EvidenceCheck,
+    Fact,
+    RecordedEvidence,
+    Videos,
+    check_videos,
+)
 from mcc.workspace.domain.config import default_folders
 from mcc.workspace.domain.permissions import (
     Mode,
@@ -36,6 +45,7 @@ from mcc.workspace.domain.permissions import (
     SpendingLimit,
 )
 from mcc.workspace.domain.project import NewProject, Status, store_document, ulid
+from mcc.workspace.domain.video import NewVideo, VideoStatus
 
 CONFIG_FILE = Path(".config/mcc/config.toml")
 
@@ -48,6 +58,7 @@ __all__ = [
     "project_commands",
     "publishing_approval",
     "spending_limit",
+    "video_commands",
 ]
 
 
@@ -75,7 +86,7 @@ def config_commands() -> typer.Typer:
 
 
 def _projects() -> Projects:
-    return Projects(_workspace(), FileManifests, _new_store, FileLocks)
+    return Projects(_workspace(), FileManifests, _new_store, FileLocks, check_videos)
 
 
 def _project_status() -> ProjectStatus:
@@ -84,6 +95,38 @@ def _project_status() -> ProjectStatus:
 
 def _permissions() -> Permissions:
     return Permissions(_projects(), FileEventLog, _new_event_id, _now)
+
+
+def _evidence() -> EvidenceCheck:
+    # E04 and E07 connect their proofs here.
+    return RecordedEvidence()
+
+
+def _videos() -> Videos:
+    return Videos(
+        _projects(), FileEventLog, _evidence(), _new_video_id, _new_event_id, _now, _today
+    )
+
+
+def video_commands() -> typer.Typer:
+    def create(order: Order, new: NewVideo) -> CommandResult:
+        return _videos().create(order, new)
+
+    def show(project_id: str, video_id: str) -> CommandResult:
+        return _videos().show(project_id, video_id)
+
+    def transition(order: Order, video_id: str, target: VideoStatus) -> CommandResult:
+        return _videos().transition(order, video_id, target)
+
+    def add_fact(order: Order, video_id: str, fact: Fact) -> CommandResult:
+        return _videos().add_fact(order, video_id, fact)
+
+    def set_hypothesis(
+        order: Order, video_id: str, learning_id: str, variable: str
+    ) -> CommandResult:
+        return _videos().set_hypothesis(order, video_id, learning_id, variable)
+
+    return video_app(create, show, transition, add_fact, set_hypothesis)
 
 
 def can_send(project_id: str) -> SendStatus:
@@ -156,6 +199,14 @@ def _new_store() -> dict[str, Any]:
 
 def _new_event_id() -> str:
     return _identifier("evt")
+
+
+def _new_video_id() -> str:
+    return _identifier("vid")
+
+
+def _today() -> str:
+    return datetime.now(ZoneInfo("Europe/Madrid")).strftime("%Y%m%d")
 
 
 def _identifier(prefix: str) -> str:

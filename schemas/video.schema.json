@@ -1,0 +1,349 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "ApprovalModel": {
+      "additionalProperties": false,
+      "properties": {
+        "render_id": {
+          "minLength": 1,
+          "title": "Render Id",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "approved_by": {
+          "enum": [
+            "owner",
+            "standing"
+          ],
+          "title": "Approved By",
+          "type": "string"
+        },
+        "approved_at": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+          "title": "Approved At",
+          "type": "string"
+        },
+        "source": {
+          "minLength": 1,
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "render_id",
+        "sha256",
+        "approved_by",
+        "approved_at",
+        "source"
+      ],
+      "title": "ApprovalModel",
+      "type": "object"
+    },
+    "ExperimentModel": {
+      "additionalProperties": true,
+      "properties": {
+        "learning_id": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Learning Id",
+          "type": "string"
+        },
+        "variable": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Variable",
+          "type": "string"
+        },
+        "format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Format"
+        },
+        "hook": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Hook"
+        }
+      },
+      "required": [
+        "learning_id",
+        "variable",
+        "format",
+        "hook"
+      ],
+      "title": "ExperimentModel",
+      "type": "object"
+    },
+    "FactModel": {
+      "additionalProperties": true,
+      "description": "A piece of external data: it needs a source and its date (INV-9).",
+      "properties": {
+        "claim": {
+          "minLength": 1,
+          "title": "Claim",
+          "type": "string"
+        },
+        "sources": {
+          "items": {
+            "$ref": "#/$defs/SourceModel"
+          },
+          "minItems": 1,
+          "title": "Sources",
+          "type": "array"
+        },
+        "checked_by": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Checked By"
+        }
+      },
+      "required": [
+        "claim",
+        "sources",
+        "checked_by"
+      ],
+      "title": "FactModel",
+      "type": "object"
+    },
+    "RenderModel": {
+      "additionalProperties": true,
+      "properties": {
+        "render_id": {
+          "minLength": 1,
+          "title": "Render Id",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "path": {
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "duration_s": {
+          "minimum": 0,
+          "title": "Duration S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "render_id",
+        "version",
+        "path",
+        "sha256",
+        "duration_s"
+      ],
+      "title": "RenderModel",
+      "type": "object"
+    },
+    "SourceModel": {
+      "additionalProperties": true,
+      "properties": {
+        "url": {
+          "title": "Url",
+          "type": "string"
+        },
+        "date": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+          "title": "Date",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "date"
+      ],
+      "title": "SourceModel",
+      "type": "object"
+    }
+  },
+  "additionalProperties": true,
+  "description": "`video.json`: one video, its state and what it claims.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "id": {
+      "pattern": "^vid_[0-9A-HJKMNP-TV-Z]{26}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "revision": {
+      "minimum": 1,
+      "title": "Revision",
+      "type": "integer"
+    },
+    "project_id": {
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "title": "Project Id",
+      "type": "string"
+    },
+    "slug": {
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "title": "Slug",
+      "type": "string"
+    },
+    "title": {
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "generated",
+        "footage"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "idea",
+        "script",
+        "production",
+        "render",
+        "review",
+        "approved",
+        "rejected",
+        "archived"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "length_class": {
+      "enum": [
+        "short",
+        "largo"
+      ],
+      "title": "Length Class",
+      "type": "string"
+    },
+    "aspect": {
+      "enum": [
+        "9:16",
+        "16:9"
+      ],
+      "title": "Aspect",
+      "type": "string"
+    },
+    "rationale": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Rationale",
+      "type": "array"
+    },
+    "experiment": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ExperimentModel"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "facts": {
+      "items": {
+        "$ref": "#/$defs/FactModel"
+      },
+      "title": "Facts",
+      "type": "array"
+    },
+    "renders": {
+      "items": {
+        "$ref": "#/$defs/RenderModel"
+      },
+      "title": "Renders",
+      "type": "array"
+    },
+    "approval": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ApprovalModel"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "reserve": {
+      "title": "Reserve",
+      "type": "boolean"
+    },
+    "ai_generated": {
+      "title": "Ai Generated",
+      "type": "boolean"
+    },
+    "legacy": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Legacy"
+    }
+  },
+  "required": [
+    "schema_version",
+    "id",
+    "revision",
+    "project_id",
+    "slug",
+    "title",
+    "kind",
+    "status",
+    "length_class",
+    "aspect",
+    "rationale",
+    "experiment",
+    "facts",
+    "renders",
+    "approval",
+    "reserve",
+    "ai_generated"
+  ],
+  "title": "VideoModel",
+  "type": "object"
+}

@@ -1,0 +1,517 @@
+"""Create, show and move the videos of a project, and record their facts (E02-REQ-05, INV-9).
+
+Every order names its project and only looks inside it (INV-13). The table of states is
+checked first and the proof of a step after it; a step whose proof nobody can give yet is
+refused.
+"""
+
+from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any, Protocol
+
+from mcc.shared.api import (
+    ALREADY_EXISTS,
+    EVIDENCE_MISSING,
+    INVALID_FACT,
+    INVALID_IDENTIFIER,
+    INVALID_TRANSITION,
+    MANIFEST_INVALID,
+    VIDEO_NOT_FOUND,
+    CommandError,
+    CommandResult,
+    Event,
+    WarningInfo,
+)
+from mcc.workspace.application.history import EventLog, record
+from mcc.workspace.application.permissions import Order
+from mcc.workspace.application.projects import (
+    Manifests,
+    ManifestStore,
+    Projects,
+    Snapshot,
+    sync_warnings,
+)
+from mcc.workspace.domain.config import HOST_ID, Setting
+from mcc.workspace.domain.permissions import is_text
+from mcc.workspace.domain.project import (
+    PROJECT_FILE,
+    PROJECTS,
+    STORE_FILE,
+    Status,
+    is_project_id,
+)
+from mcc.workspace.domain.video import (
+    DECISIONS,
+    FACT_ADDED,
+    HYPOTHESIS_SET,
+    STATUS_EVENTS,
+    VIDEO_FILE,
+    VIDEOS,
+    Evidence,
+    NewVideo,
+    VideoKind,
+    VideoStatus,
+    allowed_targets,
+    differences,
+    folder_name,
+    is_folder_date,
+    is_kind_of_project,
+    is_source_date,
+    is_source_url,
+    is_video_id,
+    required_evidence,
+    video_document,
+    video_kind,
+)
+
+Document = dict[str, Any]
+_MISSING: dict[Evidence, str] = {
+    Evidence.HYPOTHESIS: "la hipótesis del vídeo (`experiment`)",
+    Evidence.VALID_SCRIPT: "un guion válido",
+    Evidence.REVIEWED_FRAMES: "la hoja de fotogramas revisada",
+    Evidence.VALID_EDL: "un `edl.json` válido",
+    Evidence.QUALITY_PASSED: "el control de calidad superado",
+    Evidence.QUALITY_FAILED: "el control de calidad fallado",
+    Evidence.NEW_FINAL_RENDER: "un render final nuevo",
+}
+
+
+class EvidenceCheck(Protocol):
+    def proven(self, evidence: Evidence, video: Document) -> bool:
+        """Whether it is on record; False also when nothing can tell yet."""
+        ...
+
+
+class RecordedEvidence:
+    """What `video.json` can prove by itself. The rest arrives with E04 and E07."""
+
+    def proven(self, evidence: Evidence, video: Document) -> bool:
+        return evidence == Evidence.HYPOTHESIS and video["experiment"] is not None
+
+
+@dataclass(frozen=True)
+class Fact:
+    """A claim as typed: each URL goes with the date in the same position."""
+
+    claim: str
+    urls: tuple[str, ...]
+    dates: tuple[str, ...]
+    checked_by: str | None
+
+
+# The new document and the event that records it, decided from the manifest just read;
+# None when nothing would change.
+Decision = Callable[[Document], tuple[Document, str, str, str, str | None] | None]
+
+
+@dataclass(frozen=True)
+class Videos:
+    projects: Projects
+    # The history of one project, given its folder.
+    events: Callable[[str], EventLog]
+    evidence: EvidenceCheck
+    new_video_id: Callable[[], str]
+    new_event_id: Callable[[], str]
+    now: Callable[[], str]
+    # The day in Europe/Madrid, `yyyymmdd`.
+    today: Callable[[], str]
+
+    def create(self, order: Order, new: NewVideo) -> CommandResult:
+        date = self.today() if new.date is None else new.date
+        _check(new, date)
+        manifests, settings = self.projects.open_project(new.project_id, writes=not order.dry_run)
+        manifests.root().read(STORE_FILE)
+        project_store = manifests.project(new.project_id)
+        name = folder_name(date, new.slug)
+        folder = manifests.video(new.project_id, name)
+        written = []
+        with self._turn(order, settings, project_store):
+            project = self.projects.snapshot(project_store, new.project_id).document
+            kind = video_kind(project["kind"], new.kind)
+            if kind is None:
+                raise _invalid_value(
+                    "kind",
+                    f"El proyecto es `{project['kind']}`: en uno `mixed` indica `--kind`, y en "
+                    "los demás el vídeo es del mismo tipo.",
+                )
+            document = video_document(new, self.new_video_id(), kind)
+            existing = folder.read(VIDEO_FILE)
+            if existing is not None:
+                _require_own_folder(folder, existing, new.project_id, name, project["kind"])
+                if fields := differences(document, existing):
+                    raise CommandError(
+                        ALREADY_EXISTS,
+                        f"Ya existe el vídeo «{name}» con otros datos.",
+                        "Usa otro nombre corto u otra fecha, o consúltalo con `mcc video show`.",
+                        details={"video_id": existing["id"], "fields": fields},
+                    )
+                document = existing
+            else:
+                _require_not_archived(new.project_id, project)
+                if order.dry_run:
+                    folder.check(VIDEO_FILE, document)
+                else:
+                    written.append(folder.create(VIDEO_FILE, document))
+        changed = any(write.changed for write in written)
+        data: Document = {"changed": changed, "video": document}
+        if order.dry_run:
+            path = f"{PROJECTS}/{new.project_id}/{VIDEOS}/{name}/{VIDEO_FILE}"
+            data["plan"] = {"creates": [path] if existing is None else []}
+            text = f"El vídeo «{name}»: no se ha escrito nada."
+        elif changed:
+            text = f"Vídeo «{name}» creado: {document['id']}."
+        else:
+            text = f"El vídeo «{name}» ya existía: {document['id']}. No cambia nada."
+        return CommandResult(data=data, text=text, warnings=sync_warnings(*written))
+
+    def show(self, project_id: str, video_id: str) -> CommandResult:
+        _require_video_id(video_id)
+        manifests, _ = self.projects.open_project(project_id, writes=False)
+        manifests.root().read(STORE_FILE)
+        project = self.projects.snapshot(manifests.project(project_id), project_id).document
+        folder, snapshot = _find(manifests, project_id, video_id, project["kind"])
+        path = folder.path("")
+        lines = [f"{key}: {value}" for key, value in snapshot.document.items()]
+        return CommandResult(
+            data={"video": snapshot.document, "path": path},
+            text="\n".join([*lines, f"path: {path}"]),
+        )
+
+    def transition(self, order: Order, video_id: str, target: VideoStatus) -> CommandResult:
+        def decide(video: Document) -> tuple[Document, str, str, str, str | None] | None:
+            current = VideoStatus(video["status"])
+            # Asking for what is already there is not a change (AD-4).
+            if current == target:
+                return None
+            kind = VideoKind(video["kind"])
+            _require_step(video_id, current, target, kind)
+            evidence = required_evidence(current, target, kind)
+            if evidence is not None and not self.evidence.proven(evidence, video):
+                hint = None
+                if evidence == Evidence.HYPOTHESIS:
+                    hint = (
+                        f"Regístrala con `mcc video set-hypothesis {video_id} --project "
+                        f"{order.project_id} --learning-id <aprendizaje> --variable <variable>` "
+                        "y repite la orden."
+                    )
+                raise _missing(evidence, current, target, hint)
+            document = video | {"status": target.value}
+            return document, STATUS_EVENTS[target], current, target, None
+
+        data, warnings, before = self._change(order, video_id, decide)
+        if order.dry_run:
+            data["plan"] = {"from": before, "to": target.value}
+        if before == target:
+            text = f"El vídeo ya estaba en {target}: no cambia nada."
+        elif order.dry_run:
+            text = f"El vídeo pasaría de {before} a {target}."
+        else:
+            text = f"El vídeo pasa de {before} a {target}."
+        return CommandResult(data=data, text=text, warnings=warnings)
+
+    def set_hypothesis(
+        self, order: Order, video_id: str, learning_id: str, variable: str
+    ) -> CommandResult:
+        """The hypothesis of an idea; what else its experiment says is kept."""
+        _check_hypothesis(learning_id, variable)
+        wanted = {"learning_id": learning_id, "variable": variable}
+
+        def decide(video: Document) -> tuple[Document, str, str, str, str | None] | None:
+            experiment = video["experiment"] or {"format": None, "hook": None}
+            if experiment | wanted == video["experiment"]:
+                return None
+            status = video["status"]
+            if status != VideoStatus.IDEA:
+                raise CommandError(
+                    INVALID_TRANSITION,
+                    f"El vídeo está en {status}: la hipótesis solo se registra en una idea.",
+                    "Crea otro vídeo para probar otra hipótesis.",
+                    details={"from": status, "allowed": []},
+                )
+            document = video | {"experiment": experiment | wanted}
+            return document, HYPOTHESIS_SET, status, status, None
+
+        data, warnings, _ = self._change(order, video_id, decide)
+        if order.dry_run:
+            data["plan"] = {"experiment": wanted}
+        text = "Hipótesis registrada." if data["changed"] else "No se ha escrito nada."
+        return CommandResult(data=data, text=text, warnings=warnings)
+
+    def add_fact(self, order: Order, video_id: str, fact: Fact) -> CommandResult:
+        entry = _fact_entry(fact, datetime.now(UTC))
+
+        def decide(video: Document) -> tuple[Document, str, str, str, str | None] | None:
+            if entry in video["facts"]:
+                return None
+            status = video["status"]
+            if status == VideoStatus.ARCHIVED:
+                raise CommandError(
+                    INVALID_TRANSITION,
+                    "El vídeo está archivado y no admite cambios.",
+                    "Crea otro vídeo.",
+                    details={"from": status, "allowed": []},
+                )
+            document = video | {"facts": [*video["facts"], entry]}
+            return document, FACT_ADDED, status, status, fact.urls[0]
+
+        data, warnings, _ = self._change(order, video_id, decide)
+        text = "Dato registrado." if data["changed"] else "No se ha escrito nada."
+        return CommandResult(data=data, text=text, warnings=warnings)
+
+    def _change(
+        self, order: Order, video_id: str, decide: Decision
+    ) -> tuple[Document, tuple[WarningInfo, ...], str]:
+        """Read, decide, replace only if still the one read, and record it.
+
+        Returns the data of the answer, its warnings and the status that was read.
+        """
+        _require_video_id(video_id)
+        project_id, dry_run = order.project_id, order.dry_run
+        manifests, settings = self.projects.open_project(project_id, writes=not dry_run)
+        manifests.root().read(STORE_FILE)
+        project_store = manifests.project(project_id)
+        warnings: tuple[WarningInfo, ...] = ()
+        changed = False
+        with self._turn(order, settings, project_store):
+            project = self.projects.snapshot(project_store, project_id).document
+            folder, snapshot = _find(manifests, project_id, video_id, project["kind"])
+            document = snapshot.document
+            before: str = document["status"]
+            if decided := decide(document):
+                _require_not_archived(project_id, project)
+                document, event_type, from_state, to_state, source = decided
+                document = document | {"revision": snapshot.document["revision"] + 1}
+                if dry_run:
+                    folder.check(VIDEO_FILE, document)
+                else:
+                    written = folder.replace(VIDEO_FILE, document, snapshot.fingerprint)
+                    changed = written.changed
+                    host_id = settings[HOST_ID].value
+                    assert host_id is not None  # the store was opened to write
+                    event = Event(
+                        event_id=self.new_event_id(),
+                        at=self.now(),
+                        host_id=host_id,
+                        actor=order.actor,
+                        type=event_type,
+                        subject_id=video_id,
+                        from_state=from_state,
+                        to_state=to_state,
+                        request_id=order.request_id,
+                        source=source,
+                    )
+                    log = self.events(project_store.path(""))
+                    warnings = sync_warnings(written) + record(log, event)
+        return {"changed": changed, "video": document}, warnings, before
+
+    def _turn(
+        self, order: Order, settings: dict[str, Setting], project: ManifestStore
+    ) -> AbstractContextManager[None]:
+        """The lock of the project, so that archiving it does not cross a change."""
+        if order.dry_run:
+            return nullcontext()
+        return self.projects.lock(settings, project.path(PROJECT_FILE))
+
+
+def check_videos(
+    manifests: Manifests, project_id: str, project_kind: str
+) -> tuple[list[str], list[CommandError]]:
+    """The video manifests of a project that can be used, and why the others cannot."""
+    items: list[str] = []
+    failures: list[CommandError] = []
+    seen: set[str] = set()
+    try:
+        names = manifests.video_folders(project_id)
+    except CommandError as error:
+        return items, [error]
+    for name in names:
+        try:
+            folder, snapshot = _load_video(manifests, project_id, name, project_kind)
+            if snapshot.document["id"] in seen:
+                raise _duplicate(folder)
+        except CommandError as error:
+            failures.append(error)
+            continue
+        seen.add(snapshot.document["id"])
+        items.append(folder.path(VIDEO_FILE))
+    return items, failures
+
+
+def _find(
+    manifests: Manifests, project_id: str, video_id: str, project_kind: str
+) -> tuple[ManifestStore, Snapshot]:
+    """The video of this project with that identifier (INV-13.2).
+
+    Every manifest is read: one that cannot be, or two with the same identifier, stop the
+    search rather than let the video look missing or be the wrong one.
+    """
+    found: list[tuple[ManifestStore, Snapshot]] = []
+    for name in manifests.video_folders(project_id):
+        folder, snapshot = _load_video(manifests, project_id, name, project_kind)
+        if snapshot.document["id"] == video_id:
+            found.append((folder, snapshot))
+    if len(found) > 1:
+        raise _duplicate(found[1][0])
+    if not found:
+        raise CommandError(
+            VIDEO_NOT_FOUND,
+            f"El proyecto «{project_id}» no tiene el vídeo «{video_id}».",
+            "Comprueba el identificador y el proyecto.",
+            details={"project_id": project_id, "video_id": video_id},
+        )
+    return found[0]
+
+
+def _load_video(
+    manifests: Manifests, project_id: str, name: str, project_kind: str
+) -> tuple[ManifestStore, Snapshot]:
+    folder = manifests.video(project_id, name)
+    snapshot = folder.load(VIDEO_FILE)
+    if snapshot is None:
+        raise _folder_problem(folder, "video.json", "no se puede leer")
+    _require_own_folder(folder, snapshot.document, project_id, name, project_kind)
+    return folder, snapshot
+
+
+def _require_own_folder(
+    folder: ManifestStore, video: Document, project_id: str, name: str, project_kind: str
+) -> None:
+    """That the manifest belongs where it is: its project, its folder and its kind."""
+    if video["project_id"] != project_id:
+        raise _folder_problem(folder, "project_id", "no es el proyecto de su carpeta")
+    date = name[:8]
+    if not is_folder_date(date) or name != folder_name(date, video["slug"]):
+        raise _folder_problem(folder, "slug", "la carpeta no es `<aaaammdd>-<slug>`")
+    if not is_kind_of_project(project_kind, video["kind"]):
+        raise _folder_problem(folder, "kind", f"el proyecto es `{project_kind}`")
+
+
+def _duplicate(folder: ManifestStore) -> CommandError:
+    return _folder_problem(folder, "id", "hay otro vídeo con el mismo identificador")
+
+
+def _folder_problem(folder: ManifestStore, field: str, reason: str) -> CommandError:
+    path = folder.path(VIDEO_FILE)
+    return CommandError(
+        MANIFEST_INVALID,
+        f"Manifiesto no válido «{path}», campo `{field}`: {reason}.",
+        "Corrige el archivo o el nombre de la carpeta; mcc no lo ha cambiado.",
+        details={"path": path, "field": field},
+    )
+
+
+def _require_step(
+    video_id: str, current: VideoStatus, target: VideoStatus, kind: VideoKind
+) -> None:
+    """E02-REQ-05.2 and 05.5: a refusal says where the video may go."""
+    allowed = allowed_targets(current, kind)
+    order = DECISIONS.get(target)
+    if target in allowed and order is None:
+        return
+    options = ", ".join(allowed) or "ninguno"
+    hint = "Elige uno de los destinos posibles."
+    if order is not None:
+        hint = f"A {target} solo se llega con `{order}`."
+    raise CommandError(
+        INVALID_TRANSITION,
+        f"El vídeo «{video_id}» no puede pasar de {current} a {target} con esta orden. "
+        f"Destinos posibles: {options}.",
+        hint,
+        details={"from": current.value, "to": target.value, "allowed": [s.value for s in allowed]}
+        | ({} if order is None else {"command": order}),
+    )
+
+
+def _missing(
+    evidence: Evidence, current: VideoStatus, target: VideoStatus, hint: str | None
+) -> CommandError:
+    return CommandError(
+        EVIDENCE_MISSING,
+        f"Falta {_MISSING[evidence]} para pasar de {current} a {target}.",
+        hint
+        or "Aporta la prueba antes de repetir la orden; las que aún no se pueden comprobar "
+        "impiden el paso.",
+        details={"evidence": evidence.value, "from": current.value, "to": target.value},
+    )
+
+
+def _require_not_archived(project_id: str, project: Document) -> None:
+    if project["status"] == Status.ARCHIVED:
+        raise CommandError(
+            INVALID_TRANSITION,
+            f"El proyecto «{project_id}» está archivado: sus vídeos no cambian.",
+            "Un proyecto archivado ya no cambia.",
+            details={"from": project["status"], "allowed": []},
+        )
+
+
+def _require_video_id(video_id: str) -> None:
+    # The value is not repeated: it could be a secret typed in the wrong place.
+    if not is_video_id(video_id):
+        raise CommandError(
+            INVALID_IDENTIFIER,
+            "El identificador del vídeo no es válido.",
+            "Usa el `id` que devuelve `mcc video create`: `vid_` y 26 caracteres.",
+        )
+
+
+def _check(new: NewVideo, date: str) -> None:
+    """What can be checked before reading anything. Nothing of what is refused is repeated."""
+    if not is_project_id(new.slug):
+        raise CommandError(
+            INVALID_IDENTIFIER,
+            "El nombre corto del vídeo no está en kebab-case.",
+            "Usa minúsculas sin acentos, números y guiones sueltos, hasta 64 caracteres.",
+        )
+    if not is_folder_date(date):
+        raise _invalid_value("date", "`--date` no es un día que exista, como AAAAMMDD.")
+    if new.title is not None and not is_text(new.title):
+        raise _invalid_value("title", "El título está vacío o no es un texto en UTF-8.")
+    # A hypothesis is a learning and the only variable that changes: both or neither.
+    if new.learning_id is not None or new.variable is not None:
+        _check_hypothesis(new.learning_id, new.variable)
+
+
+def _check_hypothesis(learning_id: str | None, variable: str | None) -> None:
+    for field, value in (("learning_id", learning_id), ("variable", variable)):
+        if value is None or not is_project_id(value):
+            raise _invalid_value(
+                field, "`--learning-id` y `--variable` van juntos y en kebab-case."
+            )
+
+
+def _invalid_value(field: str, message: str) -> CommandError:
+    return CommandError(
+        MANIFEST_INVALID, message, "Corrige la orden y repítela.", details={"field": field}
+    )
+
+
+def _fact_entry(fact: Fact, now: datetime) -> Document:
+    """The entry of `facts[]`, only if every source has a URL and a date (INV-9)."""
+    if not is_text(fact.claim):
+        raise _invalid_fact("claim", "El dato está vacío o no es un texto en UTF-8.")
+    urls, dates = fact.urls, fact.dates
+    if not urls or len(urls) < len(dates) or not all(is_source_url(url) for url in urls):
+        raise _invalid_fact(
+            "sources.url", "Cada fuente necesita una URL http o https, sin credenciales."
+        )
+    if len(dates) < len(urls) or not all(is_source_date(date, now) for date in dates):
+        raise _invalid_fact(
+            "sources.date",
+            "Cada fuente necesita una fecha ya pasada con zona, como 2026-12-24T10:00:00+01:00.",
+        )
+    if fact.checked_by is not None and not is_project_id(fact.checked_by):
+        raise _invalid_fact("checked_by", "`--checked-by` no está en kebab-case.")
+    sources = [{"url": url, "date": date} for url, date in zip(urls, dates, strict=True)]
+    return {"claim": fact.claim, "sources": sources, "checked_by": fact.checked_by}
+
+
+def _invalid_fact(field: str, message: str) -> CommandError:
+    return CommandError(
+        INVALID_FACT,
+        message,
+        "Un dato sin fuente y fecha no se registra: repite la orden con `--url` y `--date`.",
+        details={"field": field},
+    )

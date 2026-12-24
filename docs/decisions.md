@@ -113,6 +113,31 @@ posteriores están en
   publicar, E05 debe conciliar el manifiesto con los eventos `authorization.revoked`: cualquier retirada más nueva
   que la concesión obliga.
 
+- 2026-12-24 — Historia 2.6, vídeos:
+  - Las órdenes reciben el `id` del vídeo (`vid_` y un ULID) y `--project`. La carpeta `<aaaammdd>-<slug>` es lo que
+    hace que dos altas sean el mismo vídeo. Para buscar un `id` se leen todos los `video.json` del proyecto: uno
+    ilegible, una carpeta que no sigue la convención o dos con el mismo `id` detienen la orden, en vez de dar el
+    vídeo por inexistente. La historia 8 traerá el índice.
+  - La tabla se comprueba antes que la prueba. Cada prueba es un puerto (`EvidenceCheck`); hoy solo se puede
+    comprobar la hipótesis, que es `experiment` en `video.json` y se anota al crear con `--learning-id` y
+    `--variable`. No se comprueba que el aprendizaje exista (E03 y E08). `render` → `production` pide el control de
+    calidad fallado, y `approved` → `review`, un render final nuevo (historia 7): hoy se rechazan.
+  - `review` → `production` y las salidas de `rejected` y `approved` hacia `archived` no piden prueba. Pedir el
+    estado que ya tiene no cambia nada.
+  - Los datos del guion se registran con `mcc video add-fact`, que no estaba en contracts-outline.md: pendiente de
+    que el arquitecto lo confirme. La fecha de una fuente lleva hora y zona, como el resto de fechas. Repetir el
+    mismo dato no cambia nada.
+  - Crear no anota evento, como en los proyectos. `add-fact` anota `video.fact_added`.
+  - Un proyecto archivado no admite altas, pasos ni datos; uno en pausa sí, porque pausar solo impide enviar. Un
+    vídeo archivado no admite datos. Entre máquinas, un archivado simultáneo del proyecto no se detecta.
+  - El tipo de un vídeo es el del proyecto; en un proyecto `mixed` hay que decirlo con `--kind`. Se vuelve a
+    comprobar en cada lectura, y `ai_generated` debe coincidir con él. En un proyecto `mixed`, cambiar a mano `kind`
+    y `ai_generated` a la vez no se puede detectar.
+  - La hipótesis de una idea ya creada se registra o cambia con `mcc video set-hypothesis`; después de `idea`, no.
+  - El filtro de credenciales en las URL mira el nombre del parámetro por fragmentos, así que rechaza también
+    nombres inocentes como `author` o `keyword`: se prefiere rechazar de más.
+  - Códigos nuevos: `VIDEO_NOT_FOUND` (salida 4), `EVIDENCE_MISSING` e `INVALID_FACT` (salida 3).
+
 ## Resultados de spikes
 
 Cada spike añade aquí su fecha, lo que se probó, el resultado y la decisión que sale de él.

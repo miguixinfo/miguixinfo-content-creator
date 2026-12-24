@@ -80,7 +80,7 @@ Progreso en stderr: `{"type":"progress","stage":"render","pct":42,"request_id":"
 |---|---|---|
 | Sistema | `doctor`, `status`, `config show`, `schema export`, `index rebuild` | E01, E02 |
 | Proyecto | `project create, list, show, validate, add-account, authorize [--revoke], set-budget, pause, resume, archive`; `account create, show` | E02, E05 |
-| Vídeo | `video create, list, show, transition, approve, reject, archive`; `asset resolve` | E02 |
+| Vídeo | `video create, list, show, transition, set-hypothesis, add-fact, approve, reject, archive`; `asset resolve` | E02 |
 | Cerebro | `brain context, index, compare, grade, new` | E03 |
 | Estudio | `script validate`; `voice take, review`; `video frames, render, trim`; `budget status, approve` | E04 |
 | Publicación | `publish draft, schedule, unschedule, preflight, reconcile`; `queue list, tick`; `metrics collect` | E05 |
@@ -120,28 +120,51 @@ Progreso en stderr: `{"type":"progress","stage":"render","pct":42,"request_id":"
 | `publishing.max_per_day`, `stale_after_h`, `slots[]` | Límites y horas preferidas |
 | `publishing.reserve_after` | Hora local para publicar la reserva; vacío la desactiva |
 
-**`video.json`**
+**`video.json`**, en `projects/<project_id>/videos/<yyyymmdd>-<slug>/`
 
 | Campo | Significado |
 |---|---|
-| `project_id`, `slug`, `title`, `kind`, `status` | `kind`: `generated` o `footage` |
+| `id`, `revision` | `vid_` y un ULID; es el identificador que reciben las órdenes. `revision` empieza en 1 y sube en cada escritura |
+| `project_id`, `slug`, `title`, `kind`, `status` | `kind`: `generated` o `footage`. `status`: `idea`, `script`, `production`, `render`, `review`, `approved`, `rejected` o `archived`. `project_id` y `slug` coinciden con las carpetas |
 | `length_class`, `aspect` | `short` o `largo`; `9:16` o `16:9` |
-| `rationale[]` | Señales y aprendizajes que justifican la idea |
-| `experiment` | `learning_id`, `variable` (la única que cambia), `format`, `hook` |
-| `facts[]` | `claim`, `sources[]` (URL y fecha), `checked_by` |
+| `rationale[]` | Señales y aprendizajes que justifican la idea (textos) |
+| `experiment` | `null`, o `learning_id`, `variable` (la única que cambia; los dos en kebab-case), `format`, `hook`. Es la hipótesis del vídeo |
+| `facts[]` | `claim`, `sources[]` (`url` http o https con un host válido y sin credenciales y `date` en RFC 3339 con desfase, ya pasada; al menos una), `checked_by` o `null` |
 | `renders[]` | `render_id`, `version`, `path`, `sha256`, `duration_s` |
-| `approval` | `render_id`, `sha256`, `approved_by` (`owner` o `standing`), `approved_at`, `source` |
-| `reserve`, `ai_generated` | Booleanos |
+| `approval` | `null`, o `render_id`, `sha256`, `approved_by` (`owner` o `standing`), `approved_at`, `source`. Obligatoria con `status: approved` |
+| `reserve`, `ai_generated` | Booleanos; `ai_generated` es `true` en `generated` y `false` en `footage` |
 | `legacy` | Referencias al sistema antiguo; opcional |
+
+Órdenes (todas con `--project`; las que escriben admiten `--actor` y `--dry-run`, que devuelve `data.plan`):
+
+- `video create <slug> [--date AAAAMMDD] [--title] [--kind] [--length-class] [--aspect] [--learning-id --variable]`:
+  `data.changed` y `data.video`; `data.plan.creates` en el ensayo.
+- `video show <video_id>`: `data.video` y `data.path`.
+- `video transition <video_id> <estado>` y `video archive <video_id>`: `data.changed` y `data.video`; `data.plan` con
+  `from` y `to`. `INVALID_TRANSITION` lleva `details.from`, `to`, `allowed` y, hacia `approved` o `rejected`,
+  `command`. `EVIDENCE_MISSING` lleva `details.evidence` (`hypothesis`, `valid_script`, `reviewed_frames`,
+  `valid_edl`, `quality_passed`, `quality_failed` o `new_final_render`), `from` y `to`.
+- `video set-hypothesis <video_id> --learning-id --variable`: solo en `idea` (si no, `INVALID_TRANSITION`); conserva
+  `format` y `hook`. `data.changed` y `data.video`; `data.plan.experiment` en el ensayo.
+- La `url` de una fuente no lleva usuario ni parámetros, en la consulta o el fragmento, cuyo nombre contenga `auth`,
+  `credential`, `key`, `password`, `passwd`, `secret`, `session`, `sig`, `signature` o `token`.
+- Toda lectura de un vídeo exige que su `kind` sea el del proyecto, salvo en `mixed`. `project validate` comprueba
+  también los `video.json` (`data.problems[]` con `path` y `field`).
+- `video add-fact <video_id> --claim [--url --date]… [--checked-by]`: cada `--url` va con el `--date` de la misma
+  posición. Lo incompleto sale con `INVALID_FACT` y `details.field` (`claim`, `sources.url`, `sources.date` o
+  `checked_by`).
 
 **`renders/vNNN.json`**: `render_id`, `version`, `kind` (`preview` o `final`), `parent_render_id`, `profile`,
 `inputs[]` (`path`, `sha256`), `engine`, `tools` (nombre y versión), `width`, `height`, `fps`, `duration_s`,
 `loudness_lufs`, `size_bytes`, `sha256`, `created_at`, `host_id`.
 
 **Evento**: `event_id`, `at`, `host_id`, `actor` (`agent`, `owner`, `schedule`, `migration`), `type`, `subject_id`,
-`from`, `to`, `request_id`, `reason`, `source` (opcional: origen de un cambio de permisos; `relink` cuando
-`add-account` retira una autorización anterior al enlace). Tipos con forma `<entidad>.<pasado>`: `video.approved`,
-`publication.commit_started`, `authorization.granted`, `authorization.revoked`, `budget.approved`.
+`from`, `to`, `request_id`, `reason`, `source` (opcional: origen de un cambio de permisos, o la primera URL de un dato
+registrado; `relink` cuando `add-account` retira una autorización anterior al enlace). Tipos con forma `<entidad>.<pasado>`: `video.approved`,
+`publication.commit_started`, `authorization.granted`, `authorization.revoked`, `budget.approved`. De un vídeo
+(`subject_id` es su `id`): `video.scripted`, `video.production_started`, `video.render_started`,
+`video.review_requested`, `video.approved`, `video.rejected`, `video.archived`, `video.hypothesis_set` y
+`video.fact_added` (en estos dos, `from` y `to` iguales).
 
 ## Cerebro (E03)
 
