@@ -32,7 +32,7 @@ def test_make_check_runs_every_python_check() -> None:
         "uv run --locked mypy",
         "$(MAKE) contracts",
         "$(MAKE) media-guard",
-        "uv run --locked pytest --cov --cov-report=term-missing"
+        "uv run --locked pytest -n auto --dist worksteal --cov --cov-report=term-missing"
         " --cov-report=json:coverage/coverage.json",
         "uv run --locked python scripts/check_coverage.py coverage/coverage.json",
     ]
