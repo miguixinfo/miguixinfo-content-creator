@@ -9,7 +9,7 @@ from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
-from mcc.shared.api import ALREADY_EXISTS, PROJECT_NOT_FOUND, Actor, CommandError, Event
+from mcc.shared.api import ALREADY_EXISTS, PROJECT_NOT_FOUND, Actor, CommandError, Event, shown
 from mcc.workspace.application.history import EventLog, record
 from mcc.workspace.application.projects import Manifests, ManifestStore, Projects, Snapshot
 from mcc.workspace.domain import adoption, approval, permissions
@@ -503,9 +503,9 @@ def _project_for_video(
         if document is None:
             raise CommandError(
                 PROJECT_NOT_FOUND,
-                f"No existe el proyecto «{seed.project_id}».",
+                f"No existe el proyecto «{shown(seed.project_id)}».",
                 "Adopta antes el proyecto.",
-                details={"project_id": seed.project_id},
+                details={"project_id": shown(seed.project_id)},
             )
         return document
     if document is None:

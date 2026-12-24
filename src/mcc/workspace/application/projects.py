@@ -16,6 +16,7 @@ from mcc.shared.api import (
     CommandError,
     CommandResult,
     WarningInfo,
+    shown,
 )
 from mcc.workspace.application.config import Workspace
 from mcc.workspace.domain.config import CONTENT_ROOT, STATE_DIR, Setting
@@ -340,7 +341,7 @@ def _require_identifier(project_id: str) -> None:
             "El identificador del proyecto no está en kebab-case.",
             "Usa minúsculas sin acentos, números y guiones sueltos, hasta 64 caracteres: "
             "por ejemplo `viajes-en-moto`.",
-            details={"project_id": project_id},
+            details={"project_id": shown(project_id)},
         )
 
 
@@ -381,9 +382,9 @@ def _snapshot(store: ManifestStore, project_id: str) -> Snapshot:
 def _not_found(project_id: str) -> CommandError:
     return CommandError(
         PROJECT_NOT_FOUND,
-        f"No existe el proyecto «{project_id}».",
+        f"No existe el proyecto «{shown(project_id)}».",
         "Consulta los que hay con `mcc project list`.",
-        details={"project_id": project_id},
+        details={"project_id": shown(project_id)},
     )
 
 

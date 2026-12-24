@@ -14,12 +14,14 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, Final
 
 import yaml
 from pydantic import BaseModel, ValidationError
 
 from mcc.shared.api import (
+    BRAIN_NOT_FOUND,
+    CARD_INVALID,
     CONTENT_ROOT_NOT_WRITABLE,
     MANIFEST_INVALID,
     PATH_OUTSIDE_PROJECT,
@@ -35,7 +37,7 @@ from mcc.workspace.adapters.outbound.manifest_models import (
     StoreModel,
     VideoModel,
 )
-from mcc.workspace.application.projects import Snapshot, Written
+from mcc.workspace.application.projects import Locks, Snapshot, Written
 from mcc.workspace.domain.permissions import ACCOUNT_FILE, ACCOUNTS
 from mcc.workspace.domain.project import (
     PAUSE_FILE,
@@ -68,7 +70,9 @@ MAX_ALIASES = 10
 SETTLE_NS = 2_000_000_000
 
 
-class _DuplicateKey(ValueError):
+class DuplicateKey(ValueError):
+    """A mapping that says a field twice."""
+
     def __init__(self, key: str) -> None:
         super().__init__(key)
         # It goes into an answer in UTF-8, whatever the file holds.
@@ -79,7 +83,7 @@ def _unique(keys: list[tuple[str, str]]) -> None:
     seen: set[tuple[str, str]] = set()
     for key in keys:
         if key in seen:
-            raise _DuplicateKey(key[1])
+            raise DuplicateKey(key[1])
         seen.add(key)
 
 
@@ -108,7 +112,7 @@ _Loader.yaml_implicit_resolvers = {
 }
 
 
-def _from_yaml(text: str) -> Any:
+def from_yaml(text: str) -> Any:
     return yaml.load(text, Loader=_Loader)
 
 
@@ -138,7 +142,7 @@ def _from_json(text: str) -> Any:
     return json.loads(text, object_pairs_hook=_object)
 
 
-def _to_yaml(document: Mapping[str, Any]) -> str:
+def to_yaml(document: Mapping[str, Any]) -> str:
     return yaml.dump(dict(document), Dumper=_Dumper, allow_unicode=True, sort_keys=False)
 
 
@@ -150,7 +154,7 @@ Parser = Callable[[str], Any]
 Dumper = Callable[[Mapping[str, Any]], str]
 FORMATS: Mapping[str, tuple[Parser, Dumper]] = {
     ".json": (_from_json, _to_json),
-    ".yaml": (_from_yaml, _to_yaml),
+    ".yaml": (from_yaml, to_yaml),
 }
 
 
@@ -503,7 +507,7 @@ def _checked(target: Path, name: str, content: bytes) -> dict[str, Any]:
         document = parse(content.decode("utf-8"))
         # What JSON cannot hold could not be answered to anyone.
         json.dumps(document, allow_nan=False, ensure_ascii=False).encode("utf-8")
-    except _DuplicateKey as error:
+    except DuplicateKey as error:
         raise _invalid(target, error.key, "la clave está repetida") from error
     # PyYAML lets `KeyError` and `AttributeError` out for a value that belies its tag.
     except (
@@ -576,3 +580,112 @@ def _outside(path: str) -> CommandError:
         "Quita los enlaces o las rutas que salgan del proyecto.",
         details={"path": path},
     )
+
+
+# What explains or lists a folder of knowledge is not one of its cards.
+_NOTES: Final = ("AGENTS.md", "INDEX.md")
+
+
+def _document(target: Path) -> bytes | None:
+    """`_current` for a card: what is not a file is not a card either."""
+    try:
+        return _current(target)
+    except CommandError as error:
+        if error.code != MANIFEST_INVALID:
+            raise
+        raise CommandError(
+            CARD_INVALID,
+            f"Ficha no válida «{target}»: no es un archivo que se pueda leer.",
+            "Quita lo que ocupa ese nombre; mcc no lo ha cambiado.",
+            details={"path": str(target)},
+        ) from error
+
+
+@dataclass(frozen=True)
+class TextFolder:
+    """`TextStore` on files, written as the manifests are.
+
+    `folder` is absolute and built on a resolved path, so that a link anywhere in it, or in a
+    document, makes it resolve to something else.
+    """
+
+    folder: Path
+    locks: Locks
+    archived: bool = False
+    disk: Disk = field(default_factory=Disk)
+
+    def names(self, group: str) -> list[str]:
+        folder = self._inside(group)
+        try:
+            found = sorted(entry.name for entry in folder.iterdir() if entry.suffix == ".md")
+            if not group:
+                found = [name for name in found if name not in _NOTES]
+        except (FileNotFoundError, NotADirectoryError):
+            return []
+        except OSError as error:
+            raise _unreadable(folder) from error
+        return [f"{group}/{name}" if group else name for name in found]
+
+    def read(self, name: str) -> bytes | None:
+        return _document(self._inside(name))
+
+    def check(self, name: str) -> None:
+        target = self._inside(name)
+        try:
+            writable = _is_writable(target)
+        except OSError as error:
+            raise _not_writable(target) from error
+        if not writable:
+            raise _not_writable(target)
+
+    def write(self, name: str, content: bytes, previous: bytes | None) -> Written:
+        with self.locks.hold(str(self._inside(name))):
+            self.check(name)
+            target = self._inside(name)
+
+            def expected() -> bool:
+                current = _document(target)
+                if current == content:
+                    return False
+                if current != previous:
+                    raise _conflict(target)
+                return True
+
+            # Also before anything is made: a refused write leaves no folder behind.
+            if not expected():
+                return Written(changed=False)
+            try:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                return _replace(self.disk, target, content, expected)
+            except OSError as error:
+                raise _not_writable(target) from error
+
+    def _inside(self, name: str) -> Path:
+        relative = PurePosixPath(name)
+        target = self.folder / relative
+        try:
+            inside = (
+                not relative.is_absolute()
+                and ".." not in relative.parts
+                and target.resolve() == target
+            )
+        except (OSError, RuntimeError, ValueError):
+            inside = False
+        if not inside:
+            raise _outside(str(target))
+        return target
+
+
+def repository_brain_folder(repository: Path) -> Path:
+    """`brain/` of a git repository: without `.git`, any folder could pass for one."""
+    folder = repository.resolve() / "brain"
+    if folder.resolve() != folder:
+        raise _outside(str(folder))
+    if not (os.path.lexists(folder.parent / ".git") and folder.is_dir()):
+        raise CommandError(
+            BRAIN_NOT_FOUND,
+            f"«{repository}» no es un repositorio git con carpeta `brain/`.",
+            "Ejecuta la orden dentro del repositorio de mcc.",
+            details={"path": str(folder)},
+        )
+    return folder

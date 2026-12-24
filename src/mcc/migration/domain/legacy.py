@@ -13,7 +13,7 @@ from datetime import date, datetime
 from typing import Any, Final
 from zoneinfo import ZoneInfo
 
-from mcc.migration.domain.secrets import looks_secret
+from mcc.shared.domain.secrets import looks_secret_strict as looks_secret
 
 ROUTINE: Final = "diario/RUTINA.md"
 QUEUE: Final = "diario/cola.json"

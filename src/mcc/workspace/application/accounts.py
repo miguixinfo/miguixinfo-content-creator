@@ -14,6 +14,7 @@ from mcc.shared.api import (
     MANIFEST_INVALID,
     CommandError,
     CommandResult,
+    shown,
 )
 from mcc.workspace.application.projects import Manifests, Projects, sync_warnings
 from mcc.workspace.domain.permissions import (
@@ -101,9 +102,9 @@ def require_account(manifests: Manifests, account_id: str) -> dict[str, Any]:
     if document is None:
         raise CommandError(
             ACCOUNT_NOT_FOUND,
-            f"No existe la cuenta «{account_id}».",
+            f"No existe la cuenta «{shown(account_id)}».",
             "Créala con `mcc account create`.",
-            details={"account_id": account_id},
+            details={"account_id": shown(account_id)},
         )
     _require_own_folder(folder.path(ACCOUNT_FILE), document, account_id)
     return document

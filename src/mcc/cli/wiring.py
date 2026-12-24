@@ -7,6 +7,7 @@ from collections.abc import Sequence
 
 import typer
 
+from mcc.brain import wiring as brain
 from mcc.cli.adapters.inbound.app import build_app, command_paths
 from mcc.cli.adapters.inbound.runner import run
 from mcc.cli.adapters.outbound.package_version import PackageVersion
@@ -36,12 +37,13 @@ def create_app() -> typer.Typer:
 
     app = build_app(
         lambda: report_version(source),
-        lambda directory: export_contracts(directory, workspace.contract_documents()),
+        lambda directory: export_contracts(directory, _module_documents()),
         _doctor,
         lint,
         {
             "account": workspace.account_commands(),
             "asset": workspace.asset_commands(),
+            "brain": brain.brain_commands(project_root),
             "config": workspace.config_commands(),
             "index": workspace.index_commands(),
             "migrate": migration.migrate_commands(),
@@ -54,7 +56,11 @@ def create_app() -> typer.Typer:
 
 def contract_documents() -> tuple[SchemaDocument, ...]:
     """Every file of `schemas/`: those of `shared` and those of each module (AD-8)."""
-    return (*shared_documents(), *workspace.contract_documents())
+    return (*shared_documents(), *_module_documents())
+
+
+def _module_documents() -> tuple[SchemaDocument, ...]:
+    return (*workspace.contract_documents(), *brain.contract_documents())
 
 
 def _doctor(profile: str) -> CommandResult:
