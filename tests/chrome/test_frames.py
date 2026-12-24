@@ -87,23 +87,20 @@ def expected_seconds() -> list[float]:
 
 
 def probe(path: str) -> str:
-    done = subprocess.run(
-        [
-            "ffprobe",
-            "-v",
-            "error",
-            "-of",
-            "csv=p=0",
-            "-show_entries",
-            "stream=codec_name,width,height",
-            path,
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=30,
-    )
-    return done.stdout.strip()
+    """`mjpeg,<width>,<height>` of a JPEG, read from its frame header (no ffprobe in this job)."""
+    data = Path(path).read_bytes()
+    assert data[:2] == b"\xff\xd8", "not a JPEG"
+    at = 2
+    while at + 9 < len(data):
+        assert data[at] == 0xFF, "broken JPEG"
+        marker = data[at + 1]
+        length = int.from_bytes(data[at + 2 : at + 4], "big")
+        if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+            height = int.from_bytes(data[at + 5 : at + 7], "big")
+            width = int.from_bytes(data[at + 7 : at + 9], "big")
+            return f"mjpeg,{width},{height}"
+        at += 2 + length
+    raise AssertionError("JPEG without a frame header")
 
 
 # Frames of 300x533 or 480x270 with 44 pixels of label, up to 7 or 4 to a row.
