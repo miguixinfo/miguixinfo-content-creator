@@ -29,8 +29,10 @@ from mcc.workspace.adapters.outbound.machine import (
 )
 from mcc.workspace.adapters.outbound.manifests import (
     FileManifests,
+    TextFolder,
     from_yaml,
     manifest_schemas,
+    repository_brain_folder,
     to_yaml,
 )
 from mcc.workspace.adapters.outbound.renders import FileRenders
@@ -38,6 +40,8 @@ from mcc.workspace.application.accounts import Accounts
 from mcc.workspace.application.adoption import Adoption
 from mcc.workspace.application.approvals import Approvals
 from mcc.workspace.application.config import StoreCheck, Workspace, show_config
+from mcc.workspace.application.documents import TextStore
+from mcc.workspace.application.guard import check_work_dirs
 from mcc.workspace.application.index import VideoIndex
 from mcc.workspace.application.permissions import Order, Permissions
 from mcc.workspace.application.projects import Projects
@@ -50,7 +54,7 @@ from mcc.workspace.application.videos import (
     check_videos,
 )
 from mcc.workspace.domain.approval import Approver, VideoApproval
-from mcc.workspace.domain.config import default_folders
+from mcc.workspace.domain.config import STATE_DIR, Setting, default_folders
 from mcc.workspace.domain.index import Query
 from mcc.workspace.domain.permissions import (
     Mode,
@@ -67,6 +71,7 @@ __all__ = [
     "account_commands",
     "adoption",
     "asset_commands",
+    "brain_folder",
     "can_send",
     "config_commands",
     "contract_documents",
@@ -76,6 +81,7 @@ __all__ = [
     "publishing_approval",
     "read_yaml",
     "register_render",
+    "repository_brain",
     "spending_limit",
     "video_approval",
     "video_commands",
@@ -106,6 +112,32 @@ def read_yaml(text: str) -> Any:
 
 def write_yaml(document: Mapping[str, Any]) -> str:
     return to_yaml(document)
+
+
+def brain_folder(project_id: str, *, writes: bool) -> TextStore:
+    """The `brain/` of one project, behind the guard of the store (INV-13)."""
+    projects = _projects()
+    manifests, settings = projects.open_project(project_id, writes)
+    store = manifests.project(project_id)
+    status = projects.snapshot(store, project_id).document["status"]
+    return TextFolder(
+        Path(store.path("brain")),
+        FileLocks(_value(settings[STATE_DIR])),
+        archived=status == Status.ARCHIVED,
+    )
+
+
+def repository_brain(repository: str) -> TextStore:
+    """The general `brain/`. It needs no content store, only a place for its locks."""
+    folder = repository_brain_folder(Path(repository))
+    workspace = _workspace()
+    checked = check_work_dirs(workspace.settings({}), workspace.inspector)
+    return TextFolder(folder, FileLocks(checked[STATE_DIR]))
+
+
+def _value(setting: Setting) -> str:
+    assert setting.value is not None  # it has a default
+    return setting.value
 
 
 def config_commands() -> typer.Typer:

@@ -20,6 +20,7 @@ import yaml
 from pydantic import BaseModel, ValidationError
 
 from mcc.shared.api import (
+    BRAIN_NOT_FOUND,
     CONTENT_ROOT_NOT_WRITABLE,
     MANIFEST_INVALID,
     PATH_OUTSIDE_PROJECT,
@@ -35,7 +36,7 @@ from mcc.workspace.adapters.outbound.manifest_models import (
     StoreModel,
     VideoModel,
 )
-from mcc.workspace.application.projects import Snapshot, Written
+from mcc.workspace.application.projects import Locks, Snapshot, Written
 from mcc.workspace.domain.permissions import ACCOUNT_FILE, ACCOUNTS
 from mcc.workspace.domain.project import (
     PAUSE_FILE,
@@ -576,3 +577,91 @@ def _outside(path: str) -> CommandError:
         "Quita los enlaces o las rutas que salgan del proyecto.",
         details={"path": path},
     )
+
+
+@dataclass(frozen=True)
+class TextFolder:
+    """`TextStore` on files, written as the manifests are.
+
+    `folder` is absolute and built on a resolved path, so that a link anywhere in it, or in a
+    document, makes it resolve to something else.
+    """
+
+    folder: Path
+    locks: Locks
+    archived: bool = False
+    disk: Disk = field(default_factory=Disk)
+
+    def names(self, group: str) -> list[str]:
+        folder = self._inside(group)
+        try:
+            found = sorted(entry.name for entry in folder.iterdir() if entry.suffix == ".md")
+        except (FileNotFoundError, NotADirectoryError):
+            return []
+        except OSError as error:
+            raise _unreadable(folder) from error
+        return [f"{group}/{name}" if group else name for name in found]
+
+    def read(self, name: str) -> bytes | None:
+        return _current(self._inside(name))
+
+    def check(self, name: str) -> None:
+        target = self._inside(name)
+        try:
+            writable = _is_writable(target)
+        except OSError as error:
+            raise _not_writable(target) from error
+        if not writable:
+            raise _not_writable(target)
+
+    def write(self, name: str, content: bytes, previous: bytes | None) -> Written:
+        with self.locks.hold(str(self._inside(name))):
+            self.check(name)
+            target = self._inside(name)
+
+            def expected() -> bool:
+                current = _current(target)
+                if current == content:
+                    return False
+                if current != previous:
+                    raise _conflict(target)
+                return True
+
+            # Also before anything is made: a refused write leaves no folder behind.
+            if not expected():
+                return Written(changed=False)
+            try:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                return _replace(self.disk, target, content, expected)
+            except OSError as error:
+                raise _not_writable(target) from error
+
+    def _inside(self, name: str) -> Path:
+        relative = PurePosixPath(name)
+        target = self.folder / relative
+        try:
+            inside = (
+                not relative.is_absolute()
+                and ".." not in relative.parts
+                and target.resolve() == target
+            )
+        except (OSError, RuntimeError, ValueError):
+            inside = False
+        if not inside:
+            raise _outside(str(target))
+        return target
+
+
+def repository_brain_folder(repository: Path) -> Path:
+    """`brain/` of a git repository: without `.git`, any folder could pass for one."""
+    folder = repository.resolve() / "brain"
+    if folder.resolve() != folder:
+        raise _outside(str(folder))
+    if not (os.path.lexists(folder.parent / ".git") and folder.is_dir()):
+        raise CommandError(
+            BRAIN_NOT_FOUND,
+            f"«{repository}» no es un repositorio git con carpeta `brain/`.",
+            "Ejecuta la orden dentro del repositorio de mcc.",
+            details={"path": str(folder)},
+        )
+    return folder

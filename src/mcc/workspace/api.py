@@ -5,15 +5,19 @@ bytes that were verified, through a descriptor already open and verified or a ve
 copy, and never by opening the returned `path` again.
 """
 
+from mcc.workspace.application.documents import TextStore
+from mcc.workspace.application.projects import Written, sync_warnings
 from mcc.workspace.application.status import SendStatus
 from mcc.workspace.domain.approval import ApprovalRefusal, RenderKind, VideoApproval
 from mcc.workspace.domain.permissions import PublishingApproval, Refusal, SpendingLimit
 from mcc.workspace.domain.project import SendBlock
 from mcc.workspace.wiring import (
+    brain_folder,
     can_send,
     publishing_approval,
     read_yaml,
     register_render,
+    repository_brain,
     spending_limit,
     video_approval,
     write_yaml,
@@ -27,12 +31,17 @@ __all__ = [
     "SendBlock",
     "SendStatus",
     "SpendingLimit",
+    "TextStore",
     "VideoApproval",
+    "Written",
+    "brain_folder",
     "can_send",
     "publishing_approval",
     "read_yaml",
     "register_render",
+    "repository_brain",
     "spending_limit",
+    "sync_warnings",
     "video_approval",
     "write_yaml",
 ]
