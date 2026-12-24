@@ -10,6 +10,7 @@ from enum import StrEnum
 from typing import Any, Final
 from urllib.parse import parse_qsl, urlsplit
 
+from mcc.shared.domain.secrets import is_credential_parameter, looks_secret
 from mcc.workspace.domain.project import SCHEMA_VERSION, Kind
 
 VIDEOS: Final = "videos"
@@ -21,19 +22,6 @@ VIDEO_ID_PATTERN: Final = r"^vid_[0-9A-HJKMNP-TV-Z]{26}$"
 INSTANT_PATTERN: Final = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$"
 # How far ahead the clock of the machine that wrote a date may be.
 CLOCK_SKEW: Final = timedelta(minutes=5)
-# A parameter of a URL whose name holds any of these carries a credential (INV-2).
-_CREDENTIAL_WORDS: Final = (
-    "auth",
-    "credential",
-    "key",
-    "password",
-    "passwd",
-    "secret",
-    "session",
-    "sig",
-    "signature",
-    "token",
-)
 
 
 class VideoKind(StrEnum):
@@ -166,7 +154,8 @@ def is_source_url(value: str) -> bool:
         parts.scheme in ("http", "https")
         and "@" not in parts.netloc
         and _is_host(parts.netloc, parts.hostname or "")
-        and not any(word in name.lower() for name, _ in parameters for word in _CREDENTIAL_WORDS)
+        and not any(is_credential_parameter(name) for name, _ in parameters)
+        and not looks_secret(value)
     )
 
 

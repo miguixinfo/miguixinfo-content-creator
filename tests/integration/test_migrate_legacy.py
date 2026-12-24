@@ -12,7 +12,7 @@ import yaml
 
 from mcc.cli.api import create_app, execute
 from mcc.migration.adapters.outbound import legacy_folder
-from mcc.migration.domain.secrets import looks_secret
+from mcc.shared.api import looks_secret_strict as looks_secret
 from mcc.workspace.api import publishing_approval, spending_limit, video_approval
 from tests.integration import test_project_state as state
 from tests.support import legacy as old

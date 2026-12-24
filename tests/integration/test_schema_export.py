@@ -16,6 +16,7 @@ FILES = [
     "cli-envelope.schema.json",
     "error-codes.json",
     "event.schema.json",
+    "knowledge-card.schema.json",
     "project.schema.json",
     "store.schema.json",
     "video.schema.json",

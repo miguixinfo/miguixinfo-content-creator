@@ -18,6 +18,8 @@ from mcc.shared.domain.errors import (
     ACCOUNT_NOT_LINKED,
     ALREADY_EXISTS,
     AUTHORIZATION_REQUIRED,
+    BRAIN_NOT_FOUND,
+    CARD_INVALID,
     CONFIG_INVALID,
     CONTENT_ROOT_IN_GIT,
     CONTENT_ROOT_MISSING,
@@ -56,12 +58,22 @@ from mcc.shared.domain.errors import (
 from mcc.shared.domain.event import Actor, Event
 from mcc.shared.domain.health import InstallHint, Probe
 from mcc.shared.domain.schema import SchemaDocument
+from mcc.shared.domain.secrets import (
+    REDACTED,
+    has_secret_prefix,
+    is_credential_parameter,
+    looks_secret,
+    looks_secret_strict,
+    shown,
+)
 
 __all__ = [
     "ACCOUNT_NOT_FOUND",
     "ACCOUNT_NOT_LINKED",
     "ALREADY_EXISTS",
     "AUTHORIZATION_REQUIRED",
+    "BRAIN_NOT_FOUND",
+    "CARD_INVALID",
     "CONFIG_INVALID",
     "CONTENT_ROOT_IN_GIT",
     "CONTENT_ROOT_MISSING",
@@ -81,6 +93,7 @@ __all__ = [
     "MANIFEST_INVALID",
     "PATH_OUTSIDE_PROJECT",
     "PROJECT_NOT_FOUND",
+    "REDACTED",
     "RENDER_CHANGED",
     "RENDER_NOT_FOUND",
     "RENDER_SUPERSEDED",
@@ -110,4 +123,9 @@ __all__ = [
     "ToolCheck",
     "WarningInfo",
     "exit_code_for",
+    "has_secret_prefix",
+    "is_credential_parameter",
+    "looks_secret",
+    "looks_secret_strict",
+    "shown",
 ]

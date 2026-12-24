@@ -114,6 +114,12 @@
     },
     "SOURCE_OVERLAPS_STORE": {
       "exit_code": 3
+    },
+    "CARD_INVALID": {
+      "exit_code": 3
+    },
+    "BRAIN_NOT_FOUND": {
+      "exit_code": 3
     }
   }
 }

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Final
 
+from mcc.shared.domain.secrets import has_secret_prefix
 from mcc.workspace.domain.project import SCHEMA_VERSION, SendBlock
 
 ACCOUNTS: Final = "accounts"
@@ -25,8 +26,6 @@ SERVICE_NAME_PATTERN: Final = r"^[a-z][a-z0-9]{0,15}([-_][a-z0-9]{1,16})*$"
 NAME_LENGTH: Final = 48
 # Enough for `meta-2`; a hexadecimal key or a UUID has many more.
 NAME_DIGITS: Final = 8
-# How keys and tokens of well-known services begin.
-_SECRET_PREFIX: Final = re.compile(r"(sk|pk|rk|ghp|gho|ghs|xox[a-z])[-_]", re.IGNORECASE)
 
 # What `account show` answers: a field written by hand might hold a secret.
 ACCOUNT_FIELDS: Final = (
@@ -70,7 +69,7 @@ def _is_name(value: str, pattern: str) -> bool:
         len(value) <= NAME_LENGTH
         and re.fullmatch(pattern, value) is not None
         and sum(char.isdigit() for char in value) <= NAME_DIGITS
-        and _SECRET_PREFIX.match(value) is None
+        and not has_secret_prefix(value)
     )
 
 
