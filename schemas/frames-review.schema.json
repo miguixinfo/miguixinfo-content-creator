@@ -1,5 +1,28 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "SeenModel": {
+      "additionalProperties": false,
+      "properties": {
+        "sheet": {
+          "pattern": "^qa/sheet-v[0-9]{3,9}\\.jpg$",
+          "title": "Sheet",
+          "type": "string"
+        },
+        "sheet_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sheet Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sheet",
+        "sheet_sha256"
+      ],
+      "title": "SeenModel",
+      "type": "object"
+    }
+  },
   "additionalProperties": false,
   "description": "`qa/frames-review.json`.",
   "properties": {
@@ -28,8 +51,7 @@
       "type": "string"
     },
     "reviewed_at": {
-      "maxLength": 40,
-      "minLength": 1,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\+00:00$",
       "title": "Reviewed At",
       "type": "string"
     },
@@ -38,15 +60,14 @@
       "title": "Fingerprint",
       "type": "string"
     },
-    "sheet": {
-      "pattern": "^qa/sheet-v[0-9]{3,9}\\.jpg$",
-      "title": "Sheet",
-      "type": "string"
-    },
-    "sheet_sha256": {
-      "pattern": "^[0-9a-f]{64}$",
-      "title": "Sheet Sha256",
-      "type": "string"
+    "sheets": {
+      "items": {
+        "$ref": "#/$defs/SeenModel"
+      },
+      "maxItems": 50,
+      "minItems": 1,
+      "title": "Sheets",
+      "type": "array"
     }
   },
   "required": [
@@ -56,8 +77,7 @@
     "reviewed_by",
     "reviewed_at",
     "fingerprint",
-    "sheet",
-    "sheet_sha256"
+    "sheets"
   ],
   "title": "ReviewModel",
   "type": "object"

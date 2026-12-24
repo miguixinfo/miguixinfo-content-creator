@@ -330,8 +330,18 @@ posteriores están en
   - La hoja se une en una página de Chrome aparte, sin ffmpeg, y los segundos se dibujan con rectángulos: ninguna fuente
     de la máquina interviene (SP-4). Con la misma composición, máquina y Chrome salen los mismos bytes; entre máquinas
     no se promete.
-  - La red se corta dos veces: interceptando peticiones (lo que se ve y se señala) y con un proxy muerto y sin DNS, que
-    para también lo que la página no ve. De disco solo se lee la carpeta de la composición. Chrome va con `--no-sandbox`
+  - La red se corta en tres sitios, iguales para el muestreo y las pruebas (`studio/scripts/offline.mjs`):
+    - Se interceptan las peticiones de la página y se anotan los WebSocket y las ventanas que pide abrir. Todo ello sale
+      como `NETWORK_REQUEST`.
+    - Proxy muerto, sin DNS y `--webrtc-ip-handling-policy=disable_non_proxied_udp` (WebRTC manda UDP por fuera del
+      proxy; la grafía `--force-…` no lo paraba). Esto para también lo que la página no ve, como un *worker*, que se
+      bloquea pero no se señala.
+    - Antes del código de las escenas, `RTCPeerConnection`, `webkitRTCPeerConnection` y `WebTransport` lanzan y
+      `window.open` devuelve `null`; el intento sale como `NETWORK_REQUEST` aunque la escena capture el error.
+    - Probado en Chrome: `sendBeacon`, `EventSource`, navegación, enlaces con `target=_blank` o `ping`, `preconnect`,
+      `dns-prefetch` y el registro de un *service worker* no llegan a un socket local (los tres últimos no se señalan).
+  - Más de 200 frases dan varias hojas de rangos contiguos; la nota las nombra todas con su SHA-256.
+  - De disco solo se lee la carpeta de la composición. Chrome va con `--no-sandbox`
     porque en la nube se ejecuta como root; las escenas son código de confianza (historia 4.6).
   - La nota y la hoja van ligadas al proyecto, al vídeo, a la huella y a los bytes de la hoja. **Límite conocido:** quien
     escriba a mano en `qa/` puede fingir la nota, como en la historia 2.7.

@@ -3,6 +3,7 @@ with the browser replaced. Chrome is in `tests/chrome/test_frames.py`."""
 
 import hashlib
 import json
+import re
 import shutil
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -13,6 +14,7 @@ import jsonschema
 import pytest
 
 from mcc.studio import wiring
+from mcc.studio.application import frames as application
 from mcc.studio.application.frames import Sample
 from mcc.studio.domain.frames import Observation, Observed, PageError
 from tests.integration import test_compose as compose
@@ -244,8 +246,7 @@ def test_reviewed_the_video_goes_to_render(world: World) -> None:
         "reviewed_by": "owner",
         "reviewed_at": None,
         "fingerprint": sheet["fingerprint"],
-        "sheet": "qa/sheet-v001.jpg",
-        "sheet_sha256": sheet["sheet_sha256"],
+        "sheets": [{"sheet": "qa/sheet-v001.jpg", "sheet_sha256": sheet["sheet_sha256"]}],
     }
     assert world.note(by="owner")["changed"] is False
     world.render()
@@ -263,7 +264,7 @@ def test_the_time_of_the_note_is_the_one_of_the_clock(
 def test_the_full_path_of_the_sheet_is_the_same_sheet(world: World) -> None:
     path = world.sheet()["path"]
 
-    assert world.note(sheet=path)["review"]["sheet"] == "qa/sheet-v001.jpg"
+    assert world.note(sheet=path)["review"]["sheets"][0]["sheet"] == "qa/sheet-v001.jpg"
 
 
 def change_scene(world: World) -> None:
@@ -493,3 +494,142 @@ def test_a_sheet_replaced_together_with_its_record_voids_the_note(world: World) 
         )
 
     world.render(ok=False)
+
+
+PAGES = [SECONDS[start : start + 2] for start in range(0, len(SECONDS), 2)]
+NAMES = [f"qa/sheet-v{number:03d}.jpg" for number in range(1, len(PAGES) + 1)]
+
+
+@pytest.fixture
+def paged(world: World, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Sheets of two frames: the phrases take more than one."""
+    monkeypatch.setattr(application, "MAX_FRAMES", 2)
+    assert len(PAGES) > 1
+    return NAMES
+
+
+def all_of(sheets: Sequence[str]) -> list[str]:
+    return ["--reviewed-by", "agent", *[arg for name in sheets for arg in ("--sheet", name)]]
+
+
+def test_a_long_script_takes_several_sheets_of_contiguous_seconds(
+    world: World, paged: list[str]
+) -> None:
+    planned = world.sheet("--dry-run")
+    assert planned["plan"]["creates"] == [
+        file for name in paged for file in (name, name.replace("jpg", "json"))
+    ]
+
+    data = world.sheet()
+
+    assert [page["sheet"] for page in data["sheets"]] == paged
+    assert [page["seconds"] for page in data["sheets"]] == PAGES
+    assert data["seconds"] == SECONDS and data["sheet"] == paged[0]
+
+
+def test_the_note_of_several_sheets_covers_them_all(world: World, paged: list[str]) -> None:
+    pages = world.sheet()["sheets"]
+    world.refused(3, "SHEET_INCOMPLETE", *world.order(*all_of(paged[:-1])))
+
+    data = world.sheet(*all_of([paged[-1], *paged]))
+
+    assert data["review"]["sheets"] == [
+        {"sheet": page["sheet"], "sheet_sha256": page["sheet_sha256"]} for page in pages
+    ]
+    jsonschema.validate(data["review"], load("frames-review.schema.json"))
+    world.render()
+
+
+@pytest.mark.parametrize("page", range(len(NAMES)))
+def test_every_page_is_bound_to_the_note(world: World, paged: list[str], page: int) -> None:
+    world.sheet()
+    world.sheet(*all_of(paged))
+    jpg = world.folder / paged[page]
+    jpg.write_bytes(jpg.read_bytes() + b"x")
+
+    world.render(ok=False)
+
+
+def test_pages_of_two_compositions_do_not_make_a_note(world: World, paged: list[str]) -> None:
+    world.sheet()
+    change_scene(world)
+    world.sheet()
+
+    newer = f"qa/sheet-v{2 * len(paged):03d}.jpg"
+    world.refused(5, "SHEET_STALE", *world.order(*all_of([paged[0], newer])))
+
+
+def test_one_page_with_a_failure_leaves_no_sheet(world: World, paged: list[str]) -> None:
+    world.sampler.errors = (PageError("page", "boom", None),)
+
+    error = world.refused(3, "FRAMES_FAILED", *world.order())
+
+    # What happens while loading is said once, not once for each page.
+    assert len(error["details"]["failures"]) == 1
+    assert not (world.folder / "qa").exists()
+
+
+def test_more_phrases_than_one_sheet_holds_still_reach_render(world: World) -> None:
+    at = [arg for n in range(201) for arg in ("--at", str(n / 1000))]
+    seconds = [*at, *[arg for s in SECONDS for arg in ("--at", str(s))]]
+
+    names = [page["sheet"] for page in world.sheet(*seconds)["sheets"]]
+
+    assert len(names) == 2
+    world.sheet(*all_of(names))
+    world.render()
+
+
+def edit_note(world: World, **changes: Any) -> None:
+    content = json.loads(world.note_file.read_bytes())
+    world.note_file.write_text(json.dumps(content | changes), encoding="utf-8")
+
+
+def test_a_note_of_another_fingerprint_does_not_count(world: World) -> None:
+    world.sheet()
+    world.note()
+    edit_note(world, fingerprint="0" * 64)
+
+    world.render(ok=False)
+
+
+def test_a_note_of_a_sheet_without_every_phrase_does_not_count(world: World) -> None:
+    world.sheet()
+    partial = world.sheet("--at", str(SECONDS[0]))
+    world.note()
+    edit_note(world, sheets=[{"sheet": partial["sheet"], "sheet_sha256": partial["sheet_sha256"]}])
+
+    world.render(ok=False)
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        lambda text: text.replace(b"{", b'{"reviewed_by": "owner",', 1),
+        lambda text: text.replace(b'"sheet":', b'"sheet": "qa/sheet-v001.jpg", "sheet":'),
+        lambda text: text.replace(b"{", b'{"approved": true,', 1),
+        lambda text: re.sub(rb'"reviewed_at": "[^"]*"', b'"reviewed_at": "banana 2999"', text),
+    ]
+    + [
+        lambda text, value=value: re.sub(
+            rb'"reviewed_at": "[^"]*"', b'"reviewed_at": "' + value + b'"', text
+        )
+        for value in (
+            b"2999-01-01T00:00:00+00:00",
+            b"2026-02-30T00:00:00+00:00",
+            b"2026-01-01T00:00:00",
+            b"2026-01-01T00:00:00+02:00",
+        )
+    ],
+)
+def test_a_note_edited_by_hand_is_read_strictly(world: World, damage: Any) -> None:
+    world.sheet()
+    world.note()
+    good = world.note_file.read_bytes()
+    assert damage(good) != good
+    world.note_file.write_bytes(damage(good))
+
+    world.render(ok=False)
+    # It counts for nothing, so the review writes it again.
+    assert world.note()["changed"] is True
+    world.render()

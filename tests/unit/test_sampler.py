@@ -76,7 +76,7 @@ def test_the_script_gets_paths_as_arguments_and_its_answer_is_read(tmp_path: Pat
     assert chrome == str(tmp_path / "chromium")
     assert page.startswith(str(tmp_path / "scratch" / "studio" / "uno"))
     assert page.endswith("/index.html") and report != sheet
-    assert rest == ["10", "20", "Bri", "1.5"]
+    assert rest == ["10", "20", "Bri", "1.5", str(module.FRAME_LIMIT)]
     assert left(tmp_path) == []
 
 

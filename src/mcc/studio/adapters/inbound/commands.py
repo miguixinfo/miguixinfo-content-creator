@@ -25,7 +25,7 @@ def add_compose(app: typer.Typer, compose: Callable[[str, str, bool], CommandRes
 def add_frames(
     app: typer.Typer,
     sheet: Callable[[str, str, list[float], bool], CommandResult],
-    review: Callable[[str, str, str, Reviewer, bool], CommandResult],
+    review: Callable[[str, str, list[str], Reviewer, bool], CommandResult],
 ) -> None:
     @app.command("frames")
     def frames_command(
@@ -38,17 +38,18 @@ def add_frames(
         reviewed_by: Annotated[
             Reviewer | None, typer.Option("--reviewed-by", help="Anota quién ha mirado la hoja.")
         ] = None,
-        sheet_file: Annotated[
-            str | None, typer.Option("--sheet", help="La hoja mirada, como `qa/sheet-v001.jpg`.")
+        sheet_files: Annotated[
+            list[str] | None,
+            typer.Option("--sheet", help="La hoja mirada, como `qa/sheet-v001.jpg`; repetible."),
         ] = None,
         dry_run: Annotated[
             bool, typer.Option("--dry-run", help="Comprueba sin dibujar ni escribir.")
         ] = False,
     ) -> CommandResult:
         """Hace la hoja de fotogramas de la composición, o anota que se ha revisado."""
-        if reviewed_by is None and sheet_file is None:
+        if reviewed_by is None and not sheet_files:
             return sheet(project_id, video_id, at or [], dry_run)
-        if reviewed_by is None or sheet_file is None or at:
+        if reviewed_by is None or not sheet_files or at:
             reason = "`--reviewed-by` y `--sheet` van juntos y sin `--at`."
             raise CommandError(
                 USAGE_ERROR,
@@ -56,4 +57,4 @@ def add_frames(
                 reason,
                 details={"reason": reason},
             )
-        return review(project_id, video_id, sheet_file, reviewed_by, dry_run)
+        return review(project_id, video_id, sheet_files, reviewed_by, dry_run)

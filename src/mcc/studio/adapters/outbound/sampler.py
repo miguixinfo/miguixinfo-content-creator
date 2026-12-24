@@ -26,6 +26,8 @@ from mcc.studio.domain.frames import Observation, Observed, PageError, Remote
 SCRIPT: Final = "studio/scripts/sample-frames.mjs"
 # How long the script has to close the browser after being told to stop.
 GRACE_S: float = 5.0
+# What the PNG of one frame may weigh: one of 1080x1920 with nothing to compress takes 8.3 MB.
+FRAME_LIMIT: int = 10 * 1024 * 1024
 _REPORT_LIMIT: Final = 2 * 1024 * 1024
 _SHEET_LIMIT: Final = 30 * 1024 * 1024
 _Second = float | None
@@ -113,6 +115,7 @@ class NodeSampler:
                 str(height),
                 family,
                 ",".join(map(str, seconds)),
+                str(FRAME_LIMIT),
             ]
             _run(command, folder / "log.txt", time_limit(len(seconds)))
             return _read(report, sheet, tuple(seconds))

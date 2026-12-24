@@ -3,8 +3,13 @@ a synthetic composition and every failure that the code can see."""
 
 import hashlib
 import http.server
+import os
+import select
+import socket
 import subprocess
+import tempfile
 import threading
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,11 +17,12 @@ from typing import Any
 
 import pytest
 
+from mcc.studio.adapters.outbound import sampler
 from tests.chrome import test_compositions as compositions
 from tests.integration import test_compose as compose
 from tests.integration import test_script as scripts
 from tests.integration import test_video as video
-from tests.support import studio
+from tests.support import chrome, studio
 
 pytestmark = pytest.mark.chrome
 
@@ -30,8 +36,6 @@ SCENES = b"montar([[0, (u, t) => { g.fillStyle = '#2a4'; g.fillRect(0, 0, 300, 3
 @pytest.fixture(autouse=True)
 def named_chrome(monkeypatch: pytest.MonkeyPatch) -> None:
     """The fixtures of the store clear the `MCC_` variables: put the browser back."""
-    from tests.support import chrome
-
     monkeypatch.setenv("MCC_CHROME_PATH", chrome._tools()[1])
 
 
@@ -243,3 +247,190 @@ def test_a_file_outside_the_composition_is_not_read(made: compose.Studio, tmp_pa
     scenes = f"new Image().src = '{outside.as_uri()}';\n".encode() + SCENES
 
     assert "NETWORK_REQUEST" in new(made, scenes).codes()
+
+
+@dataclass
+class Sinks:
+    """A TCP and a UDP socket of this machine that note whatever reaches them."""
+
+    tcp: int
+    udp: int
+    received: list[str]
+
+
+@pytest.fixture
+def sinks() -> Iterator[Sinks]:
+    received: list[str] = []
+    stop = threading.Event()
+    with socket.socket() as tcp, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+        tcp.bind(("127.0.0.1", 0))
+        tcp.listen(16)
+        udp.bind(("127.0.0.1", 0))
+
+        def watch() -> None:
+            while not stop.is_set():
+                for ready in select.select([tcp, udp], [], [], 0.05)[0]:
+                    if ready is tcp:
+                        tcp.accept()[0].close()
+                        received.append("tcp")
+                    else:
+                        udp.recv(2048)
+                        received.append("udp")
+
+        thread = threading.Thread(target=watch, daemon=True)
+        thread.start()
+        try:
+            yield Sinks(tcp.getsockname()[1], udp.getsockname()[1], received)
+        finally:
+            time.sleep(0.2)
+            stop.set()
+            thread.join(5)
+
+
+RTC = (
+    "const c = new {name}({{iceServers: [{{urls: 'stun:127.0.0.1:{udp}'}}]}});"
+    "c.createDataChannel('x'); c.createOffer().then((o) => c.setLocalDescription(o));"
+)
+# What a scene writes and what the order has to name.
+ESCAPES = {
+    "webrtc": (RTC.replace("{name}", "RTCPeerConnection"), "webrtc:RTCPeerConnection"),
+    "webkit-webrtc": (
+        RTC.replace("{name}", "webkitRTCPeerConnection"),
+        "webrtc:webkitRTCPeerConnection",
+    ),
+    "webrtc-caught": (
+        f"try {{{{ {RTC.replace('{name}', 'RTCPeerConnection')} }}}} catch {{{{}}}}",
+        "webrtc:RTCPeerConnection",
+    ),
+    "webrtc-in-a-frame": (
+        "const f = document.body.appendChild(document.createElement('iframe'));"
+        + RTC.replace("{name}", "f.contentWindow.RTCPeerConnection"),
+        "webrtc:RTCPeerConnection",
+    ),
+    "webtransport": (
+        "new WebTransport('https://127.0.0.1:{udp}/t').ready.catch(() => {{}});",
+        "https://127.0.0.1:{udp}/t",
+    ),
+    "beacon": (
+        "navigator.sendBeacon('http://127.0.0.1:{tcp}/b', 'x');",
+        "http://127.0.0.1:{tcp}/b",
+    ),
+    "event-source": ("new EventSource('http://127.0.0.1:{tcp}/e');", "http://127.0.0.1:{tcp}/e"),
+    "window-open": ("window.open('http://127.0.0.1:{tcp}/w');", "http://127.0.0.1:{tcp}/w"),
+    "blank-link": (
+        "const a = document.body.appendChild(document.createElement('a'));"
+        "a.target = '_blank'; a.href = 'http://127.0.0.1:{tcp}/l'; a.click();",
+        "http://127.0.0.1:{tcp}/l",
+    ),
+    "navigation": ("location.href = 'http://127.0.0.1:{tcp}/n';", "http://127.0.0.1:{tcp}/n"),
+    "ping": (
+        "const a = document.body.appendChild(document.createElement('a'));"
+        "a.href = '#'; a.ping = 'http://127.0.0.1:{tcp}/p'; a.click();",
+        "http://127.0.0.1:{tcp}/p",
+    ),
+    "preconnect": (
+        "for (const rel of ['preconnect', 'dns-prefetch']) {{"
+        "const l = document.createElement('link'); l.rel = rel;"
+        "l.href = 'http://127.0.0.1:{tcp}'; document.head.appendChild(l); }}",
+        None,
+    ),
+    "service-worker": (
+        "navigator.serviceWorker.register('http://127.0.0.1:{tcp}/s.js').catch(() => {{}});",
+        None,
+    ),
+}
+
+
+@pytest.mark.parametrize("escape", ESCAPES)
+def test_no_way_out_reaches_the_machine(made: compose.Studio, sinks: Sinks, escape: str) -> None:
+    code, named = ESCAPES[escape]
+    ports = {"tcp": sinks.tcp, "udp": sinks.udp}
+    subject = new(made, f"{code.format(**ports)}\n".encode() + SCENES)
+
+    exit_code, document = made.m.run(*subject.order())
+    time.sleep(0.5)
+
+    assert sinks.received == []
+    if named is not None:
+        assert (exit_code, document["error"]["code"]) == (3, "FRAMES_FAILED"), document
+        failures = document["error"]["details"]["failures"]
+        asked = {f["message"] for f in failures if f["code"] == "NETWORK_REQUEST"}
+        assert named.format(**ports) in asked, failures
+
+
+@pytest.mark.parametrize("kind", ["webtransport", "websocket"])
+def test_a_worker_does_not_reach_the_machine_either(
+    made: compose.Studio, sinks: Sinks, kind: str
+) -> None:
+    code = {
+        "webtransport": f"new WebTransport('https://127.0.0.1:{sinks.udp}/t')",
+        "websocket": f"new WebSocket('ws://127.0.0.1:{sinks.tcp}/s')",
+    }[kind]
+    scenes = f'new Worker(URL.createObjectURL(new Blob(["{code}"])));\n'.encode() + SCENES
+    subject = new(made, scenes)
+
+    made.m.run(*subject.order())
+    time.sleep(0.5)
+
+    assert sinks.received == []
+
+
+def test_the_flags_alone_keep_webrtc_in_the_machine(sinks: Sinks) -> None:
+    """Without the watch inside the page: what the flags of every launch stop by themselves."""
+    node, browser = chrome._tools()
+    offline = chrome.ROOT / "studio" / "scripts" / "offline.mjs"
+    script = f"""
+      import puppeteer from "puppeteer-core";
+      import {{ OFFLINE_ARGS }} from "{offline.as_uri()}";
+      const browser = await puppeteer.launch(
+        {{ executablePath: "{browser}", headless: true, args: OFFLINE_ARGS }});
+      const page = await browser.newPage();
+      await page.evaluate(async () => {{ {RTC.format(name="RTCPeerConnection", udp=sinks.udp)}
+        await new Promise((done) => setTimeout(done, 2000)); }});
+      await browser.close();
+    """
+    with tempfile.TemporaryDirectory(dir="/tmp") as short:
+        subprocess.run(
+            [node, "--input-type=module"],
+            input=script,
+            cwd=chrome.ROOT / "studio",
+            env=os.environ | {"TMPDIR": short},
+            text=True,
+            check=True,
+            timeout=60,
+        )
+
+    assert sinks.received == []
+
+
+def test_a_page_that_keeps_what_it_chose_at_load_is_not_repeatable(made: compose.Studio) -> None:
+    """Only a second page shows it: in the same one the two passes agree."""
+    code = "window.tint ??= Math.random() * 360; g.fillStyle = `hsl(${window.tint},90%,50%)`;"
+
+    assert new(made, scene(code + "g.fillRect(0, 0, 500, 500);")).codes() == {"NOT_REPEATABLE"}
+
+
+NOISE = (
+    "const d = g.createImageData(C.width, C.height), a = new Uint32Array(d.data.buffer);"
+    "let s = Math.floor(t * 1000) + 1;"
+    "for (let i = 0; i < a.length; i++) { s ^= s << 13; s ^= s >>> 17; s ^= s << 5;"
+    "a[i] = s | 0xff000000; } g.putImageData(d, 0, 0);"
+)
+
+
+def test_many_heavy_frames_make_a_sheet(made: compose.Studio) -> None:
+    subject = new(made, scene(NOISE))
+    at = [arg for n in range(24) for arg in ("--at", f"{n / 10}")]
+
+    assert len(subject.sheet(*at)["seconds"]) == 24
+
+
+def test_a_frame_over_the_bound_is_said(
+    made: compose.Studio, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sampler, "FRAME_LIMIT", 1000)
+
+    exit_code, document = made.m.run(*new(made).order())
+
+    assert (exit_code, document["error"]["code"]) == (7, "SAMPLER_FAILED"), document
+    assert "más que el límite de 1000" in document["error"]["message"]

@@ -39,10 +39,10 @@ def add_video_commands(
         return frames.sheet(project_id, video_id, at, dry_run=dry_run)
 
     def review(
-        project_id: str, video_id: str, file: str, reviewed_by: Reviewer, dry_run: bool
+        project_id: str, video_id: str, files: list[str], reviewed_by: Reviewer, dry_run: bool
     ) -> CommandResult:
         frames = _frames(runner, repository, environment)
-        return frames.review(project_id, video_id, file, reviewed_by, dry_run=dry_run)
+        return frames.review(project_id, video_id, files, reviewed_by, dry_run=dry_run)
 
     add_compose(app, compose)
     add_frames(app, sheet, review)

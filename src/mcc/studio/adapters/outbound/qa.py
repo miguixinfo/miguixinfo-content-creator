@@ -11,13 +11,16 @@ import tempfile
 from pathlib import Path
 from typing import Annotated, Any, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field
 
 from mcc.shared.api import CONTENT_ROOT_NOT_WRITABLE, SHEET_CHANGED, CommandError, SchemaDocument
 from mcc.studio.adapters.outbound.files import read_plain
 from mcc.studio.domain.frames import (
+    MAX_FRAMES,
+    MAX_PAGES,
     NOTE_FILE,
     QA,
+    Reviewed,
     Reviewer,
     ReviewNote,
     SheetRecord,
@@ -26,6 +29,8 @@ from mcc.studio.domain.frames import (
 SHEET_LIMIT: Final = 30 * 1024 * 1024
 _JSON_LIMIT: Final = 64 * 1024
 _NUMBERED: Final = re.compile(r"sheet-v(\d{3,9})\.(?:jpg|json)", re.ASCII)
+# What `mcc` writes: UTC to the second.
+_UTC_TIME: Final = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\+00:00$"
 _Hash = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 _ProjectId = Annotated[str, Field(min_length=1, max_length=64)]
 _VideoId = Annotated[str, Field(pattern=r"^vid_[0-9A-HJKMNP-TV-Z]{26}$")]
@@ -43,7 +48,12 @@ class SheetModel(_Model):
     video_id: _VideoId
     fingerprint: _Hash
     sheet_sha256: _Hash
-    seconds: Annotated[list[float], Field(min_length=1, max_length=200)]
+    seconds: Annotated[list[float], Field(min_length=1, max_length=MAX_FRAMES)]
+
+
+class SeenModel(_Model):
+    sheet: Annotated[str, Field(pattern=r"^qa/sheet-v[0-9]{3,9}\.jpg$")]
+    sheet_sha256: _Hash
 
 
 class ReviewModel(_Model):
@@ -53,10 +63,9 @@ class ReviewModel(_Model):
     project_id: _ProjectId
     video_id: _VideoId
     reviewed_by: Literal["agent", "owner"]
-    reviewed_at: Annotated[str, Field(min_length=1, max_length=40)]
+    reviewed_at: Annotated[str, Field(pattern=_UTC_TIME)]
     fingerprint: _Hash
-    sheet: Annotated[str, Field(pattern=r"^qa/sheet-v[0-9]{3,9}\.jpg$")]
-    sheet_sha256: _Hash
+    sheets: Annotated[list[SeenModel], Field(min_length=1, max_length=MAX_PAGES)]
 
 
 class QaFiles:
@@ -69,8 +78,8 @@ class QaFiles:
         if content is None:
             return None
         try:
-            found = SheetModel.model_validate_json(content)
-        except ValidationError as error:
+            found = _parse(SheetModel, content)
+        except ValueError as error:
             raise _broken(name) from error
         return SheetRecord(
             found.project_id,
@@ -85,8 +94,8 @@ class QaFiles:
         if content is None:
             return None
         try:
-            found = ReviewModel.model_validate_json(content)
-        except ValidationError as error:
+            found = _parse(ReviewModel, content)
+        except ValueError as error:
             raise _broken(NOTE_FILE) from error
         return ReviewNote(
             found.project_id,
@@ -94,11 +103,10 @@ class QaFiles:
             Reviewer(found.reviewed_by),
             found.reviewed_at,
             found.fingerprint,
-            found.sheet,
-            found.sheet_sha256,
+            tuple(Reviewed(seen.sheet, seen.sheet_sha256) for seen in found.sheets),
         )
 
-    def next_name(self, folder: str) -> str:
+    def next_names(self, folder: str, count: int) -> tuple[str, ...]:
         qa = Path(folder) / QA
         try:
             names = [entry.name for entry in qa.iterdir()]
@@ -107,7 +115,8 @@ class QaFiles:
         except OSError as error:
             raise _unwritable(qa) from error
         numbers = [int(found[1]) for name in names if (found := _NUMBERED.fullmatch(name))]
-        return f"sheet-v{max(numbers, default=0) + 1:03d}.jpg"
+        first = max(numbers, default=0) + 1
+        return tuple(f"sheet-v{number:03d}.jpg" for number in range(first, first + count))
 
     def add(self, folder: str, sheet: bytes, record: SheetRecord) -> str:
         qa = self._folder(folder)
@@ -119,7 +128,7 @@ class QaFiles:
             sheet_sha256=record.sheet_sha256,
             seconds=list(record.seconds),
         )
-        name = self.next_name(folder)
+        (name,) = self.next_names(folder, 1)
         _put(qa / name, sheet, replace=False)
         _put(qa / name.replace(".jpg", ".json"), _bytes(document), replace=False)
         return name
@@ -153,9 +162,22 @@ def _note_model(note: ReviewNote) -> ReviewModel:
         reviewed_by=note.reviewed_by.value,
         reviewed_at=note.reviewed_at,
         fingerprint=note.fingerprint,
-        sheet=note.sheet,
-        sheet_sha256=note.sheet_sha256,
+        sheets=[SeenModel(sheet=s.sheet, sheet_sha256=s.sheet_sha256) for s in note.sheets],
     )
+
+
+def _parse[Parsed: _Model](model: type[Parsed], content: bytes) -> Parsed:
+    """Strict: also a key written twice, which the parsers accept keeping the last."""
+    found = model.model_validate_json(content)
+    json.loads(content, object_pairs_hook=_once)
+    return found
+
+
+def _once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    found = dict(pairs)
+    if len(found) != len(pairs):
+        raise ValueError("duplicate key")
+    return found
 
 
 def _read(folder: str, name: str, limit: int) -> bytes | None:

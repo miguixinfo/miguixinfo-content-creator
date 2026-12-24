@@ -10,6 +10,7 @@ pieces/noche.js      luna, cielo y pueblo nevado
 pieces/loteria.js    bola, bombo, décimo y nieve
 pieces.json          piezas que no pueden ir juntas
 scripts/sample-frames.mjs  fotogramas y hoja de `mcc video frames`, en Chrome sin red
+scripts/offline.mjs        cómo se corta la red en todo Chrome que abre una composición
 tests/probe.mjs      abre composiciones en Chrome sin red y dice qué dibujan
 templates/v1.html    la página que une todo
 package.json         hyperframes, gsap y la tipografía, con versiones exactas y su lock
@@ -51,6 +52,7 @@ anotan en `pieces.json` y el guion que las junta se rechaza: `noche` y `loteria`
 1. `mcc video frames <video_id> --project <p>` deja `qa/sheet-vNNN.jpg`: un fotograma por frase con su segundo
    (`--at <s>`, repetible, para otros segundos). Falla con código 3 si la página da errores, pide algo a la red, no carga
    la tipografía o un segundo sale vacío o distinto cada vez.
-2. Mira la hoja. `--reviewed-by agent|owner --sheet qa/sheet-vNNN.jpg` anota que se ha visto.
+2. Mira la hoja. `--reviewed-by agent|owner --sheet qa/sheet-vNNN.jpg` anota que se ha visto. Con más de 200 frases
+   salen varias hojas: míralas todas y repite `--sheet` con cada una.
 3. Sin esa nota, `video transition … render` se rechaza. Cualquier cambio en el guion, la voz, las escenas, las piezas,
    el motor o la tipografía la deja sin valor.

@@ -6,6 +6,7 @@ Whether a picture is good is for who looks at it; here only what needs no judgem
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 from typing import Final
 
@@ -13,7 +14,9 @@ from mcc.shared.domain.secrets import shown
 
 # The family the template declares for the subtitles and the scenes.
 FONT_FAMILY: Final = "Bri"
+# The frames of one sheet, and the sheets of one composition.
 MAX_FRAMES: Final = 200
+MAX_PAGES: Final = 50
 QA: Final = "qa"
 NOTE_FILE: Final = "frames-review.json"
 SHEET_NAME: Final = re.compile(r"sheet-v(\d{3,9})\.jpg", re.ASCII)
@@ -88,17 +91,38 @@ class SheetRecord:
 
 
 @dataclass(frozen=True)
+class Reviewed:
+    """One of the sheets that were looked at."""
+
+    # `qa/sheet-vNNN.jpg`
+    sheet: str
+    sheet_sha256: str
+
+
+@dataclass(frozen=True)
 class ReviewNote:
-    """`qa/frames-review.json`: who looked at which sheet of which composition."""
+    """`qa/frames-review.json`: who looked at which sheets of which composition."""
 
     project_id: str
     video_id: str
     reviewed_by: Reviewer
     reviewed_at: str
     fingerprint: str
-    # `qa/sheet-vNNN.jpg`
-    sheet: str
-    sheet_sha256: str
+    sheets: tuple[Reviewed, ...]
+
+
+def pages(seconds: Sequence[float], size: int) -> tuple[tuple[float, ...], ...]:
+    """The seconds of each sheet, in contiguous ranges."""
+    return tuple(tuple(seconds[start : start + size]) for start in range(0, len(seconds), size))
+
+
+def happened(at: str, now: str) -> bool:
+    """A time in UTC that is not in the future."""
+    try:
+        said, clock = datetime.fromisoformat(at), datetime.fromisoformat(now)
+        return said.utcoffset() == clock.utcoffset() and said <= clock
+    except (TypeError, ValueError):
+        return False
 
 
 def frame_seconds(phrases: Iterable[tuple[float, float]]) -> tuple[float, ...]:
