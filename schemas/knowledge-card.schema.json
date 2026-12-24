@@ -1,6 +1,27 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
+    "LegacyModel": {
+      "additionalProperties": false,
+      "description": "Where an imported card comes from: tells apart a source that has changed.",
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "title": "LegacyModel",
+      "type": "object"
+    },
     "ScopeModel": {
       "additionalProperties": false,
       "properties": {
@@ -96,6 +117,17 @@
       "anyOf": [
         {
           "$ref": "#/$defs/ScopeModel"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "legacy": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LegacyModel"
         },
         {
           "type": "null"

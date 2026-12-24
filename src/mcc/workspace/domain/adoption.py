@@ -11,6 +11,7 @@ from typing import Any, Final
 from mcc.workspace.domain import permissions
 
 VIDEO_IMPORTED: Final = "video.imported"
+KNOWLEDGE_IMPORTED: Final = "knowledge.imported"
 PUBLICATION_RECORDED: Final = "video.publication_recorded"
 # How much each legacy publication state commits; the last two are never taken back.
 _PUBLICATION_RANK: Final = {"none": 0, "queued": 1, "sent_unknown": 2, "published": 3}
@@ -101,6 +102,8 @@ class AdoptedProject:
     creates: tuple[str, ...]
     synced: bool = True
     history_recorded: bool = True
+    # The niche the project is left with.
+    niche: str | None = None
 
 
 @dataclass(frozen=True)

@@ -46,7 +46,7 @@ def create_app() -> typer.Typer:
             "brain": brain.brain_commands(project_root),
             "config": workspace.config_commands(),
             "index": workspace.index_commands(),
-            "migrate": migration.migrate_commands(),
+            "migrate": migration.migrate_commands(project_root),
             "project": workspace.project_commands(),
             "video": workspace.video_commands(),
         },

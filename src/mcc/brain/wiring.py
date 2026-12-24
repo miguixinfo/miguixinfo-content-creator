@@ -9,11 +9,26 @@ import typer
 from mcc.brain.adapters.inbound.commands import brain_app
 from mcc.brain.adapters.outbound.cards import CardFiles, card_schema
 from mcc.brain.adapters.outbound.folders import Folders
+from mcc.brain.application.adopt_card import AdoptCard
 from mcc.brain.application.index_cards import IndexCards
 from mcc.brain.application.new_card import NewCard, NewCards
+from mcc.brain.domain.cards import AdoptedCard, CardSeed
 from mcc.shared.api import CommandResult, SchemaDocument
 
-__all__ = ["brain_commands", "contract_documents"]
+__all__ = ["adopt_card", "brain_commands", "contract_documents", "general_brain"]
+
+
+def adopt_card(repository: Path, seed: CardSeed, *, write: bool, dry_run: bool) -> AdoptedCard:
+    """Add a card of another system if it is not there; `repository` holds the general scope."""
+    folders = Folders(lambda: repository)
+    return AdoptCard(folders, CardFiles(), _today).adopt(seed, write, dry_run)
+
+
+def general_brain(repository: Path) -> Path | None:
+    """The resolved `brain/` of a repository, or None if the folder is not one."""
+    root = repository.resolve()
+    folder = (root / "brain").resolve()
+    return folder if (root / ".git").exists() and folder.is_dir() else None
 
 
 def brain_commands(repository: Callable[[], Path]) -> typer.Typer:

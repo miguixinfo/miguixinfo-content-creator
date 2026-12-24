@@ -59,6 +59,13 @@ class ScopeModel(_Strict):
     niche: str | None = None
 
 
+class LegacyModel(_Strict):
+    """Where an imported card comes from: tells apart a source that has changed."""
+
+    path: str
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class CardModel(_Strict):
     """The header of a knowledge card."""
 
@@ -69,6 +76,7 @@ class CardModel(_Strict):
     summary: Summary
     expires_after_days: int | None = Field(default=None, ge=1)
     scope: ScopeModel | None = None
+    legacy: LegacyModel | None = None
 
 
 class CardFiles:
