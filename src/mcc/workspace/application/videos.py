@@ -52,6 +52,7 @@ from mcc.workspace.domain.video import (
     Evidence,
     NewVideo,
     VideoKind,
+    VideoSheet,
     VideoStatus,
     allowed_targets,
     differences,
@@ -222,6 +223,19 @@ class Videos:
             require_not_archived(project_id, project)
         folder, _ = find(manifests, project_id, video_id, project["kind"])
         return folder.path("")
+
+    def sheet(self, project_id: str, video_id: str) -> VideoSheet:
+        """For who reads a video to build something from it; nothing is written."""
+        require_video_id(video_id)
+        manifests, _ = self.projects.open_project(project_id, writes=False)
+        manifests.root().read(STORE_FILE)
+        project = self.projects.snapshot(manifests.project(project_id), project_id).document
+        folder, snapshot = find(manifests, project_id, video_id, project["kind"])
+        return VideoSheet(
+            folder.path(""),
+            manifests.project(project_id).path(""),
+            snapshot.document["aspect"],
+        )
 
     def transition(self, order: Order, video_id: str, target: VideoStatus) -> CommandResult:
         def decide(reading: Reading) -> Change | None:

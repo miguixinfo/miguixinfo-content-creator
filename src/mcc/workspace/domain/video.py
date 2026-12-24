@@ -119,6 +119,15 @@ def required_evidence(
     }.get((current, target))
 
 
+@dataclass(frozen=True)
+class VideoSheet:
+    """Where a video of a project is and what its manifest asks of its composition."""
+
+    folder: str
+    project_folder: str
+    aspect: str
+
+
 def is_video_id(value: str) -> bool:
     return re.fullmatch(VIDEO_ID_PATTERN, value) is not None
 

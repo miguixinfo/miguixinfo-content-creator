@@ -20,6 +20,7 @@ from mcc.workspace.domain.permissions import (
     is_service_name,
 )
 from mcc.workspace.domain.project import SendBlock
+from mcc.workspace.domain.video import VideoSheet
 from mcc.workspace.wiring import (
     DuplicateKey,
     brain_folder,
@@ -36,11 +37,13 @@ from mcc.workspace.wiring import (
     read_yaml,
     register_render,
     repository_brain,
+    scratch_folder,
     shared_folder,
     spending_limit,
     store_lock,
     video_approval,
     video_folder,
+    video_sheet,
     write_yaml,
 )
 
@@ -63,6 +66,7 @@ __all__ = [
     "SpendingLimit",
     "TextStore",
     "VideoApproval",
+    "VideoSheet",
     "Written",
     "brain_folder",
     "cache_folder",
@@ -80,11 +84,13 @@ __all__ = [
     "read_yaml",
     "register_render",
     "repository_brain",
+    "scratch_folder",
     "shared_folder",
     "spending_limit",
     "store_lock",
     "sync_warnings",
     "video_approval",
     "video_folder",
+    "video_sheet",
     "write_yaml",
 ]

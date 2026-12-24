@@ -29,6 +29,18 @@ class Script:
     single_take: bool
 
 
+@dataclass(frozen=True)
+class ScriptSheet:
+    """What a script says about the video it becomes."""
+
+    paragraphs: tuple[str, ...]
+    single_take: bool
+    aspect: str
+    fps: int
+    engine: str
+    pieces: tuple[str, ...]
+
+
 def is_plain_text(value: str) -> bool:
     """No control characters, line breaks or halves of a surrogate pair."""
     return not any(unicodedata.category(char) in ("Cc", "Cs", "Zl", "Zp") for char in value)

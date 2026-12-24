@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="es" data-resolution="@@RESOLUTION@@"><head><meta charset="UTF-8"/><meta name="viewport" content="width=@@WIDTH@@, height=@@HEIGHT@@"/><script src="assets/gsap.min.js"></script>
+<style>@font-face{font-family:Bri;src:url(assets/f.woff2) format("woff2");font-weight:200 800}*{margin:0;padding:0;box-sizing:border-box}html,body{width:@@WIDTH@@px;height:@@HEIGHT@@px;overflow:hidden;background:#0d0a14}#root{position:relative;width:@@WIDTH@@px;height:@@HEIGHT@@px;font-family:Bri}#c{position:absolute;inset:0}</style></head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="@@DURATION@@" data-width="@@WIDTH@@" data-height="@@HEIGHT@@"><canvas id="c" width="@@WIDTH@@" height="@@HEIGHT@@"></canvas>
+<audio id="voz" src="assets/voz.wav" data-start="0" data-duration="@@AUDIO_DURATION@@" data-track-index="1" data-volume="1"></audio></div>
+<script>window.ANCHO=@@WIDTH@@;window.ALTO=@@HEIGHT@@;const T=@@PHRASES@@,FIN=@@DURATION@@;
+@@ENGINE@@
+@@SCENES@@</script></body></html>

@@ -34,6 +34,7 @@ from mcc.voice.domain.script import (
     PHRASE_SPLIT,
     SCRIPT_FILE,
     Script,
+    ScriptSheet,
     is_plain_text,
     single_take_text,
 )
@@ -187,6 +188,19 @@ def script_schema() -> SchemaDocument:
     }
     text = json.dumps(schema, ensure_ascii=False, indent=2) + "\n"
     return SchemaDocument(SCHEMA_NAME, text.encode("utf-8"))
+
+
+def parse_sheet(path: str, content: bytes) -> ScriptSheet:
+    """The same checks as reading it, over bytes that the caller has already read."""
+    model = _validated(Path(path), _parsed(Path(path), content))
+    return ScriptSheet(
+        tuple(model.paragraphs),
+        model.voice.single_take,
+        model.aspect,
+        model.fps,
+        model.engine,
+        tuple(model.pieces),
+    )
 
 
 class ScriptFile:

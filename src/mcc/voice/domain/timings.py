@@ -5,7 +5,7 @@ another order of the same sums can round a time to another millisecond.
 """
 
 from bisect import bisect_right
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from itertools import accumulate
 from typing import Final
@@ -50,13 +50,33 @@ class Timings:
     phrases: tuple[Phrase, ...]
 
 
+def phrase_texts(paragraphs: tuple[str, ...], single_take: bool) -> tuple[tuple[str, int], ...]:
+    """Every phrase of a script and its paragraph, as `timings` cuts them: no voice needed."""
+    texts = (single_take_text(paragraphs),) if single_take else paragraphs
+    return tuple(
+        (phrase, paragraph)
+        for number, text in enumerate(texts)
+        for phrase, _, paragraph in _cut(paragraphs, single_take, number, text)
+    )
+
+
+def _cut(
+    paragraphs: tuple[str, ...], single_take: bool, number: int, text: str
+) -> Iterator[tuple[str, int, int]]:
+    """The phrases of the text of one take: each one, where it starts and its paragraph."""
+    # Where the next paragraph starts in the text of a single take.
+    next_paragraph = tuple(accumulate(len(paragraph) + 1 for paragraph in paragraphs))
+    for found in PHRASE.finditer(text):
+        phrase = found.group().strip()
+        at = found.start() + found.group().index(phrase)
+        yield phrase, at, bisect_right(next_paragraph, at) if single_take else number
+
+
 def timings(paragraphs: tuple[str, ...], single_take: bool, takes: Sequence[Take]) -> Timings:
     """The takes are one per paragraph, one after another, or one for them all."""
     texts = (single_take_text(paragraphs),) if single_take else paragraphs
     if not paragraphs or len(takes) != len(texts):
         raise ValueError("there is not one voice for each text")
-    # Where the next paragraph starts in the text of a single take.
-    next_paragraph = tuple(accumulate(len(paragraph) + 1 for paragraph in paragraphs))
     phrases: list[Phrase] = []
     position = 0.0
     total = 0
@@ -64,10 +84,7 @@ def timings(paragraphs: tuple[str, ...], single_take: bool, takes: Sequence[Take
         _require(text, take)
         cut_from, first, last = _trim(text, take)
         length = last - first
-        for found in PHRASE.finditer(text):
-            phrase = found.group().strip()
-            at = found.start() + found.group().index(phrase)
-            paragraph = bisect_right(next_paragraph, at) if single_take else number
+        for phrase, at, paragraph in _cut(paragraphs, single_take, number, text):
             start, end, offsets = _phrase(take.alignment, text, phrase, at)
             phrases.append(
                 Phrase(

@@ -55,9 +55,10 @@ se ejecuta.
 - `src/mcc/`: núcleo en Python, hexagonal por módulo. Tiene su propio [AGENTS.md](src/mcc/AGENTS.md).
 - `tests/`: tests unitarios y de integración.
 - `scripts/`: utilidades de CI.
+- `studio/`: motor, piezas y plantilla de los vídeos generados. Tiene su [AGENTS.md](studio/AGENTS.md).
 - `docs/`: planificación BMAD y [decisiones](docs/decisions.md).
 - `brain/`: fichas generales y plantillas. Tiene su [AGENTS.md](brain/AGENTS.md).
-- `studio/`, `dashboard/` e `integrations/` llegan con sus historias, cada una con su `AGENTS.md`.
+- `dashboard/` e `integrations/` llegan con sus historias, cada una con su `AGENTS.md`.
 
 Las reglas de diseño están en la
 [arquitectura](docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md) y los
