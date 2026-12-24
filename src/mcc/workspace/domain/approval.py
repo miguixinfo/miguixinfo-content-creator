@@ -30,6 +30,8 @@ class ApprovalRefusal(StrEnum):
     STORE_PAUSED = "store_paused"
     PROJECT_PAUSED = "project_paused"
     PROJECT_ARCHIVED = "project_archived"
+    # It went out, or may have, through the legacy system.
+    ALREADY_PUBLISHED = "already_published"
     NOT_APPROVED = "not_approved"
     APPROVAL_MISMATCH = "approval_mismatch"
     NO_STANDING_AUTHORIZATION = "no_standing_authorization"
@@ -112,6 +114,15 @@ def decision(
     if authorization is not None:
         entry["authorization"] = dict(authorization)
     return entry
+
+
+def may_be_published(video: Mapping[str, Any]) -> bool:
+    """Whether the legacy system published it, may have, or does not say (INV-7).
+
+    For videos adopted from it only. E05's `publications/` register supersedes this.
+    """
+    legacy = video.get("legacy")
+    return legacy is not None and legacy.get("publication") not in ("none", "queued")
 
 
 # The fields of an approval and those of the decision that recorded it.

@@ -1,0 +1,59 @@
+"""The adoption facade: only `mcc.migration` may import it (import-linter enforces it).
+
+What is here grants permissions and sets videos to `approved` without a review (INV-6), so
+it is not part of `mcc.workspace.api`.
+"""
+
+from collections.abc import Mapping
+from typing import Any
+
+from mcc.workspace.domain.adoption import (
+    AccountSeed,
+    AdoptedProject,
+    AdoptedVideo,
+    BudgetSeed,
+    GrantSeed,
+    ProjectSeed,
+    VideoFile,
+    VideoSeed,
+)
+from mcc.workspace.wiring import adoption
+
+__all__ = [
+    "AccountSeed",
+    "AdoptedProject",
+    "AdoptedVideo",
+    "BudgetSeed",
+    "GrantSeed",
+    "ProjectSeed",
+    "VideoFile",
+    "VideoSeed",
+    "adopt_project",
+    "adopt_video",
+    "record_publication",
+    "write_roots",
+]
+
+
+def write_roots() -> tuple[str, tuple[str, ...]]:
+    return adoption().write_roots()
+
+
+def adopt_project(seed: ProjectSeed, *, request_id: str, dry_run: bool) -> AdoptedProject:
+    return adoption().project(seed, request_id, dry_run)
+
+
+def adopt_video(seed: VideoSeed, *, request_id: str, dry_run: bool) -> AdoptedVideo:
+    return adoption().video(seed, request_id, dry_run)
+
+
+def record_publication(
+    project_id: str,
+    date: str,
+    slug: str,
+    facts: Mapping[str, Any],
+    *,
+    request_id: str,
+    dry_run: bool,
+) -> AdoptedVideo | None:
+    return adoption().publication(project_id, date, slug, facts, request_id, dry_run)

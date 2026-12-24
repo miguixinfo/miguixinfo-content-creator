@@ -352,6 +352,8 @@ def _refusal(seen: _Seen) -> rules.ApprovalRefusal | None:
     project, video = seen.project.document, seen.video.document
     if block := send_block(project["status"], seen.paused):
         return refusal(block.value)
+    if rules.may_be_published(video):
+        return refusal.ALREADY_PUBLISHED
     if video["status"] != VideoStatus.APPROVED:
         return refusal.NOT_APPROVED
     approval, render = video["approval"], rules.current_final(video["renders"])

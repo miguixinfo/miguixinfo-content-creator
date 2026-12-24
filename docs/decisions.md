@@ -190,6 +190,41 @@ posteriores están en
   - Un `store_id` que no sirva como nombre de archivo, o un almacén con proyectos y sin `store.json`, dan
     `MANIFEST_INVALID`.
 
+- 2026-12-24 — Historia 2.9, importar el sistema antiguo:
+  - La importación solo añade lo que falta. De un vídeo que ya existe solo se reescribe lo publicado (abajo): si `mcc`
+    lo cambió (`revision` mayor que 1 más `legacy.refreshes`) sale como `kept_changed`; si cambió el origen, como `source_changed`. Una autorización
+    retirada no se vuelve a conceder, un tope o un límite que ya estén no se sustituyen y una cuenta desasociada a mano
+    no se vuelve a asociar. Consecuencia: un vídeo que entró como `archived` porque faltaba su MP4 no se recupera al
+    repetir.
+  - El MP4 se copia (por trozos) a `renders/v001.mp4`: la aprobación solo vale sobre un archivo del vídeo. Se busca en
+    la ruta de la cola, en `diario/` y en la raíz con el nombre del registro de publicados, sin recorrer carpetas. Si
+    el registro tiene su huella y no coincide, no se toma (`mp4_differs_from_published`).
+  - Publicado o en cola y con MP4: `approved` con `standing`. Con MP4 pero ni publicado ni en cola, o sin autorización
+    vigente, o con el proyecto en pausa: `review`. Sin MP4: `archived`.
+  - La autorización y los topes llevan como fecha el día del encargo (00:00 en Madrid). Sin la frase del encargo en
+    `RUTINA.md` no se concede nada; sin las cifras no hay topes. El límite de 20 h sale de `cola.py` y es una
+    constante; la credencial de la cuenta se llama `INSTAGRAM_PRINCIPAL`.
+  - No se copian textos de publicación, identificadores de la red, contenedores ni notas de las fichas. Un título
+    con forma de credencial excluye la ficha; un formato, gancho, nicho, tema excluido o carpeta de la ruta del MP4 con
+    esa forma no se copia, y el informe nombra solo el campo.
+  - El almacén puede estar dentro de `--from` solo en una carpeta vacía o que ya sea un almacén, fuera de `cerebro/`,
+    `diario/`, `estudio/` y `publicacion/`.
+  - Lo publicado es un hecho de fuera, no un cambio de `mcc`: al repetir, `legacy.publication`, `url` y `published_on`
+    se ponen al día en cualquier vídeo importado, lo haya cambiado `mcc` o no, aunque su ficha ya no se pueda leer.
+    Nada más cambia. `published` y `sent_unknown` nunca se retroceden. Cada cambio en el origen avisa
+    (`PUBLICATION_CHANGED`).
+  - `video_approval` responde `already_published` para un vídeo importado cuya publicación antigua no sea `none` ni
+    `queued` (INV-7). Cuando E05 tenga su registro `publications/`, ese registro sustituye a esta regla.
+  - Un registro de publicados encuentra su ficha por el enlace, el nombre del MP4 de la cola o `<ficha>.mp4`, o el
+    SHA-256 del archivo. El que no encuentra ninguna sale en el informe.
+  - Lo que concede permisos o aprueba sin revisión está en `mcc.workspace.adoption_api`, que solo `mcc.migration`
+    puede importar.
+  - **Obligatorio para E05, antes de activar la publicación:** los vídeos ya publicados entran como `approved` y todavía
+    sin `publications/`. Hay que importar las publicaciones (`legacy.publication` dice cuáles) antes de poner
+    `publishing.enabled` (INV-7). Lo que se publique después de la última importación no consta: hay que repetirla
+    justo antes del relevo.
+  - Pendiente: la reserva (`reserva-*.mp4`) no tiene ficha y no entra; el informe la nombra.
+
 ## Resultados de spikes
 
 Cada spike añade aquí su fecha, lo que se probó, el resultado y la decisión que sale de él.

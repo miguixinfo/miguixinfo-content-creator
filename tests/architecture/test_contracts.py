@@ -19,6 +19,7 @@ DOMAIN = "Dominio puro"
 APPLICATION = "Aplicación sin adaptadores"
 INBOUND = "Adaptadores de entrada sin adaptadores de salida"
 OUTBOUND = "Adaptadores de salida sin adaptadores de entrada"
+ADOPTION = "Solo la migración adopta"
 
 
 def lint(tmp_path: Path, files: dict[str, str]) -> subprocess.CompletedProcess[str]:
@@ -57,7 +58,7 @@ def test_the_current_code_keeps_every_contract(tmp_path: Path) -> None:
     completed = lint(tmp_path, {})
 
     assert completed.returncode == 0, completed.stdout + completed.stderr
-    assert "6 kept, 0 broken" in completed.stdout
+    assert "7 kept, 0 broken" in completed.stdout
 
 
 @pytest.mark.parametrize(
@@ -81,6 +82,10 @@ def test_the_current_code_keeps_every_contract(tmp_path: Path) -> None:
         # E01-REQ-04.8
         ("cli/adapters/inbound/probe.py", "import mcc.cli.adapters.outbound", INBOUND),
         ("cli/adapters/outbound/probe.py", "import mcc.cli.adapters.inbound", OUTBOUND),
+        # INV-6: only the migration may grant a permission or approve without review.
+        ("cli/probe.py", "import mcc.workspace.adoption_api", ADOPTION),
+        ("publishing/probe.py", "from mcc.workspace import adoption_api", ADOPTION),
+        ("workspace/api.py", "from mcc.workspace import adoption_api", INNER),
     ],
 )
 def test_a_forbidden_import_breaks_its_contract(

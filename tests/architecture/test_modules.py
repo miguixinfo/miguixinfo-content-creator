@@ -17,6 +17,8 @@ SHAPE = (
 )
 # Nothing else may hold code at the root of a module: no contract would cover it.
 ROOT_ENTRIES = ("__init__.py", "api.py", "wiring.py", "domain", "application", "adapters")
+# A second facade, and who alone may import it (import-linter has the same rule).
+RESTRICTED = {("workspace", "adoption_api"): "migration"}
 
 
 def shape_problems(src: Path) -> list[str]:
@@ -47,6 +49,7 @@ def _stray_entries(module: Path) -> list[str]:
         f"{entry.name}/" if entry.is_dir() else entry.name
         for entry in sorted(module.iterdir())
         if entry.name not in (*ROOT_ENTRIES, "__pycache__")
+        and RESTRICTED.get((module.name, entry.name.removesuffix(".py"))) is None
         and (any(entry.rglob("*.py")) if entry.is_dir() else entry.suffix == ".py")
     ]
 
@@ -79,6 +82,8 @@ def _is_allowed(importer: str, target: list[str]) -> bool:
         return True
     # `cli` is the composition root: the only caller of the other modules' wiring.
     public = ("api", "wiring") if importer == "cli" else ("api",)
+    if len(target) == 3 and RESTRICTED.get((target[1], target[2])) == importer:
+        return True
     return len(target) == 3 and target[2] in public
 
 
@@ -181,3 +186,35 @@ def test_the_allowed_imports_pass(src: Path, file: str, statement: str) -> None:
     (src / "mcc" / file).write_text(f"{statement}\n", encoding="utf-8")
 
     assert facade_problems(src) == []
+
+
+@pytest.mark.parametrize("importer", ["cli", "shared"])
+def test_only_the_migration_reaches_the_adoption_facade(src: Path, importer: str) -> None:
+    (src / "mcc" / importer / "probe.py").write_text(
+        "from mcc.workspace import adoption_api\n", encoding="utf-8"
+    )
+
+    assert facade_problems(src) == [f"mcc/{importer}/probe.py:1 importa mcc.workspace.adoption_api"]
+
+
+def test_the_migration_may_reach_the_adoption_facade() -> None:
+    assert _is_allowed("migration", ["mcc", "workspace", "adoption_api"])
+
+
+ADOPTION = {"adopt_project", "adopt_video", "record_publication", "write_roots", "adoption"}
+
+
+def test_no_other_module_names_what_adopts() -> None:
+    """The wiring that `cli` may import does not hand out the adoption either."""
+    found = [
+        f"{file.relative_to(SRC).as_posix()}: {node.attr}"
+        for file in (SRC / "mcc").rglob("*.py")
+        if file.relative_to(SRC / "mcc").parts[0] not in ("workspace", "migration")
+        for node in ast.walk(ast.parse(file.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Attribute) and node.attr in ADOPTION
+    ]
+    from mcc.workspace import api, wiring
+
+    assert found == []
+    assert not ADOPTION & set(api.__all__)
+    assert not (ADOPTION - {"adoption"}) & set(vars(wiring))

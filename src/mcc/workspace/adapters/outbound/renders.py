@@ -1,14 +1,16 @@
-"""The render files of a video. They are only ever read (INV-4)."""
+"""The render files of a video. An existing one is only ever read (INV-4)."""
 
 import errno
 import hashlib
 import os
 import stat
+import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
 from mcc.shared.api import (
+    CONTENT_ROOT_NOT_WRITABLE,
     PATH_OUTSIDE_PROJECT,
     RENDER_CHANGED,
     RENDER_NOT_FOUND,
@@ -26,6 +28,33 @@ class FileRenders:
 
     No part of the way from the folder to the file may be a link (INV-13.3).
     """
+
+    def add(self, folder: str, path: str, source: str, sha256: str) -> None:
+        """Copy `source` to a new render, streamed; an existing file is never replaced.
+
+        The source is opened to read only and through no link.
+        """
+        relative = render_path(path)
+        if relative is None:
+            raise _outside(path)
+        target = Path(folder) / relative
+        try:
+            if target.resolve() != target:
+                raise _outside(str(target))
+            if os.path.lexists(target):
+                # Left by an import that stopped before writing the manifest.
+                if self.digest(folder, path).sha256 != sha256:
+                    raise _changed(target)
+                return
+            target.parent.mkdir(parents=True, exist_ok=True)
+            _copy(Path(source), target, sha256)
+        except (OSError, RuntimeError) as error:
+            raise CommandError(
+                CONTENT_ROOT_NOT_WRITABLE,
+                f"No se puede copiar el render a «{target}».",
+                "Revisa los permisos y el espacio del almacén.",
+                details={"path": str(target)},
+            ) from error
 
     def locate(self, folder: str, path: str) -> str:
         with self._open(folder, path) as (target, _):
@@ -86,6 +115,46 @@ class FileRenders:
             yield target, handle
         finally:
             os.close(handle)
+
+
+def _copy(source: Path, target: Path, sha256: str) -> None:
+    """Write aside and swap in only what has the expected fingerprint."""
+    try:
+        handle = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as error:
+        raise _unreadable(source) from error
+    try:
+        if not stat.S_ISREG(os.fstat(handle).st_mode):
+            raise _unreadable(source)
+        output, name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.")
+        temporary = Path(name)
+        try:
+            hasher = hashlib.sha256()
+            with os.fdopen(output, "wb") as file:
+                for piece in _chunks(handle):
+                    hasher.update(piece)
+                    file.write(piece)
+                file.flush()
+                os.fsync(file.fileno())
+            if hasher.hexdigest() != sha256:
+                raise _changed(source)
+            temporary.chmod(0o644)
+            if os.path.lexists(target):
+                raise _changed(target)
+            temporary.replace(target)
+        finally:
+            temporary.unlink(missing_ok=True)
+    finally:
+        os.close(handle)
+
+
+def _changed(path: Path) -> CommandError:
+    return CommandError(
+        RENDER_CHANGED,
+        f"«{path}» no tiene el contenido esperado; no se ha sustituido nada.",
+        "Comprueba el archivo y repite la orden.",
+        details={"path": str(path)},
+    )
 
 
 def _chunks(handle: int) -> Iterator[bytes]:

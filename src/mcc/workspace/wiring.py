@@ -30,6 +30,7 @@ from mcc.workspace.adapters.outbound.machine import (
 from mcc.workspace.adapters.outbound.manifests import FileManifests, manifest_schemas
 from mcc.workspace.adapters.outbound.renders import FileRenders
 from mcc.workspace.application.accounts import Accounts
+from mcc.workspace.application.adoption import Adoption
 from mcc.workspace.application.approvals import Approvals
 from mcc.workspace.application.config import StoreCheck, Workspace, show_config
 from mcc.workspace.application.index import VideoIndex
@@ -59,6 +60,7 @@ CONFIG_FILE = Path(".config/mcc/config.toml")
 
 __all__ = [
     "account_commands",
+    "adoption",
     "asset_commands",
     "can_send",
     "config_commands",
@@ -126,6 +128,19 @@ def _approvals() -> Approvals:
 
 def _video_index() -> VideoIndex:
     return VideoIndex(_projects(), SqliteIndex)
+
+
+def adoption() -> Adoption:
+    """Only for `adoption_api`: it grants permissions and approves without review."""
+    return Adoption(
+        _projects(),
+        FileEventLog,
+        FileRenders(),
+        _new_video_id,
+        _new_render_id,
+        _new_event_id,
+        _now,
+    )
 
 
 def index_commands() -> typer.Typer:
