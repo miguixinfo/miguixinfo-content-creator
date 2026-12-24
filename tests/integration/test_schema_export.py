@@ -18,6 +18,7 @@ FILES = [
     "event.schema.json",
     "project.schema.json",
     "store.schema.json",
+    "video.schema.json",
 ]
 
 

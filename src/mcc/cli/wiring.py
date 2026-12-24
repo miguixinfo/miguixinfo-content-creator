@@ -42,6 +42,7 @@ def create_app() -> typer.Typer:
             "account": workspace.account_commands(),
             "config": workspace.config_commands(),
             "project": workspace.project_commands(),
+            "video": workspace.video_commands(),
         },
     )
     return app

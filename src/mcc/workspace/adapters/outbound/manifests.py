@@ -32,6 +32,7 @@ from mcc.workspace.adapters.outbound.manifest_models import (
     EventModel,
     ProjectModel,
     StoreModel,
+    VideoModel,
 )
 from mcc.workspace.application.projects import Snapshot, Written
 from mcc.workspace.domain.permissions import ACCOUNT_FILE, ACCOUNTS
@@ -42,16 +43,19 @@ from mcc.workspace.domain.project import (
     SCHEMA_VERSION,
     STORE_FILE,
 )
+from mcc.workspace.domain.video import VIDEO_FILE, VIDEOS
 
 MODELS: Mapping[str, type[BaseModel]] = {
     STORE_FILE: StoreModel,
     PROJECT_FILE: ProjectModel,
     ACCOUNT_FILE: AccountModel,
+    VIDEO_FILE: VideoModel,
 }
 SCHEMA_NAMES: Mapping[str, str] = {
     STORE_FILE: "store.schema.json",
     PROJECT_FILE: "project.schema.json",
     ACCOUNT_FILE: "account.schema.json",
+    VIDEO_FILE: "video.schema.json",
 }
 # What a new manifest gets; `mkstemp` alone would hide it from other users.
 NEW_FILE_MODE = 0o644
@@ -188,10 +192,39 @@ class FileManifests:
     def account(self, account_id: str) -> "ManifestFolder":
         return self._named(ACCOUNTS, account_id)
 
+    def video(self, project_id: str, folder: str) -> "ManifestFolder":
+        parent = self._named(PROJECTS, project_id).path(VIDEOS)
+        return self._named(parent, folder)
+
     def _named(self, group: str, name: str) -> "ManifestFolder":
         if name in ("", ".", "..") or PurePosixPath(name).name != name:
             raise _outside(name)
         return ManifestFolder(Path(self.store) / group / name, self.disk)
+
+    def video_folders(self, project_id: str) -> list[str]:
+        """The folders of a project that hold a video manifest, in order.
+
+        Unlike `lexists`, it raises when it cannot tell: a video must not look missing.
+        """
+        folder = Path(self._named(PROJECTS, project_id).path(VIDEOS))
+        if folder.resolve() != folder:
+            raise _outside(str(folder))
+        found = []
+        try:
+            entries = sorted(folder.iterdir())
+        except FileNotFoundError:
+            return []
+        except OSError as error:
+            raise _unreadable(folder) from error
+        for entry in entries:
+            try:
+                (entry / VIDEO_FILE).lstat()
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            except OSError as error:
+                raise _unreadable(entry) from error
+            found.append(entry.name)
+        return found
 
     def paused(self) -> bool:
         try:

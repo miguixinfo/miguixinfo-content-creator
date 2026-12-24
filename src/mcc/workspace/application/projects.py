@@ -92,8 +92,14 @@ class Manifests(Protocol):
 
     def account(self, account_id: str) -> ManifestStore: ...
 
+    def video(self, project_id: str, folder: str) -> ManifestStore: ...
+
     def project_ids(self) -> list[str]:
         """The folders that hold a project manifest, in order."""
+        ...
+
+    def video_folders(self, project_id: str) -> list[str]:
+        """The folders of a project that hold a video manifest; raises when it cannot tell."""
         ...
 
     def paused(self) -> bool:

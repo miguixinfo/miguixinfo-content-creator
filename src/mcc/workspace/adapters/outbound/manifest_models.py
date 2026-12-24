@@ -4,10 +4,17 @@ Unknown fields are accepted and kept. A new optional field keeps `schema_version
 other change raises it.
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    field_validator,
+)
 
 from mcc.workspace.domain.config import HOST_ID_SHAPE
 from mcc.workspace.domain.permissions import (
@@ -19,11 +26,8 @@ from mcc.workspace.domain.permissions import (
     is_text,
 )
 from mcc.workspace.domain.project import PROJECT_ID_LENGTH, PROJECT_ID_PATTERN
-
-# RFC 3339 with its offset: a date without a zone is forbidden.
-TIMESTAMP_PATTERN = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$"
-# How far ahead the clock of the machine that granted something may be.
-CLOCK_SKEW = timedelta(minutes=5)
+from mcc.workspace.domain.video import CLOCK_SKEW, VIDEO_ID_PATTERN, is_source_url
+from mcc.workspace.domain.video import INSTANT_PATTERN as TIMESTAMP_PATTERN
 
 
 class _Model(BaseModel):
@@ -171,6 +175,96 @@ class ProjectModel(_Model):
         if len({(b.provider.casefold(), b.unit.casefold()) for b in budgets}) != len(budgets):
             raise ValueError("hay dos topes para el mismo servicio y unidad")
         return budgets
+
+
+def _web_address(value: str) -> str:
+    if not is_source_url(value):
+        raise ValueError("no es una dirección web sin credenciales")
+    return value
+
+
+class SourceModel(_Model):
+    url: Annotated[str, AfterValidator(_web_address)]
+    date: PastInstant
+
+
+class FactModel(_Model):
+    """A piece of external data: it needs a source and its date (INV-9)."""
+
+    claim: Source
+    sources: list[SourceModel] = Field(min_length=1)
+    checked_by: Identifier | None
+
+
+class ExperimentModel(_Model):
+    learning_id: Identifier
+    variable: Identifier
+    format: str | None
+    hook: str | None
+
+
+class RenderModel(_Model):
+    render_id: Text
+    version: int = Field(ge=1)
+    path: Text
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    duration_s: float = Field(ge=0, allow_inf_nan=False)
+
+
+class ApprovalModel(_Permission):
+    render_id: Source
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    approved_by: Literal["owner", "standing"]
+    approved_at: PastInstant
+    source: Source
+
+
+class VideoModel(_Model):
+    """`video.json`: one video, its state and what it claims."""
+
+    schema_version: Literal[1]
+    id: str = Field(pattern=VIDEO_ID_PATTERN)
+    revision: int = Field(ge=1)
+    project_id: Identifier
+    slug: Identifier
+    title: Source
+    kind: Literal["generated", "footage"]
+    status: Literal[
+        "idea",
+        "script",
+        "production",
+        "render",
+        "review",
+        "approved",
+        "rejected",
+        "archived",
+    ]
+    length_class: Literal["short", "largo"]
+    aspect: Literal["9:16", "16:9"]
+    rationale: list[str]
+    experiment: ExperimentModel | None
+    facts: list[FactModel]
+    renders: list[RenderModel]
+    approval: ApprovalModel | None
+    reserve: bool
+    ai_generated: bool
+    legacy: dict[str, object] | None = None
+
+    @field_validator("approval")
+    @classmethod
+    def approved_has_an_approval(
+        cls, approval: ApprovalModel | None, info: ValidationInfo
+    ) -> ApprovalModel | None:
+        if approval is None and info.data.get("status") == "approved":
+            raise ValueError("un vídeo aprobado necesita su aprobación")
+        return approval
+
+    @field_validator("ai_generated")
+    @classmethod
+    def generated_is_labelled(cls, value: bool, info: ValidationInfo) -> bool:
+        if not value and info.data.get("kind") == "generated":
+            raise ValueError("un vídeo generado es contenido de IA")
+        return value
 
 
 class EventModel(_Model):
