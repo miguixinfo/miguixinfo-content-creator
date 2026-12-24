@@ -2,20 +2,31 @@
 programs in place of Node, Chrome and HyperFrames. The real ones are in `tests/render/`."""
 
 import json
+import os
 import shutil
+import socket
+import subprocess
 import sys
+import tempfile
+import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 
 from mcc.shared.api import CommandError, ProcessResult
+from mcc.studio.adapters.outbound import jail
 from mcc.studio.adapters.outbound import renderer as module
 from mcc.studio.adapters.outbound.renderer import HyperframesRenderer, run_bounded
 
 # Stands in for `offline-flags.mjs`: run by the "node" of the tests, which is Python.
-FLAGS = "import json, sys\nprint(json.dumps(['--proxy-server=' + sys.argv[1]]))\n"
+FLAGS = (
+    "import json, sys\n"
+    "print(json.dumps({'flags': ['--proxy-server=' + sys.argv[1]], 'guard': 'guard()'}))\n"
+)
+PAGE = '<!doctype html>\n<html><head><meta charset="UTF-8"/></head><body></body></html>'
 # Stands in for HyperFrames: what it does is read from `behaviour.py` beside it.
 HYPERFRAMES = """
 import json, os, subprocess, sys, time, urllib.request
@@ -77,6 +88,7 @@ def draw(
     folder = tmp_path / "work"
     shutil.rmtree(folder, ignore_errors=True)
     (folder / "composition").mkdir(parents=True)
+    (folder / "composition" / "index.html").write_text(PAGE)
     progress: list[int] = []
     renderer = HyperframesRenderer(lambda: repository, Programs(), "")
     output, settings = renderer.render(
@@ -227,3 +239,160 @@ def test_a_tool_that_is_missing_is_named_before_anything(
         HyperframesRenderer(lambda: repository, programs, "").tools()
 
     assert error.value.code == "TOOL_MISSING"
+
+
+def test_the_page_gets_the_watch_before_any_code_of_its_own(
+    repository: Path, tmp_path: Path
+) -> None:
+    behaves(repository, DRAWS)
+
+    draw(repository, tmp_path)
+
+    page = (tmp_path / "work" / "composition" / "index.html").read_text()
+    assert page == PAGE.replace("<head>", "<head><script>guard()</script>")
+
+
+def test_what_a_killed_render_left_in_the_temporary_folder_is_cleaned(
+    repository: Path, tmp_path: Path
+) -> None:
+    behaves(repository, DRAWS)
+    prefix = module.temporary_prefix(tmp_path / "work")
+    stale = Path(tempfile.mkdtemp(prefix=prefix, dir="/tmp"))
+    (stale / "chrome").write_text("x")
+    other = Path(tempfile.mkdtemp(prefix=module.temporary_prefix(tmp_path / "other"), dir="/tmp"))
+    link = Path("/tmp") / f"{prefix}linklink"
+    link.symlink_to(other)
+    (other / "mine").write_text("x")
+    try:
+        draw(repository, tmp_path)
+
+        assert not stale.exists()
+        assert link.is_symlink() and (other / "mine").exists()
+    finally:
+        link.unlink(missing_ok=True)
+        shutil.rmtree(other, ignore_errors=True)
+        shutil.rmtree(stale, ignore_errors=True)
+
+
+def ask(proxy: str, request: str) -> bytes:
+    host, port = proxy.removeprefix("http://").split(":")
+    with socket.create_connection((host, int(port)), timeout=10) as client:
+        client.sendall(request.encode())
+        said = b""
+        while chunk := client.recv(4096):
+            said += chunk
+    return said
+
+
+@pytest.fixture
+def served() -> Iterator[tuple[int, list[str]]]:
+    seen: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            seen.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield server.server_port, seen
+    server.shutdown()
+    server.server_close()
+
+
+def test_the_proxy_lets_through_only_the_server_of_the_composition(
+    served: tuple[int, list[str]], tmp_path: Path
+) -> None:
+    port, seen = served
+    ports = tmp_path / "ports"
+    sink = jail.Sink(ports)
+    url = f"http://127.0.0.1:{port}/index.html"
+    # Before the server is known, not even that.
+    assert b"403" in ask(sink.url, f"GET {url} HTTP/1.1\r\nHost: x\r\n\r\n")
+    sink.asked.clear()
+    ports.write_text(f"{port}\n")
+
+    said = ask(sink.url, f"GET {url} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n")
+    local = ask(sink.url, f"GET http://localhost:{port}/a HTTP/1.1\r\nHost: x\r\n\r\n")
+
+    assert said.endswith(b"ok") and local.endswith(b"ok")
+    assert seen == ["/index.html", "/a"]
+    assert sink.asked == []
+    for request in (
+        "GET http://127.0.0.1:1/x?k=v HTTP/1.1",
+        f"GET http://169.254.169.254:{port}/meta HTTP/1.1",
+        f"CONNECT 127.0.0.1:{port} HTTP/1.1",
+        "GET http://[::1 HTTP/1.1",
+    ):
+        assert b"403" in ask(sink.url, f"{request}\r\n\r\n")
+    assert seen == ["/index.html", "/a"]
+    assert sink.asked == [
+        "http://127.0.0.1:1/x",
+        f"http://169.254.169.254:{port}/meta",
+        f"127.0.0.1:{port}",
+        "http://[::1",
+    ]
+
+
+@pytest.mark.parametrize("isolated", ["0", "1"])
+def test_the_jail_runs_the_command_behind_the_proxy_and_reports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, isolated: str
+) -> None:
+    """In this process, so that coverage sees it; the renderer runs it as a script."""
+    raised: list[bool] = []
+    monkeypatch.setattr(jail, "loopback_up", lambda: raised.append(True))
+    monkeypatch.setattr(jail, "_watch", lambda process: None)
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    flags, page, report = tmp_path / "flags.py", tmp_path / "index.html", tmp_path / "report.json"
+    flags.write_text(FLAGS)
+    page.write_text("<p>no head</p>")
+    command = (
+        "import os, urllib.request\n"
+        "try:\n urllib.request.urlopen('http://evil.test/x', timeout=10)\n"
+        "except OSError:\n pass\n"
+        "assert '--import=' in os.environ['NODE_OPTIONS']\n"
+        "raise SystemExit(3)"
+    )
+    argv = [str(report), isolated, "/bin/chrome", sys.executable, str(flags), str(page), "--"]
+
+    assert jail.main([*argv, sys.executable, "-c", command]) == 0
+
+    assert json.loads(report.read_text()) == {"exit_code": 3, "asked": ["http://evil.test/x"]}
+    assert raised == ([True] if isolated == "1" else [])
+    assert page.read_text() == "<script>guard()</script><p>no head</p>"
+    assert "--proxy-server=http://127.0.0.1:" in (tmp_path / "chrome").read_text()
+
+
+def test_the_jail_stops_the_command_when_its_input_closes(monkeypatch: pytest.MonkeyPatch) -> None:
+    read, write = os.pipe()
+    real = os.read
+    monkeypatch.setattr(os, "read", lambda fd, size: real(read if fd == 0 else fd, size))
+    process = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True
+    )
+    os.close(write)
+    try:
+        jail._watch(process)
+        assert process.wait(10) != 0
+    finally:
+        os.close(read)
+
+
+@pytest.mark.skipif(shutil.which("unshare") is None, reason="needs unshare")
+def test_loopback_is_raised_inside_a_namespace() -> None:
+    probe = [shutil.which("unshare") or "", *module.UNSHARE, "true"]
+    if subprocess.run(probe, capture_output=True, check=False).returncode:
+        pytest.skip("this machine gives no network namespace")
+    command = (
+        "import socket, sys; sys.path.insert(0, sys.argv[1]); import jail; jail.loopback_up();"
+        "s = socket.create_server(('127.0.0.1', 0)); socket.create_connection(s.getsockname())"
+    )
+    subprocess.run(
+        [*probe[:-1], sys.executable, "-c", command, str(module.JAIL.parent)], check=True
+    )

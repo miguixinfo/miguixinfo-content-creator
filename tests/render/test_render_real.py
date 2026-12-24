@@ -5,17 +5,21 @@ A tool that is missing makes them fail."""
 import json
 import math
 import os
+import platform
 import shutil
 import subprocess
+import threading
 import wave
 from array import array
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from mcc.cli import wiring as cli
-from mcc.studio.adapters.outbound.renderer import HyperframesRenderer
+from mcc.studio.adapters.outbound.renderer import UNSHARE, HyperframesRenderer
 from tests.integration import test_compose as compose
 from tests.integration import test_project_state as state
 from tests.integration import test_video as video
@@ -26,6 +30,12 @@ pytestmark = pytest.mark.render
 machine = state.machine
 # Read now: the fixtures of the store clear the `MCC_` variables.
 CHROME = os.environ.get("MCC_CHROME_PATH", "")
+NAMESPACES = (
+    platform.system() == "Linux"
+    and not subprocess.run(
+        ["unshare", *UNSHARE, "true"], capture_output=True, check=False
+    ).returncode
+)
 # Two phrases, about two seconds.
 PARAGRAPHS = ["La Luna.", "Se va."]
 CALM = b"montar([[0, (u, t) => { cielo(); }]]);\n"
@@ -92,7 +102,10 @@ def test_a_reviewed_composition_is_rendered_measured_and_waits_for_review(
     assert measures["true_peak_dbtp"] <= -1.0
     record = json.loads((folder / "renders" / "v001.json").read_bytes())
     assert record["tools"]["hyperframes"] == "0.10.59"
-    assert record["settings"]["network"] in ("namespace", "proxy")
+    # This machine gives network namespaces: losing them is a failure, not a detail.
+    assert record["settings"]["network"] == ("namespace" if NAMESPACES else "proxy")
+    codes = [warning["code"] for warning in document["warnings"]]
+    assert ("ISOLATION_PROXY_ONLY" in codes) is not NAMESPACES
     assert (folder / "renders" / "v001.mp4").is_file()
 
 
@@ -142,9 +155,92 @@ def test_the_flags_are_those_of_every_chrome_pointed_at_the_proxy() -> None:
         check=True,
         timeout=60,
     ).stdout
-    flags = json.loads(said)
+    found = json.loads(said)
+    flags = found["flags"]
+    assert "RTCPeerConnection" in found["guard"] and "WebTransport" in found["guard"]
 
     assert "--proxy-server=http://p:1" in flags
     assert "--webrtc-ip-handling-policy=disable_non_proxied_udp" in flags
     assert any(f.startswith("--host-resolver-rules=MAP * ~NOTFOUND") for f in flags)
-    assert not any(f.startswith("--proxy-bypass-list") for f in flags)
+    # Loopback and link-local also go to the proxy, which only knows the composition's server.
+    assert "--proxy-bypass-list=<-loopback>" in flags
+
+
+def test_where_there_is_no_namespace_the_render_warns(
+    made: compose.Studio, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(HyperframesRenderer, "_isolation", lambda self: [])
+    video_id, folder = made.video(paragraphs=PARAGRAPHS, scenes=CALM)
+
+    found, document = made.m.run(*render(video_id, "--preview"))
+
+    assert found == 0, document["error"]
+    assert "ISOLATION_PROXY_ONLY" in [w["code"] for w in document["warnings"]]
+    record = json.loads((folder / "renders" / "v001.json").read_bytes())
+    assert record["settings"]["network"] == "proxy"
+
+
+@pytest.fixture
+def local_server() -> Iterator[tuple[int, list[str]]]:
+    seen: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            seen.append(self.path)
+            self.send_response(204)
+            self.end_headers()
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield server.server_port, seen
+    server.shutdown()
+    server.server_close()
+
+
+def scene(code: str) -> bytes:
+    return f"montar([[0, (u, t) => {{ cielo(); {code} }}]]);\n".encode()
+
+
+@pytest.mark.parametrize("isolated", [True, False])
+def test_loopback_does_not_reach_a_server_of_the_machine(
+    made: compose.Studio,
+    monkeypatch: pytest.MonkeyPatch,
+    local_server: tuple[int, list[str]],
+    isolated: bool,
+) -> None:
+    if not isolated:
+        monkeypatch.setattr(HyperframesRenderer, "_isolation", lambda self: [])
+    port, seen = local_server
+    url = f"http://127.0.0.1:{port}/secret"
+    video_id, _ = made.video(
+        paragraphs=PARAGRAPHS, scenes=scene(f"fetch('{url}', {{mode: 'no-cors'}}).catch(() => 0);")
+    )
+
+    found, document = made.m.run(*render(video_id, "--preview"))
+
+    assert seen == []
+    assert (found, document["error"]["code"]) == (3, "RENDER_FAILED"), document
+    assert url in document["error"]["details"]["asked"]
+
+
+@pytest.mark.parametrize(
+    ("code", "asked"),
+    [
+        ("fetch('http://169.254.169.254/meta').catch(() => 0);", "http://169.254.169.254/meta"),
+        ("try { new RTCPeerConnection(); } catch (e) {}", "webrtc:RTCPeerConnection"),
+        ("try { new WebTransport('https://evil.test/w'); } catch (e) {}", "https://evil.test/w"),
+    ],
+)
+def test_what_has_its_own_way_out_is_reported(
+    made: compose.Studio, monkeypatch: pytest.MonkeyPatch, code: str, asked: str
+) -> None:
+    monkeypatch.setattr(HyperframesRenderer, "_isolation", lambda self: [])
+    video_id, _ = made.video(paragraphs=PARAGRAPHS, scenes=scene(code))
+
+    found, document = made.m.run(*render(video_id, "--preview"))
+
+    assert (found, document["error"]["code"]) == (3, "RENDER_FAILED"), document
+    assert any(asked in url for url in document["error"]["details"]["asked"]), document

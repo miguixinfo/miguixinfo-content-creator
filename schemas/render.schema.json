@@ -135,6 +135,39 @@
           ],
           "title": "Duration S"
         },
+        "container_duration_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Container Duration S"
+        },
+        "video_duration_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Video Duration S"
+        },
+        "audio_duration_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Audio Duration S"
+        },
         "audio_codec": {
           "anyOf": [
             {
@@ -204,6 +237,9 @@
         "average_rate",
         "frames",
         "duration_s",
+        "container_duration_s",
+        "video_duration_s",
+        "audio_duration_s",
         "audio_codec",
         "channels",
         "sample_rate",

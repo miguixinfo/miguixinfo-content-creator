@@ -10,20 +10,22 @@ those two steps, read from what was written.
 import logging
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Final, Protocol
 
 from mcc.media.api import Loudness, Mastered, Probe, VideoUnreadable
 from mcc.shared.api import (
     EVIDENCE_MISSING,
     INVALID_TRANSITION,
     QUALITY_FAILED,
+    RENDER_CHANGED,
     RENDER_FAILED,
     REVISION_CONFLICT,
     TOOL_MISSING,
     CommandError,
     CommandResult,
+    WarningInfo,
 )
 from mcc.studio.application.compose import Built, Composer
 from mcc.studio.domain.quality import Measures, Profile, expected_frames, judge, profile_for
@@ -39,6 +41,14 @@ from mcc.studio.domain.render import (
 from mcc.workspace.api import NewRender, VideoSheet, VideoStatus
 
 _log = logging.getLogger("mcc.studio.render")
+
+# A render with no network namespace of its own: only the proxy stood between it and the network.
+ISOLATION_PROXY_ONLY: Final = "ISOLATION_PROXY_ONLY"
+_PROXY_ONLY: Final = (
+    "Este sistema no da un espacio de red propio: al render solo lo ha aislado el *proxy*. No "
+    "impide el UDP directo (WebTransport o WebRTC desde un marco o un *worker*) ni lo que haga "
+    "un proceso que no use el *proxy*. Compruébalo con `mcc doctor --profile studio`."
+)
 
 
 class CompositionRenderer(Protocol):
@@ -114,6 +124,10 @@ class VideoStore(Protocol):
 
     def writable(self, project_id: str, video_id: str) -> str: ...
 
+    def sweep(self, order: Order) -> None:
+        """Removes what a killed render left half copied among the renders of the video."""
+        ...
+
     def move(self, order: Order, target: VideoStatus) -> None: ...
 
     def store(self, order: Order, new: NewRender, statuses: tuple[str, ...]) -> CommandResult: ...
@@ -133,6 +147,8 @@ class Renderer:
     # One render at a time for each video.
     turn: Callable[[str, str], AbstractContextManager[None]]
     now: Callable[[], str]
+    # That of `mcc`, which masters the sound.
+    version: str
 
     def render(self, order: Order, *, preview: bool, dry_run: bool) -> CommandResult:
         video, built, profile = self._prepare(order, preview)
@@ -145,6 +161,7 @@ class Renderer:
         with self.turn(order.project_id, order.video_id):
             # Read again with the turn: another render may have moved it.
             video, built, profile = self._prepare(order, preview)
+            self.videos.sweep(order)
             if not preview and video.status == VideoStatus.PRODUCTION:
                 self.videos.move(order, VideoStatus.RENDER)
             work = self.work(order.project_id)
@@ -156,13 +173,29 @@ class Renderer:
                     seconds=time_limit(built.timings.duration_s),
                     progress=_progress,
                 )
-                output, measures, sound = self._measure(folder, output, built.fps, preview)
+                output, measures, sound, mark = self._measure(folder, output, built.fps, preview)
                 self._unchanged(order, built)
                 if not preview:
-                    self._control(order, video, built, profile, work, folder, output, measures)
-                return self._keep(
-                    order, built, profile, output, measures, preview, tools, {**settings, **sound}
+                    self._control(
+                        order, video, built, profile, work, folder, output, measures, mark
+                    )
+                settings = {**settings, **sound}
+                warnings: tuple[WarningInfo, ...] = ()
+                if settings.get("network") == "proxy":
+                    settings["network_warning"] = ISOLATION_PROXY_ONLY
+                    warnings = (WarningInfo(ISOLATION_PROXY_ONLY, _PROXY_ONLY),)
+                stored = self._keep(
+                    order,
+                    built,
+                    profile,
+                    output,
+                    mark,
+                    measures,
+                    preview,
+                    {**tools, "mcc": self.version},
+                    settings,
                 )
+                return replace(stored, warnings=(*warnings, *stored.warnings))
 
     def passed(self, video: VideoSheet, document: Mapping[str, Any]) -> bool:
         """`render` to `review`: the current final render passed, is still the file that
@@ -248,18 +281,21 @@ class Renderer:
 
     def _measure(
         self, folder: Path, output: Path, fps: int, preview: bool
-    ) -> tuple[Path, Measures, dict[str, Any]]:
-        """The file to keep, with its sound corrected if it is a final one, and measured."""
+    ) -> tuple[Path, Measures, dict[str, Any], str]:
+        """The file to keep, with its sound corrected if it is a final one, its measures and
+        its SHA-256, taken before measuring: only that file is registered."""
         media = self.media()
         sound: dict[str, Any] = {}
         try:
             found = media.probe(str(output))
-            if not preview and found.audio is not None:
+            # With no picture there is nothing to master: the control says what is missing.
+            if not preview and found.video is not None and found.audio is not None:
                 final = folder / "final.mp4"
                 mastered = media.master(str(output), str(final))
                 output = final
                 sound = {"gain_db": mastered.gain_db, "ceiling_db": mastered.ceiling_db}
-                found = media.probe(str(output))
+            mark = self.records.file_sha256(output)
+            found = media.probe(str(output))
             loudness = None if found.audio is None else media.loudness(str(output))
         except VideoUnreadable as error:
             raise CommandError(
@@ -267,6 +303,12 @@ class Renderer:
                 f"No se puede medir lo renderizado: {error}.",
                 "Repite la orden; si sigue, comprueba `mcc doctor --profile studio`.",
             ) from error
+        if self.records.file_sha256(output) != mark:
+            raise CommandError(
+                RENDER_CHANGED,
+                "Lo renderizado ha cambiado mientras se medía: se descarta.",
+                "Repite la orden.",
+            )
         picture, audio = found.video, found.audio
         rate = None if picture is None else picture.average_rate
         return (
@@ -284,6 +326,9 @@ class Renderer:
                 average_rate=rate,
                 frames=None if picture is None else picture.frames,
                 duration_s=None if picture is None else round(picture.frames / fps, 3),
+                container_duration_s=found.container_duration_s,
+                video_duration_s=found.video_duration_s,
+                audio_duration_s=found.audio_duration_s,
                 audio_codec=None if audio is None else audio.codec,
                 channels=None if audio is None else audio.channels,
                 sample_rate=None if audio is None else audio.sample_rate,
@@ -291,6 +336,7 @@ class Renderer:
                 true_peak_dbtp=None if loudness is None else loudness.true_peak_db,
             ),
             sound,
+            mark,
         )
 
     def _unchanged(self, order: Order, built: Built) -> None:
@@ -317,6 +363,7 @@ class Renderer:
         folder: Path,
         output: Path,
         measures: Measures,
+        mark: str,
     ) -> None:
         failures = judge(measures, profile, built.timings.duration_s, built.fps)
         record = QualityRecord(
@@ -325,7 +372,7 @@ class Renderer:
             self.now(),
             built.fingerprint,
             profile.name,
-            self.records.file_sha256(output),
+            mark,
             measures,
             failures,
         )
@@ -356,6 +403,7 @@ class Renderer:
         built: Built,
         profile: Profile,
         output: Path,
+        sha256: str,
         measures: Measures,
         preview: bool,
         tools: Mapping[str, str],
@@ -390,7 +438,7 @@ class Renderer:
         duration = measures.duration_s or 0.0
         stored = self.videos.store(
             order,
-            NewRender(str(output), kind, duration, provenance),
+            NewRender(str(output), kind, duration, sha256, provenance),
             PREVIEW_STATES if preview else FINAL_STATES[1:],
         )
         entry = stored.data["render"]

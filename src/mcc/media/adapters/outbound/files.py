@@ -19,8 +19,9 @@ from mcc.shared.api import TOOL_MISSING, CommandError
 _ANSWER_LIMIT: Final = 1024 * 1024
 _INPUT: Final = ("-protocol_whitelist", "file", "-f", "mov")
 _ENTRIES: Final = (
+    "format=duration:"
     "stream=codec_type,codec_name,profile,pix_fmt,width,height,r_frame_rate,avg_frame_rate,"
-    "nb_read_packets,channels,sample_rate"
+    "nb_read_packets,channels,sample_rate,duration"
 )
 _BITEXACT: Final = ("-fflags", "+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact")
 
@@ -37,7 +38,8 @@ class FileTools:
              "-of", "json", f"file:{path}"],
         )[0]  # fmt: skip
         try:
-            streams: list[dict[str, Any]] = json.loads(said)["streams"]
+            found = json.loads(said)
+            streams: list[dict[str, Any]] = found["streams"]
             videos = [s for s in streams if s["codec_type"] == "video"]
             audios = [s for s in streams if s["codec_type"] == "audio"]
             return Probe(
@@ -46,6 +48,9 @@ class FileTools:
                 len(videos),
                 len(audios),
                 Path(path).stat().st_size,
+                _seconds(found["format"]),
+                _seconds(videos[0]) if videos else None,
+                _seconds(audios[0]) if audios else None,
             )
         except (ValueError, KeyError, TypeError, OSError) as error:
             raise VideoUnreadable("no se entiende lo que dice ffprobe") from error
@@ -100,6 +105,11 @@ class FileTools:
             raise VideoUnreadable(f"{tool} no puede con el archivo")
         # Only the end of what ffmpeg logs is of use: its summaries.
         return done.stdout, done.stderr[-_ANSWER_LIMIT:]
+
+
+def _seconds(said: dict[str, Any]) -> float | None:
+    found = said.get("duration")
+    return None if found is None else float(found)
 
 
 def _video(stream: dict[str, Any]) -> VideoStream:

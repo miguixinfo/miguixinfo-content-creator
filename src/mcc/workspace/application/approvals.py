@@ -66,6 +66,8 @@ class NewRender:
     source: str
     kind: str
     duration_s: float
+    # Of the file that was measured: no other one is registered.
+    sha256: str
     # The provenance of the version it gets, given its identifier, its number and the file's
     # fingerprint.
     provenance: Callable[[str, int, str], bytes]
@@ -188,6 +190,12 @@ class Approvals:
                 )
             folder = reading.folder.path("")
             sha256 = self.files.fingerprint(new.source)
+            if sha256 != new.sha256:
+                raise CommandError(
+                    RENDER_CHANGED,
+                    "El archivo renderizado ya no es el que se midió: no se registra.",
+                    "Repite `mcc video render`.",
+                )
             self.files.place(folder, path, new.source, sha256)
             render_id = self.new_render_id()
             self.files.write(folder, record, new.provenance(render_id, version, sha256))

@@ -1,8 +1,10 @@
 """The render files of a video. An existing one is only ever read (INV-4)."""
 
+import contextlib
 import errno
 import hashlib
 import os
+import re
 import stat
 import tempfile
 from collections.abc import Iterator
@@ -17,10 +19,12 @@ from mcc.shared.api import (
     RENDER_UNREADABLE,
     CommandError,
 )
-from mcc.workspace.domain.approval import HashedRender, render_path
+from mcc.workspace.domain.approval import RENDERS, HashedRender, render_path
 
 # How much of a file is read at a time.
 _CHUNK = 1 << 20
+# What `_copy` and `write` name a file until it is whole.
+_TEMPORARY = re.compile(r"\.v[0-9]{3,}\.(mp4|json)\.[a-z0-9_]{8}")
 
 
 class FileRenders:
@@ -50,6 +54,17 @@ class FileRenders:
             _copy(Path(source), target, sha256)
         except (OSError, RuntimeError) as error:
             raise _unwritable(target) from error
+
+    def sweep(self, folder: str) -> None:
+        """Removes the half written files that a killed order left in `renders/`: only
+        plain files with our own temporary names, and only if no link leads there."""
+        renders = Path(folder) / RENDERS
+        with contextlib.suppress(OSError, RuntimeError):
+            if renders.resolve() != renders:
+                return
+            for entry in renders.iterdir():
+                if _TEMPORARY.fullmatch(entry.name) and stat.S_ISREG(entry.lstat().st_mode):
+                    entry.unlink(missing_ok=True)
 
     def fingerprint(self, source: str) -> str:
         try:

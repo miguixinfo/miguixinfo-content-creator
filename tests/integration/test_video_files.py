@@ -22,7 +22,8 @@ def measures(path: Path) -> Measures:
     return Measures(
         probe.size_bytes, probe.video_streams, probe.audio_streams, video.codec, video.profile,
         video.pix_fmt, video.width, video.height, video.nominal_rate, video.average_rate,
-        video.frames, None, audio.codec, audio.channels, audio.sample_rate,
+        video.frames, None, probe.container_duration_s, probe.video_duration_s,
+        probe.audio_duration_s, audio.codec, audio.channels, audio.sample_rate,
         loud.integrated_lufs, loud.true_peak_db,
     )  # fmt: skip
 
@@ -52,7 +53,7 @@ def test_it_probes_what_the_file_holds(tmp_path: Path) -> None:
     assert probe.size_bytes == path.stat().st_size
 
 
-@pytest.mark.parametrize(("frames", "failed"), [(61, []), (62, ["DURATION"])])
+@pytest.mark.parametrize(("frames", "failed"), [(61, []), (62, ["DURATION", "CONTAINER_DURATION"])])
 def test_one_frame_more_passes_and_two_do_not(
     tmp_path: Path, frames: int, failed: list[str]
 ) -> None:

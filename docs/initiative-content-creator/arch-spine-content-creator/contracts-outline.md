@@ -218,7 +218,9 @@ Importación del sistema antiguo (historia 2.9, `mcc.migration`; desaparece tras
 `version`, `kind` (`preview` o `final`), `parent_render_id` (`null` hasta `video trim`), `profile` (`null` en una
 vista previa), `fingerprint`, `inputs[]` (`path` lógico, `sha256`), `engine`, `pieces`, `aspect`, `tools` (nombre y
 versión), `settings` (calidad, procesos, captura, corte de red y ganancia aplicada), `width`, `height`, `fps`,
-`duration_s`, `loudness_lufs`, `size_bytes`, `sha256`, `measures` y `created_at`. No lleva `host_id` ni rutas
+`duration_s`, `loudness_lufs`, `size_bytes`, `sha256`, `measures` (con `container_duration_s`, `video_duration_s` y
+`audio_duration_s`) y `created_at`. `tools` incluye `mcc`; sin espacio de red propio, `settings.network` es `proxy` y
+hay `settings.network_warning`. No lleva `host_id` ni rutas
 absolutas (**pendiente de que el arquitecto lo confirme**).
 
 **`qa/quality.json`** (historia 4.8, `schemas/quality.schema.json`): el último control de un render final: `passed`,
@@ -523,7 +525,8 @@ juntas tienen que cubrir todas las frases. La nota guarda `sheets[]` con `sheet`
 `mcc video render <video_id> --project <p> [--preview] [--actor] [--dry-run]` (historia 4.8). Actúa sin `--execute`.
 `data`: `changed`, `video_id`, `kind`, `fingerprint`, `render` (la entrada de `renders[]`), `path`, `provenance`,
 `status`, `measures` y `quality` (`profile`, `passed`; `null` en una vista previa); con `--dry-run`, `plan`
-(`creates`, `from`, `to`). El progreso va a stderr.
+(`creates`, `from`, `to`). El progreso va a stderr. Aviso: `ISOLATION_PROXY_ONLY` (el sistema no da un espacio de red
+propio y solo aísla el *proxy*).
 
 - El render final pide la hoja revisada de la composición actual y un vídeo en `production`, `render` o `approved`.
   `production` pasa a `render` al empezar; si el control pasa, queda en `review`, y si no, en `production` (uno
@@ -533,7 +536,7 @@ juntas tienen que cubrir todas las frases. La nota guarda `sheets[]` con `sheet`
 - Códigos: `QUALITY_FAILED` (3; `details.failures[]`, `measures`, `path` del archivo apartado, `profile` y
   `expected_frames`), `RENDER_FAILED` (3; `details.asked[]` si pidió algo a la red, o `details.log`),
   `REVISION_CONFLICT` (5, la composición cambió), `EVIDENCE_MISSING` (3), `INVALID_TRANSITION` (5), `WRITE_LOCKED`
-  (5, hay otro render del vídeo), `TOOL_MISSING` (7).
+  (5, hay otro render del vídeo), `RENDER_CHANGED` (5, lo renderizado cambió entre medir y registrar), `TOOL_MISSING` (7).
 
 **Gasto (JSONL)**, `projects/<p>/spend/<yyyymm>-<host_id>.jsonl` (historia 4.3): `schema_version`, `entry_id` (`spn_` y un
 ULID), `at` (UTC, con `+00:00`), `host_id`, `provider`, `unit`, `kind`, `amount`, `quote_id`, `subject_id`,

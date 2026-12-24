@@ -10,6 +10,7 @@ from fractions import Fraction
 from typing import Final
 
 from mcc.shared.domain.errors import MANIFEST_INVALID, CommandError
+from mcc.studio.domain.composition import TAIL_S
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,9 @@ class Measures:
     average_rate: str | None
     frames: int | None
     duration_s: float | None
+    container_duration_s: float | None
+    video_duration_s: float | None
+    audio_duration_s: float | None
     audio_codec: str | None
     channels: int | None
     sample_rate: int | None
@@ -117,6 +121,7 @@ def judge(
             fail("VIDEO_PROFILE", f"el perfil de H.264 es {found.video_profile}")
         if found.pix_fmt != profile.pix_fmt:
             fail("PIXEL_FORMAT", f"los píxeles son {found.pix_fmt} y no {profile.pix_fmt}")
+    _judge_lengths(found, expected_frames(duration_s, fps) / fps, duration_s - TAIL_S, fps, fail)
     if found.audio_streams != 1:
         reason = "no tiene audio" if found.audio_streams == 0 else "tiene varias pistas de audio"
         fail("AUDIO_STREAM", reason)
@@ -131,6 +136,28 @@ def judge(
     if found.bytes > profile.max_bytes:
         fail("FILE_SIZE", f"pesa {found.bytes} bytes y el máximo es {profile.max_bytes}")
     return tuple(failures)
+
+
+def _judge_lengths(
+    found: Measures,
+    expected_s: float,
+    voice_s: float,
+    fps: int,
+    fail: Callable[[str, str], None],
+) -> None:
+    """What the frames do not show: the file and its sound, to within one frame."""
+    # What ffprobe rounds is not one frame more.
+    frame = 1 / fps + 1e-6
+    lasts = found.container_duration_s
+    if lasts is None or lasts - expected_s > frame:
+        fail("CONTAINER_DURATION", f"el archivo dura {lasts} s y se esperaban {expected_s:.3f}")
+    if not found.audio_streams:
+        return
+    sound, picture = found.audio_duration_s, found.video_duration_s
+    if sound is None or voice_s - sound > frame:
+        fail("AUDIO_DURATION", f"el audio dura {sound} s y la voz {voice_s:.3f}")
+    elif picture is not None and sound - picture > frame:
+        fail("AUDIO_DURATION", f"el audio dura {sound} s y la imagen {picture}")
 
 
 def _judge_volume(found: Measures, profile: Profile, fail: Callable[[str, str], None]) -> None:

@@ -44,6 +44,10 @@ class Probe:
     video_streams: int
     audio_streams: int
     size_bytes: int
+    # What the container and each of those streams say they last; None if they say nothing.
+    container_duration_s: float | None
+    video_duration_s: float | None
+    audio_duration_s: float | None
 
 
 @dataclass(frozen=True)

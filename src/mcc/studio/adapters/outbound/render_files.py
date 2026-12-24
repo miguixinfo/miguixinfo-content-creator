@@ -46,6 +46,9 @@ class MeasuresModel(_Model):
     average_rate: str | None
     frames: int | None
     duration_s: float | None
+    container_duration_s: float | None
+    video_duration_s: float | None
+    audio_duration_s: float | None
     audio_codec: str | None
     channels: int | None
     sample_rate: int | None
@@ -206,7 +209,8 @@ class RenderWork:
             self._scratch.made(folder.parent)
             # What a stopped attempt left is of no use.
             _remove(folder)
-            folder.mkdir()
+            # Only its owner writes in it: what is measured there is what gets registered.
+            folder.mkdir(mode=0o700)
             write_bytes(folder / "composition", files)
         except (OSError, RuntimeError) as error:
             raise _unusable(folder) from error

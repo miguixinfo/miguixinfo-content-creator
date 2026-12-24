@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 
 from mcc.shared.api import CommandError
+from mcc.studio.domain import composition
 from mcc.studio.domain.quality import (
     PROFILES,
     Measures,
@@ -13,6 +14,7 @@ from mcc.studio.domain.quality import (
     judge,
     profile_for,
 )
+from mcc.voice.domain import timings
 
 PROFILE = PROFILES["vertical-1080p"]
 GOOD = Measures(
@@ -28,6 +30,9 @@ GOOD = Measures(
     average_rate="30/1",
     frames=61,
     duration_s=2.033,
+    container_duration_s=2.033,
+    video_duration_s=2.033,
+    audio_duration_s=2.033,
     audio_codec="aac",
     channels=2,
     sample_rate=48000,
@@ -100,3 +105,28 @@ def test_the_profile_of_the_project_or_that_of_the_format() -> None:
     with pytest.raises(CommandError) as error:
         profile_for("p", "cine", "9:16")
     assert error.value.code == "MANIFEST_INVALID"
+
+
+@pytest.mark.parametrize(
+    ("changes", "expected"),
+    [
+        # 61 frames expected (2.0333 s) and a voice of 1.71 s.
+        ({"container_duration_s": 2.066}, []),
+        ({"container_duration_s": 2.068}, ["CONTAINER_DURATION"]),
+        ({"container_duration_s": None}, ["CONTAINER_DURATION"]),
+        ({"audio_duration_s": 1.677}, []),
+        ({"audio_duration_s": 1.675}, ["AUDIO_DURATION"]),
+        ({"audio_duration_s": 2.066}, []),
+        ({"audio_duration_s": 2.068}, ["AUDIO_DURATION"]),
+        ({"audio_duration_s": None}, ["AUDIO_DURATION"]),
+        ({"audio_streams": 0, "audio_duration_s": None}, ["AUDIO_STREAM"]),
+    ],
+)
+def test_the_container_and_the_sound_have_the_expected_length(
+    changes: dict[str, Any], expected: list[str]
+) -> None:
+    assert codes(**changes) == expected
+
+
+def test_the_tail_is_that_of_the_voice_timings() -> None:
+    assert composition.TAIL_S == timings.TAIL_S

@@ -6,9 +6,13 @@ limit, a minimal environment, a home of its own, and only the end of what it say
 """
 
 import contextlib
+import hashlib
 import json
 import os
+import re
+import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -33,6 +37,21 @@ _LINES: Final = 40
 _LINE: Final = 4096
 _TAIL: Final = 1500
 _MAX_WORKERS: Final = 4
+# Short: Chrome puts a socket in its temporary folder, and a long path does not fit in one.
+_TEMPORARY_ROOT: Final = Path("/tmp")
+
+
+def temporary_prefix(folder: Path) -> str:
+    """How the temporary folders of the renders in that work folder start: one per video."""
+    return f"mcc-{hashlib.sha256(str(folder).encode()).hexdigest()[:12]}-"
+
+
+def isolation(runner: ProcessRunner) -> list[str]:
+    """The command that gives a network namespace, or nothing where the system has none."""
+    unshare = runner.find("unshare")
+    if unshare is None or runner.run([unshare, *UNSHARE, "true"]).returncode != 0:
+        return []
+    return [unshare, *UNSHARE]
 
 
 class HyperframesRenderer:
@@ -107,6 +126,7 @@ class HyperframesRenderer:
             chrome[0],
             node,
             str(repository / FLAGS),
+            str(folder / "composition" / INDEX),
             "--",
             *command,
         ]
@@ -122,7 +142,7 @@ class HyperframesRenderer:
             "HYPERFRAMES_FFMPEG_PATH": self._found("ffmpeg", "ffmpeg"),
             "HYPERFRAMES_FFPROBE_PATH": self._found("ffprobe", "ffprobe"),
         }
-        said = run_bounded(jail, environment, seconds, progress)
+        said = run_bounded(jail, environment, seconds, progress, temporary_prefix(folder))
         asked, code = _report(report, said)
         if asked:
             listed = ", ".join(shown(url) for url in asked)
@@ -144,11 +164,7 @@ class HyperframesRenderer:
         return output, settings
 
     def _isolation(self) -> list[str]:
-        """The command that gives a network namespace, or nothing where the system has none."""
-        unshare = self._runner.find("unshare")
-        if unshare is None or self._runner.run([unshare, *UNSHARE, "true"]).returncode != 0:
-            return []
-        return [unshare, *UNSHARE]
+        return isolation(self._runner)
 
     def _found(self, name: str, shown_as: str) -> str:
         found = self._runner.find(name)
@@ -165,14 +181,15 @@ def run_bounded(
     environment: Mapping[str, str],
     seconds: float,
     progress: Callable[[int], None],
+    prefix: str = "mcc-",
 ) -> list[str]:
     """Runs it and returns the last lines it said; `RENDER_FAILED` if it takes too long.
 
     Its input stays open while it may run: closing it, as when this process ends, stops it.
     """
     lines: deque[str] = deque(maxlen=_LINES)
-    # Chrome puts a socket in its temporary folder, and a long path does not fit in one.
-    with tempfile.TemporaryDirectory(prefix="mcc-", dir="/tmp") as short:
+    _sweep(prefix)
+    with tempfile.TemporaryDirectory(prefix=prefix, dir=_TEMPORARY_ROOT) as short:
         try:
             process = subprocess.Popen(
                 command,
@@ -197,6 +214,21 @@ def run_bounded(
             _stop(process)
             reader.join(5)
     return list(lines)
+
+
+def _sweep(prefix: str) -> None:
+    """Removes the folders that a killed render of the same video left: our own names, our own
+    folders and never through a link."""
+    ours = re.compile(re.escape(prefix) + r"[a-z0-9_]{8}")
+    for entry in _TEMPORARY_ROOT.glob(f"{prefix}*"):
+        with contextlib.suppress(OSError):
+            status = entry.lstat()
+            if (
+                ours.fullmatch(entry.name)
+                and stat.S_ISDIR(status.st_mode)
+                and status.st_uid == os.getuid()
+            ):
+                shutil.rmtree(entry, ignore_errors=True)
 
 
 def _read(

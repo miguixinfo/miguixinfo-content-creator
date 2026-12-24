@@ -3,6 +3,7 @@
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
 from datetime import UTC, datetime
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any, Final
 
@@ -24,13 +25,19 @@ from mcc.studio.adapters.outbound.qa import QaFiles
 from mcc.studio.adapters.outbound.qa import contract_documents as qa_documents
 from mcc.studio.adapters.outbound.render_files import RenderRecords, RenderWork
 from mcc.studio.adapters.outbound.render_files import contract_documents as render_documents
-from mcc.studio.adapters.outbound.renderer import HyperframesRenderer
+from mcc.studio.adapters.outbound.renderer import HyperframesRenderer, isolation
 from mcc.studio.adapters.outbound.sampler import NodeSampler
 from mcc.studio.adapters.outbound.scratch import ScratchCompositions
 from mcc.studio.adapters.outbound.studio_folder import StudioFolder
 from mcc.studio.application.compose import Composer
 from mcc.studio.application.frames import Frames
-from mcc.studio.application.health import CHROME_VARIABLE, ChromeCheck, NodeCheck, PackagesCheck
+from mcc.studio.application.health import (
+    CHROME_VARIABLE,
+    ChromeCheck,
+    NamespaceCheck,
+    NodeCheck,
+    PackagesCheck,
+)
 from mcc.studio.application.render import Order, Renderer
 from mcc.studio.domain.frames import Reviewer
 from mcc.workspace.api import (
@@ -41,6 +48,7 @@ from mcc.workspace.api import (
     scratch_folder,
     store_lock,
     store_render,
+    sweep_renders,
     transition_video,
     video_folder,
     video_sheet,
@@ -118,6 +126,9 @@ class _Videos:
     def writable(self, project_id: str, video_id: str) -> str:
         return video_folder(project_id, video_id, writes=True)
 
+    def sweep(self, order: Order) -> None:
+        sweep_renders(order.project_id, order.video_id)
+
     def move(self, order: Order, target: VideoStatus) -> None:
         transition_video(
             order.project_id,
@@ -166,6 +177,7 @@ def _renderer(
         _Videos(asked),
         turn,
         _now,
+        version("miguixinfo-content-creator"),
     )
 
 
@@ -212,8 +224,10 @@ def health_checks(
     node = InstallHint("nvm install 22", "brew install node@22")
     chrome = InstallHint("sudo apt-get install -y chromium", "brew install --cask google-chrome")
     packages = InstallHint("scripts/bootstrap.sh", "scripts/bootstrap.sh")
+    unshare = InstallHint("sudo apt-get install -y util-linux", "no existe en macOS")
     return (
         NodeCheck(node, runner),
         ChromeCheck(chrome, runner, environment.get(CHROME_VARIABLE, "")),
         PackagesCheck(packages, lambda: differences(repository() / "studio")),
+        NamespaceCheck(unshare, lambda: bool(isolation(runner))),
     )

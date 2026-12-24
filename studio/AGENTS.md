@@ -11,7 +11,8 @@ pieces/loteria.js    bola, bombo, décimo y nieve
 pieces.json          piezas que no pueden ir juntas
 scripts/sample-frames.mjs  fotogramas y hoja de `mcc video frames`, en Chrome sin red
 scripts/offline.mjs        cómo se corta la red en todo Chrome que abre una composición
-scripts/offline-flags.mjs  esas opciones para el Chrome que abre HyperFrames al renderizar
+scripts/offline-flags.mjs  esas opciones y la vigilancia para el Chrome que abre HyperFrames al renderizar
+scripts/offline-ports.mjs  anota en el Node de HyperFrames el puerto que el proxy deja pasar
 tests/probe.mjs      abre composiciones en Chrome sin red y dice qué dibujan
 templates/v1.html    la página que une todo
 package.json         hyperframes, gsap y la tipografía, con versiones exactas y su lock

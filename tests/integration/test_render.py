@@ -8,6 +8,7 @@ import math
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,7 @@ from mcc.cli.api import create_app, execute
 from mcc.shared.api import RENDER_FAILED, TOOL_MISSING, CommandError
 from mcc.studio import wiring
 from mcc.studio.adapters.outbound import render_files
+from mcc.studio.application.render import Renderer
 from mcc.workspace.adapters.outbound import manifests as manifest_files
 from mcc.workspace.adapters.outbound import renders as render_store
 from mcc.workspace.api import store_lock
@@ -47,6 +49,7 @@ class FakeRenderer:
     during: Callable[[], None] | None = None
     fails: BaseException | None = None
     missing: bool = False
+    network: str = "namespace"
 
     def __call__(self, *args: object) -> "FakeRenderer":
         return self
@@ -76,7 +79,7 @@ class FakeRenderer:
         progress(50)
         output = folder / "render.mp4"
         make(output, frames=math.ceil(duration * fps), **self.made)
-        return output, {"quality": "fake", "workers": 1}
+        return output, {"quality": "fake", "workers": 1, "network": self.network}
 
 
 @pytest.fixture
@@ -197,7 +200,7 @@ def test_the_provenance_says_what_the_version_was_made_from(ready: World) -> Non
     ):
         assert compose.marks(record)[name] == sha(ready.folder / path)
     assert (record["engine"], record["pieces"]) == ("v1", ["noche"])
-    assert record["tools"] == TOOLS
+    assert record["tools"] == {**TOOLS, "mcc": version("miguixinfo-content-creator")}
     assert record["settings"]["quality"] == "fake"
     assert "gain_db" in record["settings"]
     assert record["sha256"] == sha(ready.folder / "renders" / "v001.mp4")
@@ -561,3 +564,142 @@ def test_back_to_production_only_after_a_control_that_failed(ready: World) -> No
     found, document = ready.move("production")
 
     assert (found, document["error"]["details"]["evidence"]) == (3, "quality_failed"), document
+
+
+@pytest.mark.parametrize(
+    ("seconds", "expected"),
+    [(20.0, ["CONTAINER_DURATION", "AUDIO_DURATION"]), (0.6, ["AUDIO_DURATION"])],
+)
+def test_the_length_of_the_sound_is_checked(
+    ready: World, seconds: float, expected: list[str]
+) -> None:
+    ready.renderer.made = {"audio_seconds": seconds}
+
+    error = ready.failed(3, "QUALITY_FAILED")
+
+    assert [f["code"] for f in error["details"]["failures"]] == expected
+    measures = error["details"]["measures"]
+    assert measures["audio_duration_s"] == pytest.approx(seconds, abs=0.05)
+    assert measures["container_duration_s"] >= measures["video_duration_s"] - 0.05
+    assert ready.status == "production"
+    ready.nothing_registered()
+
+
+def test_a_render_with_no_picture_goes_back_to_production(ready: World) -> None:
+    ready.renderer.made = {"picture": False}
+
+    error = ready.failed(3, "QUALITY_FAILED")
+
+    assert "VIDEO_STREAM" in [f["code"] for f in error["details"]["failures"]]
+    assert ready.status == "production"
+    ready.nothing_registered()
+
+
+@pytest.mark.parametrize("step", ["_unchanged", "_control"])
+def test_a_file_swapped_after_it_was_measured_is_not_registered(
+    ready: World, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    original = getattr(Renderer, step)
+
+    def then_swap(self: Renderer, *args: Any) -> None:
+        original(self, *args)
+        make(ready.scratch / "final.mp4", size="320x240")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Renderer, step, then_swap)
+        ready.failed(5, "RENDER_CHANGED")
+
+    ready.nothing_registered()
+    assert ready.render_ok()["render"]["version"] == 1
+
+
+def test_without_a_network_namespace_the_result_says_so(ready: World) -> None:
+    ready.renderer.network = "proxy"
+
+    found, document = ready.made.m.run(*ready.order_render())
+
+    assert found == 0, document
+    (warning,) = [w for w in document["warnings"] if w["code"] == "ISOLATION_PROXY_ONLY"]
+    assert "proxy" in warning["message"] and "UDP" in warning["message"]
+    record = json.loads((ready.folder / "renders" / "v001.json").read_bytes())
+    assert record["settings"]["network"] == "proxy"
+    assert record["settings"]["network_warning"] == "ISOLATION_PROXY_ONLY"
+
+
+def test_with_a_network_namespace_there_is_no_warning(ready: World) -> None:
+    found, document = ready.made.m.run(*ready.order_render())
+
+    assert found == 0, document
+    assert "ISOLATION_PROXY_ONLY" not in [w["code"] for w in document["warnings"]]
+
+
+def test_what_a_killed_render_left_in_the_store_is_cleaned(ready: World, tmp_path: Path) -> None:
+    renders = ready.folder / "renders"
+    renders.mkdir(exist_ok=True)
+    stale = [renders / ".v001.mp4.ab12_cd3", renders / ".v007.json.zzzzzzzz"]
+    kept = [renders / ".v001.mp4.short", renders / "notes.txt", renders / ".other.abcdefgh"]
+    for file in (*stale, *kept):
+        file.write_bytes(b"half")
+    outside = tmp_path / "outside"
+    outside.write_bytes(b"mine")
+    link = renders / ".v002.mp4.abcdefgh"
+    link.symlink_to(outside)
+
+    ready.render_ok()
+
+    assert not any(file.exists() for file in stale)
+    assert all(file.exists() for file in kept)
+    assert link.is_symlink() and outside.read_bytes() == b"mine"
+
+
+def test_a_linked_renders_folder_is_not_cleaned(ready: World, tmp_path: Path) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / ".v001.mp4.abcdefgh").write_bytes(b"mine")
+    (ready.folder / "renders").symlink_to(elsewhere)
+
+    ready.made.m.run(*ready.order_render())
+
+    assert (elsewhere / ".v001.mp4.abcdefgh").read_bytes() == b"mine"
+
+
+@pytest.mark.parametrize("name", ["renders/v001.mp4", "renders/v001.json"])
+def test_a_link_where_the_next_version_goes_is_refused(
+    ready: World, tmp_path: Path, name: str
+) -> None:
+    outside = tmp_path / "outside"
+    outside.write_bytes(b"mine")
+    link = ready.folder / name
+    link.parent.mkdir(exist_ok=True)
+    link.symlink_to(outside)
+
+    ready.failed(3, "PATH_OUTSIDE_PROJECT")
+
+    assert link.is_symlink() and outside.read_bytes() == b"mine"
+    assert ready.manifest["renders"] == []
+
+
+@pytest.mark.parametrize("field_name", ["video_id", "project_id"])
+def test_a_failed_control_of_another_video_does_not_send_back(
+    ready: World, field_name: str
+) -> None:
+    ready.renderer.made = {"size": "720x1280"}
+    ready.failed(3, "QUALITY_FAILED")
+    ready.made.m.ok(*video.move(ready.video_id, "render"))
+    quality = ready.folder / "qa" / "quality.json"
+    other = "dos" if field_name == "project_id" else "vid_00000000000000000000000000"
+    video.edit(quality, **{field_name: other})
+
+    found, document = ready.move("production")
+
+    assert (found, document["error"]["details"]["evidence"]) == (3, "quality_failed"), document
+
+
+def test_a_final_render_with_no_profile_does_not_pass(ready: World) -> None:
+    ready.render_ok()
+    video.edit(ready.folder / "video.json", status="render")
+    video.edit(ready.folder / "renders" / "v001.json", profile=None)
+
+    found, document = ready.move("review")
+
+    assert (found, document["error"]["details"]["evidence"]) == (3, "quality_passed"), document

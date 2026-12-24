@@ -111,6 +111,7 @@ __all__ = [
     "spending_limit",
     "store_lock",
     "store_render",
+    "sweep_renders",
     "transition_video",
     "video_approval",
     "video_commands",
@@ -367,6 +368,12 @@ def asset_commands() -> typer.Typer:
 def video_folder(project_id: str, video_id: str, *, writes: bool = False) -> str:
     """The folder of a video of this project; an archived project takes no writing."""
     return _videos().folder(project_id, video_id, writes)
+
+
+def sweep_renders(project_id: str, video_id: str) -> None:
+    """Removes what a killed render left among those of the video. Only with the turn of the
+    renders of that video."""
+    FileRenders().sweep(video_folder(project_id, video_id, writes=True))
 
 
 def store_lock(project_id: str, name: str, *, timeout: float) -> AbstractContextManager[None]:

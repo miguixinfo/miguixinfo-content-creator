@@ -101,3 +101,24 @@ class PackagesCheck:
             False,
             f"studio/node_modules falta o no es el del lock: {', '.join(wrong[:3])}{more}",
         )
+
+
+@dataclass(frozen=True)
+class NamespaceCheck:
+    """Whether a render can have a network namespace of its own."""
+
+    install: InstallHint
+    available: Callable[[], bool]
+    name: str = "network-namespace"
+    profile: str = "studio"
+    # Without it a render still runs, behind the proxy alone, and says so.
+    required: bool = False
+
+    def probe(self) -> Probe:
+        if self.available():
+            return Probe(True, "`unshare` da al render un espacio de red propio")
+        return Probe(
+            False,
+            "sin `unshare`, al render solo lo aísla el *proxy*, que no corta el UDP directo "
+            "ni a un proceso que no lo use",
+        )
