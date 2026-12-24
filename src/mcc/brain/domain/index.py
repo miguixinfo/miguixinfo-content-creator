@@ -25,10 +25,16 @@ _PROJECT_FILES: Final = {"niche.md": CardType.NICHE, "voice.md": CardType.VOICE}
 # Every folder that holds cards in some scope: the empty one is the root.
 GROUPS: Final = ("", *sorted({*_GENERAL, *_PROJECT}))
 
+# The only folder of a `brain/` whose Markdown is not looked at.
+TEMPLATES: Final = "templates"
+
 # `<` and `&` become entities, so that no tag or comment opens; the rest is escaped.
 _ESCAPES: Final = str.maketrans(
     {"&": "&amp;", "<": "&lt;", "\\": "\\\\", "|": "\\|", "`": "\\`", "[": "\\[", "]": "\\]"}
+    | {mark: "\\" + mark for mark in "*_~"}
 )
+# What Markdown would turn into a link with nothing around it.
+_BARE_URL: Final = re.compile(r":(?=//)|(?<=www)\.", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -53,7 +59,8 @@ def type_of(file: str, in_project: bool) -> CardType | None:
 def cell(text: str) -> str:
     """One line of plain text for a cell of a Markdown table."""
     text = re.sub(r"\s", " ", text)
-    return "".join(c for c in text if c.isprintable()).translate(_ESCAPES)
+    escaped = "".join(c for c in text if c.isprintable()).translate(_ESCAPES)
+    return _BARE_URL.sub(r"\\\g<0>", escaped)
 
 
 def row(entry: Entry) -> str:

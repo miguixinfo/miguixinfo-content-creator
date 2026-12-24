@@ -17,7 +17,14 @@ class TextStore(Protocol):
         ...
 
     def names(self, group: str) -> list[str]:
-        """The Markdown documents of a subfolder, or of the folder if `group` is empty."""
+        """The Markdown documents of a subfolder, or of the folder if `group` is empty.
+
+        The extension counts in any case. A folder that cannot be listed is `CARD_INVALID`.
+        """
+        ...
+
+    def others(self, group: str) -> list[str]:
+        """The folders and links there that have no Markdown name; none is gone into."""
         ...
 
     def read(self, name: str) -> bytes | None:

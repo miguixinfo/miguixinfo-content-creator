@@ -188,3 +188,40 @@ def test_who_writes_just_before_the_swap_is_not_overwritten(
     assert code_of(lambda: store.write("a.md", b"mine", previous)) == "REVISION_CONFLICT"
     assert target.read_bytes() == b"theirs"
     assert [path.name for path in folder.iterdir()] == ["a.md"]
+
+
+def test_folders_and_links_that_are_not_markdown_names_are_listed_apart(box: Sandbox) -> None:
+    folder = brain_folder("viajes", writes=True)
+    folder.write("tools/sub/a.md", b"x", None)
+    folder.write("tools/B.MD", b"x", None)
+    (box.brain("viajes") / "tools" / "dir.md").mkdir()
+    (box.brain("viajes") / "tools" / "nota.txt").write_text("x", encoding="utf-8")
+    (box.brain("viajes") / "enlace").symlink_to(box.brain("astro"))
+
+    assert folder.names("tools") == ["tools/B.MD", "tools/dir.md"]
+    assert folder.others("tools") == ["tools/sub"]
+    assert folder.others("") == ["enlace", "tools"]
+    assert folder.others("niches") == []
+
+
+@pytest.mark.parametrize("order", ["names", "others", "read"])
+def test_a_permission_error_asks_for_the_permissions(
+    box: Sandbox, monkeypatch: pytest.MonkeyPatch, order: str
+) -> None:
+    folder = brain_folder("viajes", writes=True)
+    folder.write("tools/a.md", b"x", None)
+
+    def denied(*args: object, **kwargs: object) -> None:
+        raise PermissionError("denied")
+
+    # Injected: the mode does not stop root.
+    if order == "read":
+        monkeypatch.setattr("mcc.workspace.adapters.outbound.manifests._content", denied)
+    else:
+        monkeypatch.setattr(Path, "iterdir", denied)
+
+    with pytest.raises(CommandError) as failure:
+        getattr(folder, order)("tools/a.md" if order == "read" else "tools")
+
+    assert failure.value.code == "CARD_INVALID"
+    assert "Revisa los permisos" in failure.value.hint

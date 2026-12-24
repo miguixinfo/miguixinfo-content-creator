@@ -7,7 +7,8 @@ from typing import Any
 
 import pytest
 
-from mcc.shared.api import looks_secret
+from mcc.shared.api import CommandError, looks_secret
+from mcc.workspace.api import TextStore, repository_brain
 from tests.support.brain import Sandbox, sandbox, snapshot
 
 TODAY = date(2026, 6, 15)
@@ -387,21 +388,65 @@ def test_a_dry_run_returns_the_plan_and_writes_nothing(box: Sandbox) -> None:
     assert box.run(*VIAJES, "--dry-run")[1]["data"]["plan"] == {"writes": []}
 
 
-def test_an_archived_project_is_listed_but_its_index_does_not_change(box: Sandbox) -> None:
+def not_refreshed(document: dict[str, Any]) -> list[str]:
+    return [w["message"] for w in document["warnings"] if w["code"] == "INDEX_NOT_REFRESHED"]
+
+
+def test_an_archived_project_is_listed_but_its_index_is_never_written(box: Sandbox) -> None:
     card(box.brain("viajes") / "voice.md")
     assert box.run(*VIAJES)[0] == 0
     assert box.run("project", "archive", "viajes")[0] == 0
 
     exit_code, document = box.run(*VIAJES)
-    assert (exit_code, document["data"]["changed"]) == (0, False)
+    assert (exit_code, document["data"]["changed"], not_refreshed(document)) == (0, False, [])
 
     card(box.brain("viajes") / "niche.md", status="activo")
     before = snapshot(box.store)
     for extra in ((), ("--dry-run",)):
         exit_code, document = box.run(*VIAJES, *extra)
-        assert (exit_code, document["error"]["code"]) == (5, "INVALID_TRANSITION")
+        assert (exit_code, document["data"]["changed"]) == (0, False), document
         assert len(document["data"]["items"]) == 2
+        (warning,) = not_refreshed(document)
+        assert "archivado" in warning and "projects/viajes/brain/INDEX.md" in warning
+    assert document["data"]["plan"] == {"writes": []}
     assert snapshot(box.store) == before
+
+
+def test_an_archived_project_does_not_start_failing_with_time(
+    box: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    card(box.brain("viajes") / "tools" / "editor.md")
+    assert box.run(*VIAJES)[0] == 0
+    assert box.run("project", "archive", "viajes")[0] == 0
+    monkeypatch.setattr("mcc.brain.wiring._today", lambda: TODAY + timedelta(days=91))
+    before = snapshot(box.store)
+
+    exit_code, document = box.run(*VIAJES)
+
+    assert (exit_code, document["data"]["changed"]) == (0, False), document
+    assert len(stale(document)) == len(not_refreshed(document)) == 1
+    assert snapshot(box.store) == before
+
+    (box.brain("viajes") / "tools" / "rota.md").write_text("x", encoding="utf-8")
+    before = snapshot(box.store)
+
+    exit_code, document = box.run(*VIAJES)
+
+    assert (exit_code, document["error"]["code"]) == (3, "CARD_INVALID")
+    assert document["data"]["changed"] is False
+    assert snapshot(box.store) == before
+
+
+def test_an_index_that_is_a_directory_is_refused_before_anything_is_read(box: Sandbox) -> None:
+    card(box.repo / "brain" / "tools" / "x.md")
+    index = box.repo / "brain" / "INDEX.md"
+    index.unlink(missing_ok=True)
+    index.mkdir()
+
+    exit_code, document = box.run(*GENERAL)
+
+    assert document["error"]["code"] == "CONTENT_ROOT_NOT_WRITABLE", document
+    assert exit_code != 0 and list(index.iterdir()) == []
 
 
 def test_an_index_written_meanwhile_is_not_overwritten(
@@ -457,3 +502,98 @@ def test_an_empty_brain_gets_an_empty_index_and_people_get_text(
 
     out = capsys.readouterr().out
     assert "brain/tools/x.md" in out and "brain/tools/y.md" in out
+
+
+class Refusing:
+    """The port of a folder where one group cannot be listed."""
+
+    def __init__(self, folder: TextStore) -> None:
+        self.folder = folder
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.folder, name)
+
+    def names(self, group: str) -> list[str]:
+        if group == "tools":
+            raise CommandError("MANIFEST_INVALID", "m", "h")
+        return self.folder.names(group)
+
+
+def test_an_unreadable_folder_is_an_invalid_card_that_asks_for_its_permissions(
+    box: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    card(box.repo / "brain" / "methods" / "guion.md")
+    monkeypatch.setattr(
+        "mcc.brain.adapters.outbound.folders.repository_brain",
+        lambda repository: Refusing(repository_brain(repository)),
+    )
+
+    exit_code, document = box.run(*GENERAL)
+
+    assert (exit_code, document["error"]["code"]) == (3, "CARD_INVALID"), document
+    assert "Revisa los permisos" in document["error"]["hint"]
+    assert "Quita" not in document["error"]["hint"]
+    (problem,) = document["data"]["invalid"]
+    assert (problem["path"], problem["code"]) == ("brain/tools", "CARD_INVALID")
+    assert paths(document) == ["brain/methods/guion.md"]
+
+
+@pytest.mark.parametrize("scope", [GENERAL, VIAJES], ids=["general", "project"])
+@pytest.mark.parametrize(
+    ("name", "reported"),
+    [
+        ("tools/sub/a.md", "tools/sub"),
+        ("tools/sub/deep/er/a.md", "tools/sub"),
+        ("otros/b.md", "otros"),
+        ("tool/c.md", "tool"),
+        ("tools/templates/a.md", "tools/templates"),
+        ("tools/D.MD", "tools/D.MD"),
+        ("E.Md", "E.Md"),
+    ],
+)
+def test_a_card_out_of_sight_is_reported_and_not_lost(
+    box: Sandbox, scope: tuple[str, ...], name: str, reported: str
+) -> None:
+    brain = box.repo / "brain" if scope == GENERAL else box.brain("viajes")
+    card(brain / name)
+
+    exit_code, document = box.run(*scope)
+
+    assert (exit_code, document["error"]["code"]) == (3, "CARD_INVALID"), document
+    (problem,) = document["data"]["invalid"]
+    assert problem["path"].endswith(f"brain/{reported}") and problem["message"]
+    assert paths(document) == []
+
+
+@pytest.mark.parametrize("name", ["otros", "tools/sub"])
+def test_a_linked_unknown_folder_is_reported_and_not_followed(box: Sandbox, name: str) -> None:
+    card(box.brain("astro") / "tools" / "b.md", name="AJENA")
+    (box.brain("viajes") / "tools").mkdir(parents=True)
+    (box.brain("viajes") / name).symlink_to(box.brain("astro"))
+
+    exit_code, document = box.run(*VIAJES)
+
+    assert exit_code == 3, document
+    (problem,) = document["data"]["invalid"]
+    assert problem["path"] == f"projects/viajes/brain/{name}"
+    assert "AJENA" not in str(document)
+
+
+def test_a_secret_as_a_folder_name_is_not_repeated(box: Sandbox) -> None:
+    card(box.repo / "brain" / SECRET / "a.md")
+
+    exit_code, document = box.run(*GENERAL)
+
+    assert exit_code == 3
+    assert SECRET not in str(document)
+
+
+def test_a_summary_cannot_add_emphasis_or_links(box: Sandbox) -> None:
+    summary = "*a* _b_ ~~c~~ https://x.es/p HTTP://y.es www.z.es"
+    card(box.repo / "brain" / "tools" / "x.md", summary=summary)
+
+    assert box.run(*GENERAL)[0] == 0
+
+    index = (box.repo / "brain" / "INDEX.md").read_text(encoding="utf-8")
+    expected = r"\*a\* \_b\_ \~\~c\~\~ https\://x.es/p HTTP\://y.es www\.z.es"
+    assert expected.replace("\\\\", "\\") in index

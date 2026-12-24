@@ -1,7 +1,7 @@
 """`brain index`: check the cards of a scope, list them and write `INDEX.md` (E03-REQ-03.5).
 
 A card that cannot be read or is not valid is reported and left out; the rest goes on. No
-card is ever written.
+card is ever written, nor is the index of an archived project.
 """
 
 from collections.abc import Callable
@@ -13,9 +13,10 @@ from mcc.brain.application.cards import CREDENTIAL, CardCodec, card_invalid, rea
 from mcc.brain.application.new_card import BrainFolders
 from mcc.brain.domain.cards import Card, is_card_id, is_stale
 from mcc.brain.domain.figures import has_unsourced_figure, unsourced_lines
-from mcc.brain.domain.index import GROUPS, Entry, render, row, type_of
+from mcc.brain.domain.index import GROUPS, TEMPLATES, Entry, render, row, type_of
 from mcc.shared.api import (
-    INVALID_TRANSITION,
+    CARD_INVALID,
+    PATH_OUTSIDE_PROJECT,
     REDACTED,
     CommandError,
     CommandResult,
@@ -26,6 +27,7 @@ from mcc.workspace.api import TextStore, Written, sync_warnings
 
 INDEX = "INDEX.md"
 STALE_CARD = "STALE_CARD"
+INDEX_NOT_REFRESHED = "INDEX_NOT_REFRESHED"
 
 
 @dataclass(frozen=True)
@@ -69,20 +71,17 @@ class IndexCards:
             data["plan"] = {"writes": [path] if outdated else []}
 
         warnings = tuple(_stale_warning(entry, base) for entry in entries if entry.stale)
+        # An archived project is only listed: time alone must not make the order fail.
+        if folder.archived:
+            if dry_run:
+                data["plan"] = {"writes": []}
+            if outdated:
+                warnings += (_archived_warning(path),)
         lines = [f"{item['path']} ({item['status']}): {item['summary']}" for item in items]
         lines += [warning.message for warning in warnings]
         lines += [failure.message for failure in failures]
         text = "\n".join(lines) or "No hay fichas."
 
-        if outdated and folder.archived:
-            raise CommandError(
-                INVALID_TRANSITION,
-                f"El proyecto «{project_id}» está archivado: su índice no cambia.",
-                "Las fichas van en `data.items`; no se ha escrito nada.",
-                details={"project_id": project_id},
-                data=data,
-                text=text,
-            )
         if failures:
             first = failures[0]
             raise CommandError(
@@ -106,6 +105,10 @@ class IndexCards:
         for group in GROUPS:
             try:
                 files += folder.names(group)
+                for name in folder.others(group):
+                    # The folders of cards are gone through on their own.
+                    if group or name not in (*GROUPS, TEMPLATES):
+                        failures.append(_unknown(name, base))
             except CommandError as error:
                 failures.append(_at(error, base + group))
         for file in sorted(files):
@@ -129,8 +132,9 @@ class IndexCards:
         path = base + file
         # A name is shown in every answer, so it is looked at first.
         if looks_secret(file):
-            hidden = f"{base}{file.rpartition('/')[0]}/{REDACTED}".replace("//", "/")
-            raise card_invalid(hidden, None, "su nombre " + CREDENTIAL)
+            raise _secret_name(file, base)
+        if not file.endswith(".md"):
+            raise card_invalid(path, None, "la extensión no es `.md` en minúsculas")
         card_type = type_of(file, project_id is not None)
         if card_type is None:
             raise card_invalid(path, None, "no está en la carpeta de su tipo en este ámbito")
@@ -157,12 +161,32 @@ def _estimates(card: Card) -> tuple[int, ...]:
 
 
 def _at(error: CommandError, path: str) -> CommandError:
-    """What the folder refused, named as the rest of the answer names it."""
-    return CommandError(
-        error.code,
-        f"No se puede leer «{path}»: no es un archivo o carpeta corriente de este ámbito.",
-        "Quita lo que ocupa ese nombre; mcc no lo ha seguido ni cambiado.",
-        details={"path": path},
+    """What the folder refused, named as the rest of the answer names it.
+
+    Only the two codes of the contract come out: whatever else the folder says is a card
+    that cannot be read.
+    """
+    message, details = f"No se puede leer «{path}».", {"path": path}
+    if error.code == PATH_OUTSIDE_PROJECT:
+        hint = "Quita lo que ocupa ese nombre; mcc no lo ha seguido ni cambiado."
+        return CommandError(PATH_OUTSIDE_PROJECT, message, hint, details=details)
+    hint = error.hint
+    if error.code != CARD_INVALID:
+        hint = "Revisa los permisos de ese archivo o carpeta."
+    return CommandError(CARD_INVALID, message, hint, details=details)
+
+
+def _secret_name(name: str, base: str) -> CommandError:
+    hidden = f"{base}{name.rpartition('/')[0]}/{REDACTED}".replace("//", "/")
+    return card_invalid(hidden, None, "su nombre " + CREDENTIAL)
+
+
+def _unknown(name: str, base: str) -> CommandError:
+    """A folder or link where no card goes: what it holds would be lost in silence."""
+    if looks_secret(name):
+        return _secret_name(name, base)
+    return card_invalid(
+        base + name, None, "no es una carpeta de fichas: lo que hay dentro no se lee"
     )
 
 
@@ -178,6 +202,11 @@ def _item(entry: Entry, base: str) -> dict[str, Any]:
         "stale": entry.stale,
         "estimates": list(entry.estimates),
     }
+
+
+def _archived_warning(path: str) -> WarningInfo:
+    message = f"«{path}» no se ha actualizado: el proyecto está archivado."
+    return WarningInfo(INDEX_NOT_REFRESHED, message)
 
 
 def _stale_warning(entry: Entry, base: str) -> WarningInfo:

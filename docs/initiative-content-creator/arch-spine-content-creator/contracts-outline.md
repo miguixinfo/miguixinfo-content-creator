@@ -263,8 +263,10 @@ relativa); con `--dry-run`, además `data.plan.creates`. `--platform` y `--niche
 una cifra sin fuente, incluido el resumen) y `data.invalid[]` (`path`, `field` o `null`, `code`, `message`); con
 `--dry-run`, además `data.plan.writes`. Cada ficha caducada añade un aviso `STALE_CARD`. Con alguna ficha no válida
 se escribe el índice de las demás y sale con código 3 (`CARD_INVALID` o `PATH_OUTSIDE_PROJECT`, `details` de la
-primera); `data` va completo, pero sin `warnings`. En un proyecto archivado cuyo índice cambiaría, sale con
-`INVALID_TRANSITION` (5) sin escribir.
+primera); `data` va completo, pero sin `warnings`. También es no válido, en `data.invalid[]`, todo `.md` (con la
+extensión en cualquier caja) fuera de su sitio y toda carpeta o enlace que no sea una carpeta de fichas, salvo
+`templates/`. En un proyecto archivado `index` nunca escribe: lista con `changed: false` y, si el índice cambiaría,
+con el aviso `INDEX_NOT_REFRESHED`.
 
 ## Vídeo generado (E04)
 

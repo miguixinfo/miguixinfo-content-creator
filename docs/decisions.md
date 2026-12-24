@@ -249,9 +249,15 @@ posteriores están en
   - Un archivo o carpeta que es un enlace, una tubería o un directorio se informa sin seguirlo y el resto se lista.
     Un `brain/` o un `INDEX.md` enlazados rechazan la orden entera.
   - Con fichas no válidas el índice se escribe con las demás y la orden sale con código 3.
-  - En un proyecto archivado se listan las fichas, pero el índice no cambia (`INVALID_TRANSITION`).
+  - En un proyecto archivado `brain index` nunca escribe y no falla por tener el índice atrasado: lista con código 0
+    (3 si hay fichas no válidas), `changed: false` y el aviso `INDEX_NOT_REFRESHED`. Antes salía con
+    `INVALID_TRANSITION`, y la marca «revisar» bastaba para que fallara con el paso del tiempo.
+  - Ningún `.md` se pierde en silencio: la extensión cuenta en cualquier caja (pero solo vale en minúsculas) y una
+    carpeta o un enlace desconocidos se informan sin entrar en ellos, así que basta mirar `brain/` y un nivel.
+  - Una carpeta o un archivo sin permiso de lectura es `CARD_INVALID`, con la pista de revisar los permisos.
   - La marca de caducidad en `INDEX.md` depende del día: la orden puede cambiarlo sin que cambie ninguna ficha.
-  - En las celdas se escapan `&`, `<`, `\`, `|`, la comilla invertida y los corchetes.
+  - En las celdas se escapan `&`, `<`, `\`, `|`, la comilla invertida, los corchetes, `*`, `_` y `~`, y el `:` de
+    `://` y el punto de `www.` para que un enlace suelto no se active.
 
 ## Resultados de spikes
 
