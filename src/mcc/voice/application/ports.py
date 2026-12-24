@@ -5,6 +5,7 @@ from typing import Protocol
 
 from mcc.integrations.api import BudgetGrant, Credential
 from mcc.shared.api import CommandError
+from mcc.voice.domain.cache import CachedVoice
 from mcc.voice.domain.speech import Speech, SpeechRequest
 
 
@@ -35,4 +36,14 @@ class SpeechSynthesizer(Protocol):
         It spends the grant right before sending: a refusal of the gate propagates as it is
         and nothing is sent. After that, any failure is a `SynthesisFailed`.
         """
+        ...
+
+
+class VoiceCache(Protocol):
+    def read(self, name: str, text: str) -> CachedVoice | None:
+        """None if there is no entry; `VOICE_CACHE_INVALID` if it cannot be trusted."""
+        ...
+
+    def write(self, name: str, text: str, body: bytes) -> bool:
+        """Adds the answer of the provider; False if the entry was there already."""
         ...

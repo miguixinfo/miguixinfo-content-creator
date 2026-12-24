@@ -78,16 +78,28 @@ _MISSING: dict[Evidence, str] = {
 }
 
 
+# Whether the script in this folder of a video is valid now. It belongs to a module above.
+ScriptProof = Callable[[str], bool]
+
+
 class EvidenceCheck(Protocol):
-    def proven(self, evidence: Evidence, video: Document) -> bool:
+    def proven(self, evidence: Evidence, video: Document, folder: str) -> bool:
         """Whether it is on record; False also when nothing can tell yet."""
         ...
 
 
+@dataclass(frozen=True)
 class RecordedEvidence:
-    """What `video.json` can prove by itself. The rest arrives with E04 and E07."""
+    """What `video.json` and the script of its folder prove. The rest arrives with E04 and E07.
 
-    def proven(self, evidence: Evidence, video: Document) -> bool:
+    Nothing about the script is kept: it is read again every time it is asked for.
+    """
+
+    valid_script: ScriptProof | None = None
+
+    def proven(self, evidence: Evidence, video: Document, folder: str) -> bool:
+        if evidence == Evidence.VALID_SCRIPT:
+            return self.valid_script is not None and self.valid_script(folder)
         return evidence == Evidence.HYPOTHESIS and video["experiment"] is not None
 
 
@@ -200,6 +212,15 @@ class Videos:
             text="\n".join([*lines, f"path: {path}"]),
         )
 
+    def folder(self, project_id: str, video_id: str) -> str:
+        """The folder of a video of this project, read only (INV-13)."""
+        require_video_id(video_id)
+        manifests, _ = self.projects.open_project(project_id, writes=False)
+        manifests.root().read(STORE_FILE)
+        project = self.projects.snapshot(manifests.project(project_id), project_id).document
+        folder, _ = find(manifests, project_id, video_id, project["kind"])
+        return folder.path("")
+
     def transition(self, order: Order, video_id: str, target: VideoStatus) -> CommandResult:
         def decide(reading: Reading) -> Change | None:
             video = reading.video
@@ -210,13 +231,20 @@ class Videos:
             kind = VideoKind(video["kind"])
             _require_step(video_id, current, target, kind)
             evidence = required_evidence(current, target, kind)
-            if evidence is not None and not self.evidence.proven(evidence, video):
+            if evidence is not None and not self.evidence.proven(
+                evidence, video, reading.folder.path("")
+            ):
                 hint = None
                 if evidence == Evidence.HYPOTHESIS:
                     hint = (
                         f"Regístrala con `mcc video set-hypothesis {video_id} --project "
                         f"{order.project_id} --learning-id <aprendizaje> --variable <variable>` "
                         "y repite la orden."
+                    )
+                elif evidence == Evidence.VALID_SCRIPT:
+                    hint = (
+                        f"Comprueba el guion con `mcc script validate {video_id} --project "
+                        f"{order.project_id}`, corrígelo y repite la orden."
                     )
                 raise _missing(evidence, current, target, hint)
             document = video | {"status": target.value}

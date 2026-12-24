@@ -55,7 +55,8 @@ Nace el módulo `mcc.media`, con lo justo para decodificar y medir audio.
   párrafos ya generados.
 - **E04-REQ-12.1 — Reanudar:** CUANDO se repite la orden tras ese fallo, `mcc` debe pedir solo los párrafos que faltan.
 - **E04-REQ-12.2 — Error claro:** SI ElevenLabs no responde o rechaza la clave, ENTONCES `mcc` debe salir con código 8 e
-  indicar si vale la pena repetir.
+  indicar si vale la pena repetir: lo que pudo cobrarse no (decisión de la PO, 2026-12-24: lo que pudo cobrarse no se
+  reintenta).
 - **E04-REQ-12.3 — Sitio donde guardar:** SI la caché no admite escritura, ENTONCES `mcc` debe parar antes de pagar.
 - **INV-5.9 — Guardado no cuesta:** CUANDO todos los párrafos están guardados, `mcc` debe terminar sin pedir concesión.
 - **INV-13 — Proyectos aislados:** `mcc` nunca debe escribir en un proyecto distinto del indicado en la orden.
@@ -90,7 +91,7 @@ Binding invariants:
 | E04-REQ-02.8, 02.9 | Sin `voice`; voz desconocida; párrafo sin punto final | Código 3 y el campo | Test de CLI por caso |
 | E04-REQ-02.10 | `script` a `production` sin guion, con uno roto y con uno válido | Rechazo, rechazo y paso | Test de CLI |
 | E04-REQ-12, 12.1 | El servidor falla en el tercer párrafo de cinco; se repite | Dos guardados; después, tres peticiones | Test de integración |
-| E04-REQ-12.2 | 401, 503 y tiempo agotado | Código 8; `retryable` en `false`, `true` y `true` | Test por caso |
+| E04-REQ-12.2 | 401, 503 y tiempo agotado | Código 8; `retryable` en `false`, `false` y `false` (decisión de la PO, 2026-12-24: lo que pudo cobrarse no se reintenta) | Test por caso |
 | E04-REQ-12.3 | Caché de solo lectura | Error sin reserva ni petición | Test de integración |
 | INV-2 | Todo lo escrito y registrado | Ningún valor de credencial | Test que lo busca |
 | INV-13 | Vídeo de A con `--project B` | Código 4, sin cambios | Test de CLI |
@@ -129,7 +130,8 @@ Verify: Repetir una voz de `cache-voz/` gasta 0 créditos y no llama al proveedo
   fachada de `workspace` gana una forma de localizar la carpeta de un vídeo del proyecto indicado.
 - Assumption: se admiten las voces Tony y Fernando. Una voz nueva se rechaza: su visto bueno es de Miguel (PRD).
 - Assumption: `mcc voice take` pide `--execute` también si todo está guardado. Así la regla de AD-4 no depende de la caché.
-- Assumption: un 5xx o un tiempo agotado cuentan como gastados, según la historia 3, aunque se pueda repetir.
+- Assumption: un 5xx o un tiempo agotado cuentan como gastados, según la historia 3, y por eso no se repiten solos
+  (decisión de la PO, 2026-12-24: lo que pudo cobrarse no se reintenta).
 - Assumption: la prueba `valid_script` valida el archivo en ese momento. No guarda una nota aparte.
 - Assumption: `duration_s` conserva el redondeo actual: fin del audio más 0,3 s, con dos decimales.
 - La dependencia de `3.3` viene del orden de épicas del PRD; ningún requisito de esta historia usa el cerebro. Si E03 se

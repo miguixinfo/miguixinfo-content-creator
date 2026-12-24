@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "PhraseModel": {
+      "additionalProperties": false,
+      "properties": {
+        "index": {
+          "minimum": 0,
+          "title": "Index",
+          "type": "integer"
+        },
+        "start_s": {
+          "minimum": 0,
+          "title": "Start S",
+          "type": "number"
+        },
+        "end_s": {
+          "minimum": 0,
+          "title": "End S",
+          "type": "number"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "paragraph": {
+          "minimum": 0,
+          "title": "Paragraph",
+          "type": "integer"
+        },
+        "word_offsets_s": {
+          "items": {
+            "type": "number"
+          },
+          "minItems": 1,
+          "title": "Word Offsets S",
+          "type": "array"
+        }
+      },
+      "required": [
+        "index",
+        "start_s",
+        "end_s",
+        "text",
+        "paragraph",
+        "word_offsets_s"
+      ],
+      "title": "PhraseModel",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`voice/timings.json` of a video.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "phrase_split": {
+      "const": "v1",
+      "title": "Phrase Split",
+      "type": "string"
+    },
+    "duration_s": {
+      "minimum": 0,
+      "title": "Duration S",
+      "type": "number"
+    },
+    "phrases": {
+      "items": {
+        "$ref": "#/$defs/PhraseModel"
+      },
+      "minItems": 1,
+      "title": "Phrases",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "phrase_split",
+    "duration_s",
+    "phrases"
+  ],
+  "title": "TimingsModel",
+  "type": "object"
+}

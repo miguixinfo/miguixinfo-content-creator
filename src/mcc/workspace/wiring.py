@@ -63,6 +63,7 @@ from mcc.workspace.application.videos import (
     EvidenceCheck,
     Fact,
     RecordedEvidence,
+    ScriptProof,
     Videos,
     check_videos,
 )
@@ -102,9 +103,11 @@ __all__ = [
     "read_yaml",
     "register_render",
     "repository_brain",
+    "shared_folder",
     "spending_limit",
     "video_approval",
     "video_commands",
+    "video_folder",
     "write_yaml",
 ]
 
@@ -216,14 +219,20 @@ def _permissions() -> Permissions:
     return Permissions(_projects(), FileEventLog, _new_event_id, _now)
 
 
-def _evidence() -> EvidenceCheck:
+def _evidence(valid_script: ScriptProof | None) -> EvidenceCheck:
     # E04 and E07 connect their proofs here.
-    return RecordedEvidence()
+    return RecordedEvidence(valid_script)
 
 
-def _videos() -> Videos:
+def _videos(valid_script: ScriptProof | None = None) -> Videos:
     return Videos(
-        _projects(), FileEventLog, _evidence(), _new_video_id, _new_event_id, _now, _today
+        _projects(),
+        FileEventLog,
+        _evidence(valid_script),
+        _new_video_id,
+        _new_event_id,
+        _now,
+        _today,
     )
 
 
@@ -287,7 +296,27 @@ def asset_commands() -> typer.Typer:
     return asset_app(resolve)
 
 
-def video_commands() -> typer.Typer:
+def video_folder(project_id: str, video_id: str) -> str:
+    """The folder of a video of this project, read only."""
+    return _videos().folder(project_id, video_id)
+
+
+def shared_folder(project_id: str, name: str, *, writes: bool) -> str:
+    """`shared/<name>` of the store, which every project reads and adds to.
+
+    Asked in the name of a project, which has to exist. Only the voice cache is there.
+    """
+    if name != "voice-cache":
+        raise ValueError("no such shared folder")
+    projects = _projects()
+    manifests, _ = projects.open_project(project_id, writes)
+    projects.snapshot(manifests.project(project_id), project_id)
+    return str(Path(manifests.root().path("shared")) / name)
+
+
+def video_commands(valid_script: ScriptProof) -> typer.Typer:
+    """`valid_script` comes from the module that knows what a script is."""
+
     def create(order: Order, new: NewVideo) -> CommandResult:
         return _videos().create(order, new)
 
@@ -295,7 +324,7 @@ def video_commands() -> typer.Typer:
         return _videos().show(project_id, video_id)
 
     def transition(order: Order, video_id: str, target: VideoStatus) -> CommandResult:
-        return _videos().transition(order, video_id, target)
+        return _videos(valid_script).transition(order, video_id, target)
 
     def add_fact(order: Order, video_id: str, fact: Fact) -> CommandResult:
         return _videos().add_fact(order, video_id, fact)

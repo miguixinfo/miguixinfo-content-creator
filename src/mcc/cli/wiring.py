@@ -26,6 +26,7 @@ from mcc.shared.wiring import (
     project_root,
     serialize_envelope,
 )
+from mcc.voice import wiring as voice
 from mcc.workspace import wiring as workspace
 
 
@@ -50,7 +51,8 @@ def create_app() -> typer.Typer:
             "index": workspace.index_commands(),
             "migrate": migration.migrate_commands(project_root),
             "project": workspace.project_commands(),
-            "video": workspace.video_commands(),
+            "script": voice.script_commands(),
+            "video": workspace.video_commands(voice.script_is_valid),
         },
     )
     return app
@@ -66,6 +68,7 @@ def _module_documents() -> tuple[SchemaDocument, ...]:
         *workspace.contract_documents(),
         *brain.contract_documents(),
         *integrations.contract_documents(),
+        *voice.contract_documents(),
     )
 
 

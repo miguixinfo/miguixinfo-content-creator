@@ -509,6 +509,25 @@ Con esas cifras se ajusta la espera de AD-14.
   - Dependencias nuevas: httpx 0.29.0 (BSD-3-Clause) y keyring 25.7.0 (MIT).
 
 
+- 2026-12-24 — Historia 4.4, pasos 1 a 3: guion, caché y tiempos (`mcc.media` y `mcc voice take` van en una segunda PR;
+  lo añadido a contracts-outline.md está pendiente de que el arquitecto lo confirme):
+  - La PO resuelve lo pendiente de E04-REQ-12.2: `retryable` es `false` para 401, 503 y tiempo agotado, porque lo que
+    pudo cobrarse no se reintenta. La historia queda corregida.
+  - La caché es **común a los proyectos** (`shared/voice-cache/`, AD-16 y AD-29): un proyecto reutiliza lo que pagó
+    otro y ninguno escribe en la carpeta de otro. Guarda la respuesta entera; como no guarda la petición, lo que se
+    comprueba al leer es que las letras de `alignment` sean el texto. Una entrada no se sustituye nunca.
+  - **Sin comprobar:** no se ha abierto ningún archivo de `cache-voz/` (solo se han listado sus nombres), así que no
+    consta que las entradas antiguas tengan esa forma. Si no la tienen, la orden para sin pagar.
+  - Comprobación de claves (2026-12-24, solo lectura): las de los guiones 20, 21 y 22 están en `cache-voz/`, con los
+    párrafos de la toma única unidos por un espacio. Las de 10, 11 y 12 no se han podido calcular: el identificador de
+    la voz de Tony no está en el repositorio. Hace falta antes de `mcc voice take`, junto con la tabla de nombre a
+    identificador (Fernando: `dlGxemPxFMTY7iXagmOj`).
+  - **E04-REQ-02.6 sin demostrar:** los tiempos se calculan con las reglas documentadas (corte `v1`, desplazamiento de
+    cada palabra desde el inicio de su frase, `duration_s`), no contra `voz.py`, que no se ha leído; tampoco hay un
+    `tiempos.json` guardado con el que comparar. Falta el test de caracterización contra el cálculo antiguo, y saber si
+    con varias tomas añade una pausa entre párrafos.
+  - `aspect` es `9:16` o `16:9`, como en `video.json`, y no `1080x1920`. La voz se nombra en `voice_ref` por su nombre.
+
 ### SP-14 — ElevenLabs con httpx a través del proxy de la nube (2026-12-24)
 
 **Alcance:** una sesión de nube del entorno que inyecta la clave; dos llamadas de pago con la voz Fernando Martínez

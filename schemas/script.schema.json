@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "VoiceModel": {
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "const": "elevenlabs",
+          "title": "Provider",
+          "type": "string"
+        },
+        "voice_ref": {
+          "enum": [
+            "fernando",
+            "tony"
+          ],
+          "title": "Voice Ref",
+          "type": "string"
+        },
+        "model": {
+          "pattern": "^[a-z0-9_]{1,64}$",
+          "title": "Model",
+          "type": "string"
+        },
+        "settings": {
+          "anyOf": [
+            {
+              "maxProperties": 20,
+              "minProperties": 1,
+              "patternProperties": {
+                "^[a-z_]{1,40}$": {
+                  "type": [
+                    "boolean",
+                    "integer",
+                    "number"
+                  ]
+                }
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Settings"
+        },
+        "speed": {
+          "anyOf": [
+            {
+              "maximum": 1.2,
+              "minimum": 0.7,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Speed"
+        },
+        "seed": {
+          "anyOf": [
+            {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Seed"
+        },
+        "single_take": {
+          "default": false,
+          "title": "Single Take",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "provider",
+        "voice_ref",
+        "model"
+      ],
+      "title": "VoiceModel",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`script.json` of a video.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "title": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "paragraphs": {
+      "items": {
+        "maxLength": 5000,
+        "minLength": 1,
+        "pattern": "[.?!:,]$",
+        "type": "string"
+      },
+      "maxItems": 200,
+      "minItems": 1,
+      "title": "Paragraphs",
+      "type": "array"
+    },
+    "voice": {
+      "$ref": "#/$defs/VoiceModel"
+    },
+    "phrase_split": {
+      "const": "v1",
+      "default": "v1",
+      "title": "Phrase Split",
+      "type": "string"
+    },
+    "engine": {
+      "const": "v1",
+      "default": "v1",
+      "title": "Engine",
+      "type": "string"
+    },
+    "pieces": {
+      "items": {
+        "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$",
+        "type": "string"
+      },
+      "maxItems": 50,
+      "title": "Pieces",
+      "type": "array"
+    },
+    "sources": {
+      "items": {
+        "maxLength": 2000,
+        "pattern": "^https?://[^\\s]+$",
+        "type": "string"
+      },
+      "maxItems": 50,
+      "title": "Sources",
+      "type": "array"
+    },
+    "aspect": {
+      "default": "9:16",
+      "enum": [
+        "9:16",
+        "16:9"
+      ],
+      "title": "Aspect",
+      "type": "string"
+    },
+    "fps": {
+      "default": 30,
+      "maximum": 60,
+      "minimum": 1,
+      "title": "Fps",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "schema_version",
+    "title",
+    "paragraphs",
+    "voice"
+  ],
+  "title": "ScriptModel",
+  "type": "object"
+}

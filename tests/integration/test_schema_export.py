@@ -18,8 +18,10 @@ FILES = [
     "event.schema.json",
     "knowledge-card.schema.json",
     "project.schema.json",
+    "script.schema.json",
     "spend-entry.schema.json",
     "store.schema.json",
+    "timings.schema.json",
     "video.schema.json",
 ]
 

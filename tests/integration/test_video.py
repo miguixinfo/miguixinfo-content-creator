@@ -64,13 +64,13 @@ def steps_of(kind: str) -> dict[tuple[str, str], str | None]:
 class _Proven:
     """Every condition holds, as the epics that own them will one day say."""
 
-    def proven(self, evidence: str, video: object) -> bool:
+    def proven(self, evidence: str, video: object, folder: str) -> bool:
         return True
 
 
 @pytest.fixture
 def proven(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(wiring, "_evidence", _Proven)
+    monkeypatch.setattr(wiring, "_evidence", lambda valid_script: _Proven())
 
 
 def project(m: Machine, project_id: str = "uno", kind: str = "generated") -> Path:

@@ -147,6 +147,12 @@
     },
     "PROVIDER_UNAVAILABLE": {
       "exit_code": 8
+    },
+    "SCRIPT_INVALID": {
+      "exit_code": 3
+    },
+    "VOICE_CACHE_INVALID": {
+      "exit_code": 3
     }
   }
 }

@@ -368,6 +368,33 @@ opciones (si no, código 2). Devuelve `data.changed`, `data.learning_id`, `data.
 hoy hace `velocidad_eleven`. No se normalizan números: `1` y `1.0` dan claves distintas en JSON, y las guardadas
 dependen de ello.
 
+Historia 4.4. El esquema es estricto (`schemas/script.schema.json`): sin campos desconocidos ni repetidos, hasta
+256 KiB, sin caracteres de control ni nada con forma de credencial.
+
+| Campo | Valor |
+|---|---|
+| `schema_version` | `1` |
+| `title` | 1 a 200 caracteres |
+| `paragraphs[]` | 1 a 200, de hasta 5.000 caracteres, sin espacios en los extremos, con alguna frase y terminados en `.?!:,` |
+| `voice.provider`, `voice_ref`, `model` | `elevenlabs`; `fernando` o `tony`; el modelo. Obligatorios |
+| `voice.settings`, `speed`, `seed`, `single_take` | Opcionales. `settings` no vacío y sin `speed`; `speed` de 0,7 a 1,2; `single_take` `false` |
+| `phrase_split`, `engine` | `v1` |
+| `pieces[]`, `sources[]` | Nombres (nunca rutas) y direcciones `http(s)`; vacías |
+| `aspect`, `fps` | `9:16` (o `16:9`); `30` |
+
+En una sola toma el texto son los párrafos unidos por un espacio (hasta 10.000 caracteres) y esa unión entra en la
+clave.
+
+`mcc script validate <video_id> --project <p>` no escribe nada: `data.video_id`, `path`, `paragraphs`, `characters`,
+`voice` y `single_take`. Si falla, `SCRIPT_INVALID` (3) con `details.path`, `details.field` (JSON Pointer; vacío si es
+todo el archivo) y `details.errors[]` (`pointer`, `reason`; hasta 20). `video transition … production` desde `script`
+vuelve a leer el guion en ese momento y, si no vale, `EVIDENCE_MISSING` (`valid_script`).
+
+**Caché de voz** (AD-16), `shared/voice-cache/<voz>-<clave>.json`, común a todos los proyectos: la respuesta entera del
+proveedor, tal como llegó. Vale si es un archivo corriente (sin enlaces) de hasta 32 MiB con audio y un `alignment` de
+una letra por elemento, tiempos que no retroceden ni se solapan y letras iguales al texto pedido; si no,
+`VOICE_CACHE_INVALID` (3) y no se toca. Solo se añade.
+
 **`timings.json`**
 
 ```json
@@ -383,6 +410,10 @@ dependen de ello.
 ```
 
 El ensamblador del motor v1 produce `[start_s, end_s, text, paragraph, word_offsets_s]` y `FIN = duration_s`.
+
+`index` y `paragraph` cuentan desde 0; `start_s`, `end_s` y `word_offsets_s` (desde el inicio de la frase) con 3
+decimales; `duration_s`, fin del audio más 0,3 s con 2. Claves ordenadas y sangría de 2. Con varias tomas, cada párrafo
+empieza donde acaba el audio anterior.
 
 **`voice/review.json`**: `take`, `seed`, `verdict` (`clean` o `review`), `findings[]` (`phrase`, `kind`: `mismatch` o
 `slow_word`, `heard[]`, `at_s`), `reviewer`, `model_sha256`.
