@@ -8,10 +8,13 @@ from decimal import Decimal
 import typer
 
 from mcc.integrations.adapters.inbound.commands import budget_app
+from mcc.integrations.adapters.outbound.keychain import read_keychain
 from mcc.integrations.adapters.outbound.ledger import project_ledger, spend_schema
+from mcc.integrations.application.credentials import CredentialResolver
 from mcc.integrations.application.gate import BudgetGrant, Gate
+from mcc.integrations.domain.credentials import Credential
 from mcc.shared.api import Actor, CommandResult, SchemaDocument, WarningInfo
-from mcc.workspace.api import note_change
+from mcc.workspace.api import credentials_mode, note_change
 
 _ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
@@ -28,6 +31,10 @@ def _new_id(prefix: str) -> str:
 
 def _gate() -> Gate:
     return Gate(project_ledger, _now, _new_id, note_change)
+
+
+def resolve_credential(ref: str) -> Credential:
+    return CredentialResolver(os.environ, read_keychain, credentials_mode).resolve(ref)
 
 
 def reserve_budget(

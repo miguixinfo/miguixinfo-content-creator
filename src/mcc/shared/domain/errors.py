@@ -16,6 +16,7 @@ EXIT_NOT_FOUND: Final = 4
 EXIT_CONFLICT: Final = 5
 EXIT_UNAUTHORIZED: Final = 6
 EXIT_ENVIRONMENT: Final = 7
+EXIT_EXTERNAL: Final = 8
 
 EXIT_MEANINGS: Final[Mapping[int, str]] = {
     EXIT_OK: "Correcto, también cuando no había nada que hacer",
@@ -26,7 +27,7 @@ EXIT_MEANINGS: Final[Mapping[int, str]] = {
     EXIT_CONFLICT: "Conflicto: revisión, transición, sincronización o ejecutor",
     EXIT_UNAUTHORIZED: "Falta autorización o presupuesto",
     EXIT_ENVIRONMENT: "Falta una herramienta o el sitio no es el adecuado",
-    8: "Falló un servicio externo",
+    EXIT_EXTERNAL: "Falló un servicio externo",
     9: "Resultado externo desconocido",
 }
 
@@ -72,6 +73,9 @@ BUDGET_REQUIRED: Final = "BUDGET_REQUIRED"
 SPENDING_BLOCKED: Final = "SPENDING_BLOCKED"
 GRANT_REJECTED: Final = "GRANT_REJECTED"
 QUOTE_NOT_FOUND: Final = "QUOTE_NOT_FOUND"
+CREDENTIAL_MISSING: Final = "CREDENTIAL_MISSING"
+AUTH_REJECTED: Final = "AUTH_REJECTED"
+PROVIDER_UNAVAILABLE: Final = "PROVIDER_UNAVAILABLE"
 
 
 @dataclass(frozen=True)
@@ -123,6 +127,9 @@ CATALOG: Final = (
     CatalogEntry(SPENDING_BLOCKED, EXIT_UNAUTHORIZED),
     CatalogEntry(GRANT_REJECTED, EXIT_UNAUTHORIZED),
     CatalogEntry(QUOTE_NOT_FOUND, EXIT_NOT_FOUND),
+    CatalogEntry(CREDENTIAL_MISSING, EXIT_INVALID),
+    CatalogEntry(AUTH_REJECTED, EXIT_EXTERNAL),
+    CatalogEntry(PROVIDER_UNAVAILABLE, EXIT_EXTERNAL),
 )
 
 

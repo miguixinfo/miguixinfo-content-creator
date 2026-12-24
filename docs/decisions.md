@@ -475,6 +475,38 @@ Con esas cifras se ajusta la espera de AD-14.
     como 1 crédito es por exceso.
   - Códigos que la historia no listaba: `SPENDING_BLOCKED` y `GRANT_REJECTED` (6). `mcc.workspace.api.ProjectChange`
     admite `source`.
+- 2026-12-24 — Historia 4.3, pasos 3 y 4: credenciales y voz (lo añadido a contracts-outline.md está pendiente de que
+  el arquitecto lo confirme):
+  - `mcc.integrations.api.resolve_credential(ref)` devuelve `Secret` o `ProxyInjected`, en el orden de AD-10:
+    `MCC_SECRET_<REF>`, llavero (servicio `mcc`, cuenta `<REF>`) y modo proxy. Una variable vacía no cuenta. Los
+    espacios de los extremos se quitan; un valor que una cabecera no admite es `CREDENTIAL_MISSING` sin repetirlo.
+    `keyring` es opcional: sin librería, sin llavero o con él bloqueado, es como si no hubiera entrada.
+  - `Secret` no se muestra, copia ni serializa. En modo proxy el resultado lleva el aviso `CREDENTIAL_PROXY`.
+  - `mcc.voice.api.speak` hace, por este orden: validar, resolver la credencial, estimar, reservar, `use` justo antes
+    de enviar, llamar una vez y cerrar. No hay orden de la CLI ni `--dry-run`, y no escribe audio: llegan con la
+    historia 4, que guarda `Speech.audio` y `Speech.body` (la respuesta entera).
+  - Se libera la reserva solo si el proveedor no recibió la petición (fallo al conectar, al resolver el nombre, en el
+    túnel del proxy o esperando conexión) o la rechazó: 400, 401, 402, 403, 404, 413, 422 y 429. Si aun así trae
+    `character-cost` mayor que cero, se liquida con él.
+  - Todo lo demás cuenta lo reservado (`assumed`) y no se repite solo: otros códigos (también 3xx, que no se siguen,
+    408, 409 y 5xx), cortes y tiempos agotados tras conectar, respuestas enormes o que no son una voz. Si en un fallo
+    llega un `character-cost` válido mayor que lo reservado, se liquida con él y se avisa del exceso en el error
+    (`SPEND_OVERRUN`). Si algo queda contado, `retryable` es `false`, porque un agente que repitiera con otro
+    `request_id` pagaría dos veces; solo es `true` al no poder conectar y con un 429 sin coste.
+  - **Pendiente de que el arquitecto lo confirme:** E04-REQ-12.2 (historia 4) pide `retryable` `true` para un 503 y un
+    tiempo agotado. No se cumple así: ambos quedan contados. Hay que ajustar ese criterio antes de la historia 4.
+  - Sin `character-cost` válida, el audio se entrega y cuenta lo reservado. Si no se puede cerrar la reserva, el audio
+    también se entrega, con `SPEND_NOT_SETTLED`, y la reserva sigue contando.
+  - De un rechazo solo se repite `detail.status` si es un código conocido; el mensaje y las cabeceras del proveedor
+    no. Un 401 o 403 con `quota_exceeded` o `missing_permissions` lo dice en el mensaje en vez de dar la credencial por
+    mala; el código de error sigue siendo `AUTH_REJECTED` y la reserva se libera igual.
+  - El destino es fijo (`https://api.elevenlabs.io`), la voz solo admite letras, números, `_` y `-`, y el texto
+    admite hasta 10.000 caracteres. Tiempos: 10 s para conectar, 120 s sin datos, 30 s para enviar y 300 s en total (conexión, cabeceras y
+    cuerpo; al vencer se cierra el *socket*);
+    respuesta de hasta 32 MiB.
+  - La prueba de «Test de CLI» de INV-2 e INV-5 usa una orden de prueba montada sobre `mcc`, porque `mcc voice take`
+    es de la historia 4.
+  - Dependencias nuevas: httpx 0.29.0 (BSD-3-Clause) y keyring 25.7.0 (MIT).
 
 
 ### SP-14 — ElevenLabs con httpx a través del proxy de la nube (2026-12-24)
