@@ -9,7 +9,7 @@ from mcc.workspace.application.documents import TextStore
 from mcc.workspace.application.measurements import MeasuredVideo, MetricsFile, ProjectVideos
 from mcc.workspace.application.profiles import LinkedAccount, ProjectProfile
 from mcc.workspace.application.projects import Written, sync_warnings
-from mcc.workspace.application.status import SendStatus
+from mcc.workspace.application.status import ProjectChange, SendStatus
 from mcc.workspace.domain.approval import ApprovalRefusal, RenderKind, VideoApproval
 from mcc.workspace.domain.permissions import PublishingApproval, Refusal, SpendingLimit
 from mcc.workspace.domain.project import SendBlock
@@ -17,6 +17,7 @@ from mcc.workspace.wiring import (
     DuplicateKey,
     brain_folder,
     can_send,
+    note_change,
     project_ids,
     project_profile,
     project_videos,
@@ -35,6 +36,7 @@ __all__ = [
     "LinkedAccount",
     "MeasuredVideo",
     "MetricsFile",
+    "ProjectChange",
     "ProjectProfile",
     "ProjectVideos",
     "PublishingApproval",
@@ -48,6 +50,7 @@ __all__ = [
     "Written",
     "brain_folder",
     "can_send",
+    "note_change",
     "project_ids",
     "project_profile",
     "project_videos",

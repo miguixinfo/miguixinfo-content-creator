@@ -130,7 +130,7 @@ class NewCards:
             "card": {
                 "type": new.card_type.value,
                 "name": card.name,
-                "status": card.status,
+                "status": card.effective_status,
                 "updated": card.updated.isoformat(),
                 "summary": card.summary,
                 "path": path,

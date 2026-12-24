@@ -72,6 +72,7 @@ def read_card(
         parsed.body,
         parsed.first_body_line,
         _summary_line(parsed.text),
+        tuple(header.get("evidence") or ()),
     )
 
 

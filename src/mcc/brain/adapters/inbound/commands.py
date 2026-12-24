@@ -6,11 +6,12 @@ from typing import Annotated
 
 import typer
 
+from mcc.brain.application.grade import Comparison, GradeOrder
 from mcc.brain.application.new_card import NewCard
 from mcc.brain.domain.cards import GENERAL_TYPES, PROJECT_TYPES, CardType
 from mcc.brain.domain.compare import Metric
 from mcc.brain.domain.context import DEFAULT_LIMIT, MAX_LIMIT
-from mcc.shared.api import CommandResult
+from mcc.shared.api import Actor, CommandResult
 
 Project = Annotated[str | None, typer.Option("--project", help="Fichas de un proyecto.")]
 General = Annotated[bool, typer.Option("--general", help="Fichas generales, en brain/.")]
@@ -19,6 +20,13 @@ General = Annotated[bool, typer.Option("--general", help="Fichas generales, en b
 class Field(StrEnum):
     FORMAT = "format"
     HOOK = "hook"
+
+
+class Grade(StrEnum):
+    UNTRIED = "hipotesis"
+    INDICIO = "indicio"
+    PROVEN = "probado"
+    DISCARDED = "descartado"
 
 
 class Length(StrEnum):
@@ -31,6 +39,7 @@ def brain_app(
     index: Callable[[str | None, bool], CommandResult],
     context: Callable[[str, str | None, int, str | None], CommandResult],
     compare: Callable[[str, str, str, str | None, str | None], CommandResult],
+    grade: Callable[[GradeOrder], CommandResult],
 ) -> typer.Typer:
     app = typer.Typer(rich_markup_mode=None, help="Fichas de conocimiento.")
 
@@ -124,6 +133,47 @@ def brain_app(
         """
         length = None if length_class is None else length_class.value
         return compare(project, field.value, metric.value, platform, length)
+
+    @app.command("grade")
+    def grade_command(
+        context: typer.Context,
+        learning_id: Annotated[str, typer.Argument(help="Aprendizaje, sin `.md`.")],
+        project: Annotated[str, typer.Option("--project", help="Proyecto del aprendizaje.")],
+        target: Annotated[Grade, typer.Option("--to", help="Grado al que pasa.")],
+        field: Annotated[Field | None, typer.Option("--field", help="Qué se compara.")] = None,
+        better: Annotated[str | None, typer.Option("--better", help="Opción defendida.")] = None,
+        than: Annotated[str | None, typer.Option("--than", help="La otra opción.")] = None,
+        length_class: Annotated[
+            Length | None, typer.Option("--length-class", help="Tipo de vídeo.")
+        ] = None,
+        metric: Annotated[Metric, typer.Option("--metric", help="Métrica.")] = Metric.VIEWS,
+        reason: Annotated[
+            str | None, typer.Option("--reason", help="Motivo; obligatorio a hipotesis.")
+        ] = None,
+        actor: Annotated[
+            Actor, typer.Option("--actor", help="Quién pide el cambio.")
+        ] = Actor.AGENT,
+        dry_run: Annotated[
+            bool, typer.Option("--dry-run", help="Muestra el cambio sin escribir.")
+        ] = False,
+    ) -> CommandResult:
+        """Cambia el grado de un aprendizaje solo si los vídeos del proyecto lo justifican."""
+        comparison = None
+        if target == Grade.UNTRIED:
+            if reason is None or not reason.strip():
+                raise typer.BadParameter("--to hipotesis needs --reason.")
+        else:
+            if field is None or length_class is None or better is None or than is None:
+                raise typer.BadParameter("Needs --field, --better, --than and --length-class.")
+            if not better.strip() or not than.strip() or better == than:
+                raise typer.BadParameter("--better and --than are two different options.")
+            comparison = Comparison(field.value, better, than, length_class.value, metric.value)
+        request_id = context.find_root().obj
+        assert isinstance(request_id, str)  # the runner leaves the one of the envelope
+        order = GradeOrder(
+            project, learning_id, target.value, comparison, reason, actor, request_id, dry_run
+        )
+        return grade(order)
 
     return app
 

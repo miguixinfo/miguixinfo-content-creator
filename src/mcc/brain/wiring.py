@@ -12,11 +12,12 @@ from mcc.brain.adapters.outbound.folders import Folders
 from mcc.brain.application.adopt_card import AdoptCard
 from mcc.brain.application.compare import CompareVideos
 from mcc.brain.application.context import ProjectContext
+from mcc.brain.application.grade import GradeLearning, GradeOrder
 from mcc.brain.application.index_cards import IndexCards
 from mcc.brain.application.new_card import NewCard, NewCards
 from mcc.brain.domain.cards import AdoptedCard, CardSeed
 from mcc.shared.api import CommandResult, SchemaDocument
-from mcc.workspace.api import project_ids, project_profile, project_videos
+from mcc.workspace.api import note_change, project_ids, project_profile, project_videos
 
 __all__ = [
     "adopt_card",
@@ -69,7 +70,13 @@ def brain_commands(repository: Callable[[], Path]) -> typer.Typer:
         order = CompareVideos(project_videos, _now)
         return order.compare(project_id, field, metric, platform, length_class)
 
-    return brain_app(new, index, context, compare)
+    def grade(order: GradeOrder) -> CommandResult:
+        use_case = GradeLearning(
+            Folders(repository), CardFiles(), _today, _now, project_videos, note_change
+        )
+        return use_case.grade(order)
+
+    return brain_app(new, index, context, compare, grade)
 
 
 def contract_documents() -> tuple[SchemaDocument, ...]:

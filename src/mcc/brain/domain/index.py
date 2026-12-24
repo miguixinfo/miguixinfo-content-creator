@@ -66,13 +66,15 @@ def cell(text: str) -> str:
 def row(entry: Entry) -> str:
     card = entry.card
     marks = ["revisar"] if entry.stale else []
+    if card.effective_status != card.status:
+        marks.append(f"declarado {card.status}, sin pruebas")
     if entry.estimates:
         word = "línea" if len(entry.estimates) == 1 else "líneas"
         marks.append(f"estimación ({word} {', '.join(map(str, entry.estimates))})")
     cells = (
         card.card_type.value,
         f"[{cell(card.name)}]({entry.file})",
-        card.status,
+        card.effective_status,
         card.updated.isoformat(),
         cell(card.summary),
         "; ".join(marks),

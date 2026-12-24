@@ -21,6 +21,7 @@ from pydantic import (
 
 from mcc.brain.application.cards import BadCard, Parsed
 from mcc.brain.domain.cards import STATES
+from mcc.brain.domain.compare import MAX_VALUE
 from mcc.shared.api import SchemaDocument, looks_secret
 from mcc.workspace.api import DuplicateKey, read_yaml, write_yaml
 
@@ -66,6 +67,44 @@ class LegacyModel(_Strict):
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
+_Grade = Literal["hipotesis", "indicio", "probado", "descartado"]
+
+
+class SideModel(_Strict):
+    """What one option measured."""
+
+    value: Summary
+    median: float = Field(ge=0, le=MAX_VALUE, allow_inf_nan=False)
+    count: int = Field(ge=1)
+    videos: list[str]
+
+
+class BatchModel(_Strict):
+    """The videos that are not in the proof of `indicio`."""
+
+    better: SideModel
+    than: SideModel
+
+
+class EvidenceModel(_Strict):
+    """One change of the grade of a learning; one that goes back to `hipotesis` has no figures."""
+
+    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    from_status: _Grade = Field(alias="from")
+    to: _Grade
+    actor: Literal["agent", "owner", "schedule", "migration"]
+    reason: Summary | None = None
+    project_id: str
+    platform: str | None = None
+    niche: str | None = None
+    field: Literal["format", "hook"] | None = None
+    metric: str | None = None
+    length_class: Literal["short", "largo"] | None = None
+    better: SideModel | None = None
+    than: SideModel | None = None
+    new: BatchModel | None = None
+
+
 class CardModel(_Strict):
     """The header of a knowledge card."""
 
@@ -77,6 +116,7 @@ class CardModel(_Strict):
     expires_after_days: int | None = Field(default=None, ge=1)
     scope: ScopeModel | None = None
     legacy: LegacyModel | None = None
+    evidence: list[EvidenceModel] | None = None
 
 
 class CardFiles:

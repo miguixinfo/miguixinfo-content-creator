@@ -41,12 +41,44 @@ class SendStatus:
 
 
 @dataclass(frozen=True)
+class ProjectChange:
+    """A change made by another module in a project, for its history."""
+
+    type: str
+    subject_id: str
+    from_state: str
+    to_state: str
+    actor: Actor
+    request_id: str
+    reason: str | None = None
+
+
+@dataclass(frozen=True)
 class ProjectStatus:
     projects: Projects
     # The history of one project, given its folder.
     events: Callable[[str], EventLog]
     new_event_id: Callable[[], str]
     now: Callable[[], str]
+
+    def note(self, project_id: str, change: ProjectChange) -> tuple[WarningInfo, ...]:
+        """Add the event of a change that is already written; a lost one is a warning."""
+        manifests, settings = self.projects.open_project(project_id, writes=True)
+        host_id = settings[HOST_ID].value
+        assert host_id is not None  # the store was opened to write
+        event = Event(
+            event_id=self.new_event_id(),
+            at=self.now(),
+            host_id=host_id,
+            actor=change.actor,
+            type=change.type,
+            subject_id=change.subject_id,
+            from_state=change.from_state,
+            to_state=change.to_state,
+            request_id=change.request_id,
+            reason=change.reason,
+        )
+        return record(self.events(manifests.project(project_id).path("")), event)
 
     def change(
         self, project_id: str, target: Status, actor: Actor, request_id: str, dry_run: bool

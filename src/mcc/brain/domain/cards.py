@@ -7,6 +7,8 @@ from datetime import date
 from enum import StrEnum
 from typing import Any, Final
 
+from mcc.brain.domain.grade import effective_status
+
 
 class CardType(StrEnum):
     METHOD = "method"
@@ -116,6 +118,15 @@ class Card:
     first_body_line: int
     # The line of the header that says the summary.
     summary_line: int = 1
+    # The proofs of the grades of a learning, oldest first.
+    evidence: tuple[Mapping[str, Any], ...] = ()
+
+    @property
+    def effective_status(self) -> str:
+        """What the status is worth: a grade of a learning needs its proof (E03-REQ-10.9)."""
+        if self.card_type != CardType.LEARNING:
+            return self.status
+        return effective_status(self.status, self.scope or {}, self.evidence)
 
 
 def header_problem(
@@ -134,6 +145,8 @@ def header_problem(
     if card_type in EXPIRING and term is not None and term > MAX_TERM_DAYS:
         return "expires_after_days", f"el plazo máximo de este tipo es {MAX_TERM_DAYS} días"
     scope = header.get("scope")
+    if card_type != CardType.LEARNING and header.get("evidence") is not None:
+        return "evidence", "solo lo llevan los aprendizajes"
     if card_type != CardType.LEARNING:
         return None if scope is None else ("scope", "solo lo llevan los aprendizajes")
     if scope is None:

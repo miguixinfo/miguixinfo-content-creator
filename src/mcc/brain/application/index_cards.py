@@ -4,6 +4,7 @@ A card that cannot be read or is not valid is reported and left out; the rest go
 card is ever written, nor is the index of an archived project.
 """
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
@@ -28,6 +29,9 @@ from mcc.workspace.api import TextStore, Written, sync_warnings
 INDEX = "INDEX.md"
 STALE_CARD = "STALE_CARD"
 INDEX_NOT_REFRESHED = "INDEX_NOT_REFRESHED"
+UNBACKED_GRADE = "UNBACKED_GRADE"
+# A path whose every part is an identifier says nothing that its card wrote.
+PLAIN_PATH = re.compile(r"(?:[a-z0-9-]+/)*[a-z0-9-]+(?:\.md)?")
 
 
 @dataclass(frozen=True)
@@ -71,6 +75,11 @@ class IndexCards:
             data["plan"] = {"writes": [path] if outdated else []}
 
         warnings = tuple(stale_warning(entry, base) for entry in entries if entry.stale)
+        warnings += tuple(
+            unbacked_warning(entry, base)
+            for entry in entries
+            if entry.card.effective_status != entry.card.status
+        )
         # An archived project is only listed: time alone must not make the order fail.
         if folder.archived:
             if dry_run:
@@ -203,10 +212,11 @@ def _unknown(name: str, base: str) -> CommandError:
 
 def _item(entry: Entry, base: str) -> dict[str, Any]:
     card = entry.card
-    return {
+    declared = {} if card.effective_status == card.status else {"declared_status": card.status}
+    return declared | {
         "type": card.card_type.value,
         "name": card.name,
-        "status": card.status,
+        "status": card.effective_status,
         "updated": card.updated.isoformat(),
         "summary": card.summary,
         "path": base + entry.file,
@@ -218,6 +228,17 @@ def _item(entry: Entry, base: str) -> dict[str, Any]:
 def _archived_warning(path: str) -> WarningInfo:
     message = f"«{path}» no se ha actualizado: el proyecto está archivado."
     return WarningInfo(INDEX_NOT_REFRESHED, message)
+
+
+def unbacked_warning(entry: Entry, base: str) -> WarningInfo:
+    """E03-REQ-10.9. A name that is no identifier could be any text, so it is not said."""
+    path = base + entry.file
+    what = f"«{path}»" if PLAIN_PATH.fullmatch(path) else f"un aprendizaje de «{base}»"
+    message = (
+        f"El grado de {what} no tiene pruebas que lo sostengan: cuenta como `hipotesis`. "
+        "Cámbialo con `mcc brain grade`."
+    )
+    return WarningInfo(UNBACKED_GRADE, message)
 
 
 def stale_warning(entry: Entry, base: str) -> WarningInfo:

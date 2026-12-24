@@ -400,3 +400,21 @@ Con esas cifras se ajusta la espera de AD-14.
     `measured_by_mcc` con su aviso. Si le falta alguna, se añade detrás. `brain compare` toma, a igual distancia del
     día 7, la primera línea que tiene la métrica: la de `mcc` si la tiene, y si no, la antigua.
   - Las fichas sin nicho quedan fuera (`no_niche`): no se supone que sean del nicho del proyecto.
+
+- 2026-12-24 — Historia 3.5, grados de un aprendizaje (lo añadido a contracts-outline.md está pendiente de que el
+  arquitecto lo confirme):
+  - Las cifras las calcula `mcc` con `brain compare` sobre los vídeos del proyecto, de la red del aprendizaje y del
+    `--length-class` pedido. De la comparación solo cuentan las dos opciones: una tercera con pocos vídeos no impide
+    el cambio; que falte vídeo en una de las dos, sí.
+  - Un grado vale solo si la última prueba lo recoge, es del mismo proyecto, red y nicho que dice la ficha y sus
+    cifras siguen llegando al umbral. Si no, es `hipotesis` en `context`, `index`, `brain new` y `grade`.
+  - `probado` exige 10 vídeos por opción en total y 5 que no estén en la prueba del `indicio`, con ventaja en el total y
+    en esos nuevos. No se mira la fecha del vídeo: «nuevo» es que no estaba en la prueba.
+  - Desde `indicio` o `probado`, tanto `probado` como `descartado` comparan lo mismo que la última prueba; para
+    comparar otra cosa hay que volver antes a `hipotesis`.
+  - Repetir el grado que ya tiene, con la misma comparación, no cambia nada, aunque haya vídeos nuevos.
+  - Un aprendizaje sin red no se puede graduar con datos, ni uno de un nicho distinto del del proyecto.
+  - `--to hipotesis` sobre un grado escrito a mano lo corrige y deja su prueba.
+  - Un proyecto en pausa admite cambios de grado; uno archivado, no.
+  - Al escribir, la cabecera se vuelve a generar: se pierden sus comentarios. `updated` no cambia.
+  - Límite conocido: quien escriba a mano el estado y una prueba coherente a la vez no se detecta.

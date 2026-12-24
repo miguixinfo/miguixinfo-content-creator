@@ -82,7 +82,26 @@ def learning(
     scope += "" if niche is None else f"  niche: {niche}\n"
     scope += "" if platform is None else f"  platform: {platform}\n"
     path = box.brain(project_id) / "learnings" / f"{card_id}.md"
-    return card(path, status=status, extra=scope, **more)
+    proof = "" if status == "hipotesis" else evidence(project_id, status, platform, niche)
+    return card(path, status=status, extra=scope + proof, **more)
+
+
+def evidence(project_id: str, status: str, platform: str | None, niche: str | None) -> str:
+    """A proof that holds the grade, as `brain grade` writes it (E03-REQ-10.9)."""
+
+    def side(value: str, median: int) -> dict[str, Any]:
+        videos = [f"vid_{value}_{number}" for number in range(10)]
+        return {"value": value, "median": median, "count": 10, "videos": videos}
+
+    better, than = side("a", 100 if status == "descartado" else 150), side("b", 100)
+    entry: dict[str, Any] = {"date": "2026-06-01", "from": "hipotesis", "to": status}
+    entry["actor"] = "agent"
+    entry |= {"project_id": project_id, "platform": platform, "niche": niche}
+    entry |= {"better": better, "than": than}
+    if status == "probado":
+        entry["new"] = {"better": better, "than": than}
+    # JSON is YAML too.
+    return f"evidence: {json.dumps([entry])}\n"
 
 
 def knowledge(box: Sandbox) -> None:

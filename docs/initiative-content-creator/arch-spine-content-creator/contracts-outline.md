@@ -285,6 +285,7 @@ Una ficha es un Markdown con cabecera YAML entre dos líneas `---`, de 256 KiB c
 | `updated` | `AAAA-MM-DD`, no futura en UTC |
 | `expires_after_days` | Opcional, desde 1. En redes, herramientas y nichos, 90 como mucho y por defecto |
 | `scope` | Solo aprendizajes: `project_id` (el que guarda la ficha), `platform` y `niche` (o `null`) |
+| `evidence` | Solo aprendizajes: una prueba por cambio de grado, la más antigua primero; la escribe `brain grade` |
 
 Estados: nichos `candidato`, `probando`, `activo`, `descartado`; redes, herramientas, métodos y voz `por-decidir`,
 `en-uso`, `descartada`; aprendizajes `hipotesis`, `indicio`, `probado`, `descartado`. Una ficha nueva nace en el
@@ -334,6 +335,28 @@ ruta si está en kebab-case y sin el motivo, que da `brain index`; de un proyect
 `CARD_INVALID`), `PROJECT_UNREADABLE`, `LEARNING_WITHHELD` y `CONTEXT_TRUNCATED`. Si no se pueden leer un proyecto ajeno
 o alguna de sus cuentas, no sale **ningún** aprendizaje ajeno. Errores: `BRAIN_NOT_FOUND` e `INVALID_IDENTIFIER` (3;
 también un cursor que no es de la consulta, sin repetirlo) y `PROJECT_NOT_FOUND` (4).
+
+`mcc brain grade <learning_id> --project <p> --to <hipotesis|indicio|probado|descartado> [--field <format|hook>
+--better <opción> --than <opción> --length-class <short|largo>] [--metric <m>] [--reason <texto>] [--actor]
+[--dry-run]` (historia 3.5). Solo `--to hipotesis` va sin comparación, y exige `--reason`; los demás exigen las cuatro
+opciones (si no, código 2). Devuelve `data.changed`, `data.learning_id`, `data.path`, `data.from`, `data.status` y
+`data.evidence` (la prueba nueva o `null`); con `--dry-run`, además `data.plan.writes`. Solo cambia `status` y
+`evidence` de la cabecera; el cuerpo queda igual byte a byte.
+
+- Destinos: `hipotesis` → `indicio` o `descartado`; `indicio` → `probado`, `descartado` o `hipotesis`; `probado` →
+  `descartado` o `hipotesis`; `descartado` → `hipotesis`. Otro: `INVALID_TRANSITION` (5) con `details.status` y
+  `details.targets`.
+- Prueba: `date`, `from`, `to`, `actor`, `reason` (si se dio), `project_id`, `platform`, `niche` y, salvo al volver a
+  `hipotesis`, `field`, `metric`, `length_class`, `better` y `than` (`value`, `median`, `count`, `videos[]`). La de
+  `probado` añade `new` (`better`, `than`) con los vídeos que no estaban en la prueba del `indicio`.
+- `THRESHOLD_NOT_MET` (3): `details.reason` es `too_few_videos` (con `missing.better` y `missing.than`),
+  `no_advantage`, `advantage_holds`, `incomplete_data` (con `excluded[]` y `codes[]`), `different_comparison`,
+  `no_platform`, `no_niche` u `other_niche`.
+- Otros errores: `LEARNING_NOT_FOUND` (4), `REVISION_CONFLICT` (5, la ficha cambió durante la orden),
+  `INVALID_TRANSITION` (también en un proyecto archivado) y `CARD_INVALID` (3, también un argumento con forma de
+  credencial). Evento nuevo: `learning.graded` (`subject_id`: el aprendizaje).
+- En `context` e `index`, un grado que la última prueba no sostiene sale como `status: hipotesis`, con
+  `declared_status` y el aviso `UNBACKED_GRADE`.
 
 ## Vídeo generado (E04)
 

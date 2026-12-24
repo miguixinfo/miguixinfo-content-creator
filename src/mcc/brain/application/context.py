@@ -6,14 +6,18 @@ cannot be told (INV-13). The text of a card only goes in its item: never in a wa
 """
 
 import json
-import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
 from mcc.brain.application.cards import CardCodec
-from mcc.brain.application.index_cards import scan_scope, stale_warning
+from mcc.brain.application.index_cards import (
+    PLAIN_PATH,
+    scan_scope,
+    stale_warning,
+    unbacked_warning,
+)
 from mcc.brain.application.new_card import BrainFolders
 from mcc.brain.domain.cards import is_card_id
 from mcc.brain.domain.context import (
@@ -43,8 +47,6 @@ PROJECT_UNREADABLE = "PROJECT_UNREADABLE"
 CONTEXT_TRUNCATED = "CONTEXT_TRUNCATED"
 _LEARNINGS = "learnings"
 _GENERAL, _OWN, _FOREIGN = range(3)
-# A path whose every part is an identifier says nothing that its card wrote.
-_PLAIN_PATH = re.compile(r"(?:[a-z0-9-]+/)*[a-z0-9-]+(?:\.md)?")
 
 _Add = Callable[[Position, Entry, str, str | None], None]
 
@@ -122,6 +124,8 @@ class ProjectContext:
             items.append(item(entry, base, owner, own.niche, platforms))
             if entry.stale:
                 warnings.append(stale_warning(entry, base))
+            if entry.card.effective_status != entry.card.status:
+                warnings.append(unbacked_warning(entry, base))
         next_cursor = None
         lines = [_line(shown_item) for shown_item in items]
         if len(rest) > limit:
@@ -234,7 +238,7 @@ def _broken(failure: CommandError, base: str, owner: str | None) -> WarningInfo:
     be any text: `brain index` tells both.
     """
     path = str((failure.details or {}).get("path", "")).removesuffix("/")
-    plain = path.startswith(base) and _PLAIN_PATH.fullmatch(path.removeprefix(base))
+    plain = path.startswith(base) and PLAIN_PATH.fullmatch(path.removeprefix(base))
     what = f"«{path}»" if plain else f"una ficha o carpeta de «{base}»"
     scope = "--general" if owner is None else f"--project {owner}"
     message = f"No se puede leer {what}. Mira el motivo con `mcc brain index {scope}`."
