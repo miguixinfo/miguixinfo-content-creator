@@ -155,6 +155,11 @@ def repository_brain(repository: str) -> TextStore:
     return TextFolder(folder, FileLocks(checked[STATE_DIR]))
 
 
+def credentials_mode() -> str:
+    """`keychain` or `proxy`, from the settings (AD-10)."""
+    return _value(_workspace().settings({})["credentials_mode"])
+
+
 def project_profile(project_id: str) -> ProjectProfile:
     """The niche and accounts of a project, read only."""
     return Profiles(_projects()).profile(project_id)

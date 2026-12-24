@@ -418,6 +418,16 @@ y `remaining`; `assumed` y `overrun` del mes y `stale_reservations`), `quotes[]`
 `blocked` o `problems`, `remaining` es 0. Avisos: `LEDGER_UNREADABLE`, `SPEND_ASSUMED` y `SPEND_OVERRUN`
 (lo que el coste real pasó de lo reservado; liquidar la concesión devuelve el mismo aviso).
 
+**Credenciales y voz** (historia 4.3). `credential_ref` se resuelve como `MCC_SECRET_<REF>`, llavero (servicio `mcc`,
+cuenta `<REF>`) o proxy (sin cabecera). Sin credencial y en modo `keychain`: `CREDENTIAL_MISSING` (3), antes de
+reservar. ElevenLabs usa `<REF>` = `ELEVENLABS`: `POST /v1/text-to-speech/{voice_id}/with-timestamps` con
+`output_format=mp3_44100_128`; el cuerpo lleva `text`, `model_id` y, solo si existen, `voice_settings`, `seed`,
+`previous_text` y `next_text`. De la respuesta: `audio_base64`, `alignment` y la cabecera `character-cost`. Se estima
+un crédito por carácter de `text`. Errores: `AUTH_REJECTED` (8, 401 o 403) y `PROVIDER_UNAVAILABLE` (8), con
+`details.status`, `credential_ref` y, si es una palabra corta, `provider_status`. Se libera la reserva si no hubo
+conexión o con 400, 401, 402, 403, 404, 413, 422 o 429; en cualquier otro fallo cuenta lo reservado. Avisos:
+`CREDENTIAL_PROXY`, `SPEND_ASSUMED`, `SPEND_NOT_SETTLED` y `SPEND_OVERRUN`.
+
 `mcc budget approve <quote_id> --project <p> --source <origen> [--actor] [--dry-run]`: `data.changed`, `data.quote`
 (`quote_id`, `provider`, `unit`, `amount`, `subject_id`, `approved_at`, `expires_at`, `source`) y, en el ensayo,
 `data.plan.changes`. Permite una sola operación de ese `subject_id`, por esa cantidad como máximo, durante 24 horas;

@@ -16,6 +16,7 @@ from mcc.workspace.domain.permissions import (
     PublishingApproval,
     Refusal,
     SpendingLimit,
+    is_credential_ref,
     is_service_name,
 )
 from mcc.workspace.domain.project import SendBlock
@@ -23,6 +24,7 @@ from mcc.workspace.wiring import (
     DuplicateKey,
     brain_folder,
     can_send,
+    credentials_mode,
     note_change,
     project_ids,
     project_profile,
@@ -60,6 +62,8 @@ __all__ = [
     "Written",
     "brain_folder",
     "can_send",
+    "credentials_mode",
+    "is_credential_ref",
     "is_service_name",
     "note_change",
     "project_ids",

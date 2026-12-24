@@ -138,6 +138,15 @@
     },
     "QUOTE_NOT_FOUND": {
       "exit_code": 4
+    },
+    "CREDENTIAL_MISSING": {
+      "exit_code": 3
+    },
+    "AUTH_REJECTED": {
+      "exit_code": 8
+    },
+    "PROVIDER_UNAVAILABLE": {
+      "exit_code": 8
     }
   }
 }
