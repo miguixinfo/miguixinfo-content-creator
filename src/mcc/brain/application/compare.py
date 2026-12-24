@@ -18,7 +18,7 @@ from mcc.brain.domain.compare import (
     day_seven,
     measurement,
 )
-from mcc.shared.api import REDACTED, CommandResult, WarningInfo, looks_secret
+from mcc.shared.api import REDACTED, CommandResult, WarningInfo, looks_secret, shown
 from mcc.workspace.api import MeasuredVideo, ProjectVideos
 
 MEASUREMENT_EXCLUDED = "MEASUREMENT_EXCLUDED"
@@ -43,18 +43,18 @@ class CompareVideos:
         found = self.videos(project_id)
         now = self.now()
         excluded: list[dict[str, Any]] = []
-        warnings = [WarningInfo(f.code, f.message) for f in found.failures]
+        warnings = [WarningInfo(f.code, _one_line(f.message)) for f in found.failures]
         samples: list[Sample] = []
         unmeasured = 0
-        incomplete = bool(found.failures)
+        incomplete = bool(found.failures) or found.niche is None
         for video in found.videos:
             if length_class not in (None, video.length_class):
                 continue
             networks = _networks(video)
-            if platform is not None:
-                networks = [n for n in networks if n == platform]
-                if not networks:
-                    continue
+            # Only a video known to be all of other networks is left aside unsaid.
+            elsewhere = platform is not None and networks and platform not in networks
+            if elsewhere and not _unresolved(video):
+                continue
             if found.niche is None:
                 excluded.append({"video_id": video.video_id, "reason": "no_niche"})
                 continue
@@ -67,11 +67,16 @@ class CompareVideos:
                     f"Medición fuera del cálculo: vídeo {video.video_id}, "
                     f"cuenta «{problem['account_id']}»{line} ({problem['reason']})."
                 )
-                warnings.append(WarningInfo(MEASUREMENT_EXCLUDED, message))
+                warnings.append(WarningInfo(MEASUREMENT_EXCLUDED, _one_line(message)))
             if not networks:
                 unmeasured += 1
                 excluded.append({"video_id": video.video_id, "reason": "no_network"})
-            for network in networks:
+                # Under a filter it may be of that network: the result is not the whole.
+                if platform is not None and not problems:
+                    incomplete = True
+                    message = f"Vídeo {video.video_id} fuera del cálculo: no se sabe su red."
+                    warnings.append(WarningInfo(MEASUREMENT_EXCLUDED, message))
+            for network in [n for n in networks if platform in (None, n)]:
                 value = day_seven(by_network.get(network, []))
                 if value is None:
                     unmeasured += 1
@@ -111,6 +116,16 @@ def _networks(video: MeasuredVideo) -> list[str]:
     return sorted(found)
 
 
+def _unresolved(video: MeasuredVideo) -> bool:
+    """Whether a file or a publication of the video is of a network that cannot be told."""
+    return bool(video.unknown_publications) or any(f.platform is None for f in video.files)
+
+
+def _one_line(text: str) -> str:
+    """Escaped, so that the name of a file cannot write a line of `mcc`."""
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
+
+
 def _measurements(
     video: MeasuredVideo, metric: str, now: datetime, platform: str | None
 ) -> tuple[dict[str, list[Measurement]], list[dict[str, Any]]]:
@@ -120,7 +135,7 @@ def _measurements(
     for file in video.files:
         if platform is not None and file.platform not in (None, platform):
             continue
-        account = REDACTED if looks_secret(file.account_id) else file.account_id
+        account = shown(file.account_id)
 
         def leave(line: int | None, reason: str, account: str = account) -> None:
             problem = {"video_id": video.video_id, "account_id": account}
@@ -145,6 +160,11 @@ def _measurements(
                 leave(number, found)
             else:
                 usable.setdefault(file.platform, []).append(found)
+    measured = {file.account_id for file in video.files}
+    for account_id in video.unknown_publications:
+        if account_id not in measured:
+            problem = {"video_id": video.video_id, "account_id": shown(account_id)}
+            problems.append(problem | {"line": None, "reason": "unknown_account"})
     return usable, problems
 
 

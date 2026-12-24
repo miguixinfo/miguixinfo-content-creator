@@ -379,7 +379,11 @@ Con esas cifras se ajusta la espera de AD-14.
   - `result` es `insuficiente` si hay menos de dos opciones o alguna tiene menos de 5 vídeos.
   - La red sale de la cuenta del archivo de mediciones o de una publicación; sin ninguna, un vídeo importado es de
     Instagram (la importación no admite otra) y cualquier otro queda como `no_network`.
-  - Un proyecto sin nicho no compara ningún vídeo: no se supone que sean del mismo.
+  - Un proyecto sin nicho no compara ningún vídeo: no se supone que sean del mismo, y sale `incomplete: true`.
+  - `--platform` solo deja fuera sin avisar un vídeo cuyas mediciones y publicaciones son todas de otras redes. Una
+    cuenta ilegible sale como `unknown_account` (también la de una publicación) y un vídeo sin red como
+    `no_network`; con filtro, ambos ponen `incomplete: true`. Un archivo donde va `metrics/` o `publications/` es un
+    fallo de lectura.
   - A diferencia de `cerebro.py`, una cifra negativa, no finita, mayor que 10^12 o que no es un número, y una medición
     sin fuente o fecha, quedan fuera con su motivo.
   - El puerto de lectura es `mcc.workspace.api.project_videos`.

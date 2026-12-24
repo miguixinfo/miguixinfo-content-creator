@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from mcc.cli.api import create_app, execute
 from tests.support.brain import Sandbox, sandbox, snapshot
 
 NOW = datetime(2026, 6, 15, 12, tzinfo=UTC)
@@ -189,3 +190,152 @@ def test_the_first_of_two_equally_near_measurements_counts(box: Sandbox) -> None
     video(box, "dias", lines=lines)
 
     assert compare(box)["data"]["groups"][0]["options"][0]["median"] == 6
+
+
+def patch_manifest(folder: Path, **changes: Any) -> None:
+    path = folder / "video.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps(manifest | changes), encoding="utf-8")
+
+
+def publish(folder: Path, account: str) -> None:
+    (folder / "publications").mkdir(exist_ok=True)
+    (folder / "publications" / f"{account}.json").write_text("{}", encoding="utf-8")
+
+
+@pytest.mark.parametrize("options", [(), ("--platform", "instagram")])
+def test_a_network_filter_hides_nothing_unreadable(box: Sandbox, options: tuple[str, ...]) -> None:
+    for number in range(5):
+        video(box, f"a-{number}", number, hook="a")
+        video(box, f"b-{number}", number, hook="b")
+    ghost = video(box, "fantasma", account="instagram-fantasma", lines=[line()])
+    bare = video(box, "sin-red")
+    ids = [json.loads((f / "video.json").read_text("utf-8"))["id"] for f in (ghost, bare)]
+
+    document = compare(box, *options)
+
+    data = document["data"]
+    assert data["incomplete"] is True
+    assert data["groups"][0]["result"] == "suficiente"
+    assert sorted((e["video_id"], e["reason"]) for e in data["excluded"]) == sorted(
+        [(ids[0], "unknown_account"), (ids[0], "no_network"), (ids[1], "no_network")]
+    )
+    messages = " ".join(w["message"] for w in document["warnings"])
+    assert ids[0] in messages
+    assert (ids[1] in messages) == bool(options)
+
+
+def test_a_broken_account_is_reported_under_a_network_filter(box: Sandbox) -> None:
+    video(box, "uno", 10)
+    (box.store / "accounts" / ACCOUNT / "account.yaml").write_text("{", encoding="utf-8")
+
+    for options in (("--platform", "instagram"), ("--platform", "youtube")):
+        document = compare(box, *options)
+
+        assert document["data"]["incomplete"] is True
+        reasons = [e["reason"] for e in document["data"]["excluded"]]
+        assert reasons == ["unknown_account", "no_network"]
+        assert document["warnings"]
+
+
+def test_a_video_of_another_network_is_left_aside_in_silence(box: Sandbox) -> None:
+    video(box, "uno", 10, account="youtube-viajera")
+
+    data = compare(box, "--platform", "instagram")["data"]
+
+    assert (data["groups"], data["excluded"], data["incomplete"]) == ([], [], False)
+
+
+@pytest.mark.parametrize("options", [(), ("--platform", "youtube")])
+def test_a_publication_of_an_unreadable_account_is_named(
+    box: Sandbox, options: tuple[str, ...]
+) -> None:
+    publish(video(box, "uno", 10), "youtube-fantasma")
+
+    document = compare(box, *options)
+
+    data = document["data"]
+    assert data["incomplete"] is True
+    assert ("youtube-fantasma", "unknown_account") in [
+        (e.get("account_id"), e["reason"]) for e in data["excluded"]
+    ]
+    assert any("youtube-fantasma" in w["message"] for w in document["warnings"])
+
+
+@pytest.mark.parametrize("name", ["metrics", "publications"])
+def test_a_file_where_a_folder_goes_is_reported(box: Sandbox, name: str) -> None:
+    (video(box, "uno") / name).write_text("", encoding="utf-8")
+
+    document = compare(box)
+
+    assert document["data"]["incomplete"] is True
+    assert any(name in w["message"] for w in document["warnings"])
+
+
+def test_a_project_without_niche_is_incomplete(box: Sandbox) -> None:
+    manifest = box.store / "projects" / "viajes" / "project.yaml"
+    text = manifest.read_text(encoding="utf-8")
+    manifest.write_text(text.replace("niche: faros", "niche: null"), encoding="utf-8")
+
+    assert compare(box)["data"]["incomplete"] is True
+
+
+@pytest.mark.parametrize("name", ["x\nFALSO: ok", "x\u2028FALSO: ok"])
+def test_a_file_name_cannot_write_a_line_of_its_own(box: Sandbox, name: str) -> None:
+    video(box, "uno", account=name, lines=[line()])
+    box.capsys.readouterr()
+
+    order = ("brain", "compare", "hook", "--project", "viajes", "--human")
+    assert execute(create_app(), order) == 0
+    text = box.capsys.readouterr().out
+
+    assert "FALSO" in text
+    assert not [found for found in text.splitlines() if found.startswith("FALSO")]
+
+
+def test_the_option_comes_from_the_experiment_then_the_legacy(box: Sandbox) -> None:
+    video(box, "antiguo", 1, hook="pregunta")
+    patch_manifest(
+        video(box, "nuevo", 2, hook="pregunta"),
+        experiment={"learning_id": "a", "variable": "hook", "format": None, "hook": "dato"},
+    )
+
+    options = compare(box)["data"]["groups"][0]["options"]
+
+    assert [o["value"] for o in options] == ["dato", "pregunta"]
+
+
+def test_a_bad_line_alone_makes_it_incomplete(box: Sandbox) -> None:
+    video(box, "roto", lines=["{no es json", line()])
+
+    assert compare(box)["data"]["incomplete"] is True
+
+
+def test_a_publication_says_the_network_of_an_unmeasured_video(box: Sandbox) -> None:
+    publish(video(box, "publicado"), "youtube-viajera")
+
+    data = compare(box, "--platform", "youtube")["data"]
+
+    assert [(g["platform"], g["unmeasured"]) for g in data["groups"]] == [("youtube", 1)]
+
+
+def test_a_repeated_id_counts_once(box: Sandbox) -> None:
+    first = video(box, "uno", 10)
+    identifier = json.loads((first / "video.json").read_text(encoding="utf-8"))["id"]
+    patch_manifest(video(box, "dos", 20), id=identifier)
+
+    document = compare(box)
+
+    assert document["data"]["incomplete"] is True
+    assert document["data"]["groups"][0]["options"][0]["videos"] == [identifier]
+    assert [w["code"] for w in document["warnings"]] == ["MANIFEST_INVALID"]
+
+
+def test_an_option_that_looks_like_a_secret_is_not_repeated(box: Sandbox) -> None:
+    secret = "sk-" + "inventada1234567890abcd"
+    video(box, "uno", 10, hook=secret)
+
+    document = compare(box)
+
+    assert document["data"]["groups"][0]["options"][0]["value"] == "[oculto]"
+    assert secret not in json.dumps(document)
