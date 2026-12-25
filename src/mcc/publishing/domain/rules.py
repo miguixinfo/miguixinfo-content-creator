@@ -7,6 +7,7 @@ breaks its limit. The figures are those of the architecture («Publicación y me
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from math import gcd
 from typing import Final
 
 
@@ -37,6 +38,8 @@ class MediaFacts:
     video_codec: str | None
     width: int | None
     height: int | None
+    # Width to height as shown; None if it cannot be told.
+    shown_aspect: tuple[int, int] | None
     audio_streams: int
     container_duration_s: float | None
     video_duration_s: float | None
@@ -82,12 +85,12 @@ def media_violations(media: MediaFacts, limits: Limits) -> list[Violation]:
     if durations and max(durations) > high:
         found.append(Violation("duration", span, said))
     wide, tall = limits.aspect
-    width, height = media.width, media.height
+    shown = media.shown_aspect
     check(
         "aspect",
-        lambda: bool(width and height) and width * tall == height * wide,  # type: ignore[operator]
+        lambda: shown is not None and min(shown) > 0 and shown[0] * tall == shown[1] * wide,
         f"{wide}:{tall}",
-        f"{width}x{height}",
+        _measured_shape(media),
     )
     check(
         "video_codec",
@@ -103,6 +106,16 @@ def media_violations(media: MediaFacts, limits: Limits) -> list[Violation]:
         f"{media.size_bytes} bytes",
     )
     return found
+
+
+def _measured_shape(media: MediaFacts) -> str:
+    stored = f"{media.width}x{media.height}"
+    if media.shown_aspect is None:
+        return f"{stored}, sin saber cómo se ve"
+    if media.shown_aspect == (media.width, media.height):
+        return stored
+    common = gcd(*media.shown_aspect) or 1
+    return f"{stored}, se ve {':'.join(str(n // common) for n in media.shown_aspect)}"
 
 
 # The file is not an MP4 that can be measured.

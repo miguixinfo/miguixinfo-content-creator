@@ -14,10 +14,11 @@ from zoneinfo import ZoneInfo
 from mcc.publishing.application.checks import (
     ONLY_SENDING,
     Files,
+    identity_twin,
     permission_stop,
     same_file_elsewhere,
 )
-from mcc.publishing.application.draft import Codec, Order, Stop
+from mcc.publishing.application.draft import Codec, Order, Stop, require_video_manifests
 from mcc.publishing.domain.publication import (
     SCHEDULED,
     UNSCHEDULED,
@@ -39,7 +40,7 @@ from mcc.shared.api import (
     CommandResult,
     WarningInfo,
 )
-from mcc.workspace.api import ProjectChange, SendPermission, TextStore
+from mcc.workspace.api import ProjectChange, SendPermission, StoredPublications, TextStore
 
 # The story gives no figure: a year ahead is taken for a mistyped date (see decisions).
 MAX_AHEAD: Final = timedelta(days=366)
@@ -142,8 +143,8 @@ class Scheduling:
     publications: Publications
     permission: Callable[[str, str, str], SendPermission]
     files: Files
-    # Every publication of every project, with its path.
-    others: Callable[[], list[tuple[str, bytes]]]
+    # Every publication of every project.
+    others: Callable[[], StoredPublications]
     now: Callable[[], datetime]
 
     def schedule(self, order: Order, at: str, source: str | None) -> CommandResult:
@@ -168,15 +169,7 @@ class Scheduling:
             )
         _require_no_stop(permission)
         document = self._scheduled(previous, permission, moment, source)
-        if (permission.render_id, permission.sha256) != (
-            previous["render_id"],
-            previous["sha256"],
-        ):
-            raise CommandError(
-                RENDER_CHANGED,
-                "La publicación es de otro render que el aprobado.",
-                "Redáctala de nuevo con `mcc publish draft`.",
-            )
+        _require_approved_render(permission, previous)
         if found := self.files.violations(order.project_id, previous, permission.ai_generated):
             broken = "; ".join(f"{v.rule}: {v.measured} (límite: {v.limit})" for v in found)
             raise CommandError(
@@ -185,7 +178,11 @@ class Scheduling:
                 _HINT,
                 details={"violations": [v.document() for v in found]},
             )
-        self._require_once(previous, document["source"])
+        self._require_once(order.project_id, previous, document["source"])
+        # Asked again: a revocation may have arrived while the file was measured.
+        permission = self.permission(order.project_id, order.video_id, order.account_id)
+        _require_no_stop(permission)
+        _require_approved_render(permission, previous)
         changed, warnings = self.publications.save(
             order, store, content, previous, document, SCHEDULED
         )
@@ -235,9 +232,20 @@ class Scheduling:
             "source": source,
         }
 
-    def _require_once(self, publication: Mapping[str, Any], source: str | None) -> None:
-        others = [self.publications.codec.parse(path, raw) for path, raw in self.others()]
-        duplicate, unconfirmed = same_file_elsewhere(publication, others, source)
+    def _require_once(
+        self, project_id: str, publication: Mapping[str, Any], source: str | None
+    ) -> None:
+        found = self.others()
+        codec = self.publications.codec
+        others = [(o.project_id, codec.parse(o.path, o.content)) for o in found.files]
+        if identity_twin(project_id, publication, others):
+            raise CommandError(
+                MANIFEST_INVALID,
+                "Otra publicación tiene el mismo `publication_id`.",
+                "Una de las dos es una copia: retira o corrige la que sobre.",
+                details={"publication_id": publication["publication_id"]},
+            )
+        duplicate, unconfirmed = same_file_elsewhere(project_id, publication, others, source)
         if duplicate is not None:
             raise CommandError(
                 DUPLICATE_CONTENT,
@@ -252,6 +260,7 @@ class Scheduling:
                 "Si Miguel lo quiere en las dos, repite con `--source` y la referencia.",
                 details={"publication_id": unconfirmed["publication_id"]},
             )
+        require_video_manifests(found)
 
 
 @dataclass(frozen=True)
@@ -297,6 +306,16 @@ class Unscheduling:
         else:
             text = "No estaba programada: no cambia nada."
         return CommandResult(data=data, text=text, warnings=warnings)
+
+
+def _require_approved_render(permission: SendPermission, publication: Mapping[str, Any]) -> None:
+    approved = (permission.render_id, permission.sha256)
+    if approved != (publication["render_id"], publication["sha256"]):
+        raise CommandError(
+            RENDER_CHANGED,
+            "La publicación es de otro render que el aprobado.",
+            "Redáctala de nuevo con `mcc publish draft`.",
+        )
 
 
 def _require_no_stop(permission: SendPermission) -> None:

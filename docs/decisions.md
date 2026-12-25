@@ -989,7 +989,18 @@ largas y contenedores distintos (otra versión de Chrome puede dar otros fotogra
   - `unschedule` solo lleva `scheduled` a `draft` (sobre `draft` no hace nada), borra hora, copia de `experiment` y
     origen, y no pide permiso: retirar solo impide enviar.
   - `preflight` sale con 0 solo si nada lo impide. Si no, `ok: false` con `data` completo (`impediments`,
-    `violations`) y el código del impedimento más grave; no hay código propio. No señala una hora ya pasada: es la
-    cola quien caduca.
-  - **Para la historia 5.4:** nada de esto usa un cerrojo entre máquinas. La cola tiene que volver a preguntar el
-    permiso, medir el archivo y buscar la misma huella justo antes de enviar.
+    `violations`) y el código del impedimento más grave; no hay código propio.
+  - `preflight` solo da listo lo que está en `scheduled` (`not_scheduled`) y cuya hora no pasó hace más de
+    `publishing.stale_after_h` de la cuenta, 20 h si no dice nada (`schedule_expired`, AD-15 y E05-REQ-09). No la
+    retira: caducar es de la cola.
+  - La forma 9:16 se juzga como se ve el vídeo: con la matriz de presentación (o la etiqueta `rotate`) y la forma del
+    píxel. Un giro que no sea de cuartos o una forma ilegible incumple `aspect`.
+  - `publication_id` repetido: solo es la propia publicación la que coincide además en proyecto, `video_id` y cuenta.
+    Cualquier otra impide programar y enviar (`duplicate_identity`).
+  - Las huellas se buscan en todo `videos/*/publications`, también sin `video.json`. Una carpeta así sin `video.json`
+    legible impide redactar, programar y enviar, en cualquier proyecto (`video_manifest_missing`).
+  - `schedule` vuelve a preguntar el permiso justo antes de escribir.
+  - Las etiquetas con emoji (`#` seguido solo de emojis) no se cuentan. No está comprobado si Instagram las cuenta.
+  - **Para la historia 5.4:** nada de esto usa un cerrojo entre máquinas. Justo antes de confirmar el envío, la cola
+    tiene que volver a comprobar el estado, la hora, el permiso, la huella, los límites y los duplicados. Solo lee
+    `<account_id>.json`, nunca las copias en conflicto.

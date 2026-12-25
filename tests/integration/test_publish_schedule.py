@@ -1,7 +1,7 @@
 """`mcc publish schedule`, `unschedule` and `preflight` (story 5.3, part c)."""
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -90,6 +90,10 @@ def order(
 
 def schedule(video_id: str, *extra: str, at: str = AT, **kw: str) -> list[str]:
     return order("schedule", video_id, "--at", at, *extra, **kw)
+
+
+def path_in(m: Machine, project_id: str, slug: str) -> Path:
+    return videos.manifest(m, slug, project_id).parent / "publications" / "insta.json"
 
 
 def stored(m: Machine, slug: str = "mi-video") -> dict[str, Any]:
@@ -444,7 +448,12 @@ def test_preflight_lists_every_impediment_and_every_broken_limit(
 
     data = preflight(machine, video_id, 5, "INVALID_TRANSITION")
 
-    assert codes(data) == {"project_paused", "account_disabled", "quality_not_passed"}
+    assert codes(data) == {
+        "project_paused",
+        "account_disabled",
+        "quality_not_passed",
+        "not_scheduled",
+    }
     assert [v["rule"] for v in data["violations"]] == ["hashtags", "duration", "aspect", "audio"]
 
 
@@ -538,3 +547,178 @@ def test_preflight_says_each_thing_wrong_with_the_publication(
     put(machine, status="scheduled", post_id=None, published_at=None, account_id="otra")
     assert "publication_mismatch" in codes(preflight(machine, video_id, 3, "MANIFEST_INVALID"))
     refused(machine, 3, "MANIFEST_INVALID", schedule(video_id))
+
+
+@pytest.mark.parametrize(
+    ("stored_size", "extra", "fits"),
+    [
+        ("1080x1920", ("-display_rotation", "90"), False),
+        ("1080x1920", ("-aspect", "16:9"), False),
+        ("1920x1080", ("-display_rotation", "90"), True),
+        ("1920x1080", ("-aspect", "9:16"), True),
+        ("1080x1920", ("-display_rotation", "180"), True),
+    ],
+    ids=["turned", "wide pixels", "turned upright", "tall pixels", "upside down"],
+)
+def test_the_shape_is_the_one_shown_with_rotation_and_pixel_shape(
+    machine: Machine, tmp_path: Path, stored_size: str, extra: tuple[str, str], fits: bool
+) -> None:
+    good = str(make(tmp_path / "good.mp4", frames=20, fps=5, size=stored_size))
+    out = tmp_path / "out.mp4"
+    before = extra if extra[0] == "-display_rotation" else ()
+    after = () if before else extra
+    ffmpeg(*before, "-i", good, "-c", "copy", *after, str(out))
+    video_id = ready(machine, out.read_bytes())
+
+    if fits:
+        machine.ok(*schedule(video_id))
+        return
+    document = refused(machine, 3, "PUBLICATION_INVALID", schedule(video_id))
+    assert [v["rule"] for v in document["error"]["details"]["violations"]] == ["aspect"]
+
+
+@pytest.mark.parametrize("where", ["project", "video"])
+def test_another_publication_with_the_same_id_is_an_impediment(
+    machine: Machine, files: dict[str, bytes], where: str
+) -> None:
+    video_id = ready(machine, files["good"])
+    machine.ok(*schedule(video_id))
+    project_id = "dos" if where == "project" else "uno"
+    other = approved(machine, files["good"] + b"\0", "otro", project_id)
+    if where == "project":
+        machine.ok("project", "add-account", "dos", "insta")
+    machine.ok(*draft(other, project_id=project_id))
+    twin = stored(machine)["publication_id"]
+    content = json.loads(path_in(machine, project_id, "otro").read_text())
+    path_in(machine, project_id, "otro").write_text(json.dumps(content | {"publication_id": twin}))
+
+    document = refused(machine, 3, "MANIFEST_INVALID", schedule(other, project_id=project_id))
+    assert document["error"]["details"]["publication_id"] == twin
+    assert "duplicate_identity" in codes(preflight(machine, video_id, 3, "MANIFEST_INVALID"))
+
+
+@pytest.mark.parametrize("manifest", [None, "{"], ids=["missing", "unreadable"])
+def test_publications_of_a_video_without_manifest_still_count_and_refuse(
+    machine: Machine, files: dict[str, bytes], manifest: str | None
+) -> None:
+    video_id = ready(machine, files["good"])
+    machine.ok(*schedule(video_id))
+    copy = approved(machine, files["good"], "copia", "dos")
+    machine.ok("project", "add-account", "dos", "insta")
+    machine.ok(*draft(copy, project_id="dos"))
+    put(machine, **SENT)
+    if manifest is None:
+        videos.manifest(machine).unlink()
+    else:
+        videos.manifest(machine).write_text(manifest)
+
+    # What went out from that folder is still found.
+    refused(machine, 5, "DUPLICATE_CONTENT", schedule(copy, project_id="dos"))
+    refused(machine, 5, "DUPLICATE_CONTENT", draft(copy, project_id="dos"))
+    code, document = machine.run(*order("preflight", copy, project_id="dos"))
+    assert code != 0
+    assert {"duplicate_content", "video_manifest_missing"} <= codes(document["data"])
+    # And even one that is of another file makes the answer unsure.
+    put(machine, sha256="0" * 64)
+    refused(machine, 3, "MANIFEST_INVALID", schedule(copy, project_id="dos"))
+    refused(machine, 3, "MANIFEST_INVALID", draft(copy, "--caption", "Otro", project_id="dos"))
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [{}, {"status": "failed", "scheduled_at": AT}, SENT],
+    ids=["draft", "failed", "published"],
+)
+def test_preflight_is_only_ready_for_what_is_scheduled(
+    machine: Machine,
+    files: dict[str, bytes],
+    monkeypatch: pytest.MonkeyPatch,
+    changes: dict[str, Any],
+) -> None:
+    video_id = ready(machine, files["good"])
+    put(machine, **changes)
+    monkeypatch.setattr("mcc.studio.wiring.passed_control", lambda *a: True)
+
+    code = "ALREADY_PUBLISHED" if changes == SENT else "INVALID_TRANSITION"
+    data = preflight(machine, video_id, 5, code)
+
+    assert "not_scheduled" in codes(data)
+
+
+@pytest.mark.parametrize(
+    ("limit", "late_h", "expired"),
+    [(None, 19, False), (None, 21, True), (2, 1, False), (2, 3, True)],
+)
+def test_preflight_refuses_a_time_older_than_the_account_allows(
+    machine: Machine,
+    files: dict[str, bytes],
+    monkeypatch: pytest.MonkeyPatch,
+    limit: int | None,
+    late_h: int,
+    expired: bool,
+) -> None:
+    video_id = ready(machine, files["good"])
+    machine.ok(*schedule(video_id))
+    sending.account_file(machine, lambda a: a["publishing"].update(stale_after_h=limit))
+    put(machine, scheduled_at=when(hours=-late_h))
+    monkeypatch.setattr("mcc.studio.wiring.passed_control", lambda *a: True)
+
+    data = preflight(
+        machine, video_id, 5 if expired else 0, "INVALID_TRANSITION" if expired else None
+    )
+
+    assert codes(data) == ({"schedule_expired"} if expired else set())
+
+
+def test_the_instant_of_a_time_with_another_offset_is_the_one_stored(
+    machine: Machine, files: dict[str, bytes]
+) -> None:
+    video_id = ready(machine, files["good"])
+    zone = timezone(timedelta(hours=5, minutes=30))
+    at = (datetime.now(zone) + timedelta(days=2)).replace(microsecond=0)
+
+    machine.ok(*schedule(video_id, at=at.isoformat()))
+
+    found = datetime.fromisoformat(stored(machine)["scheduled_at"])
+    assert found.astimezone(UTC) == at.astimezone(UTC)
+
+
+def test_an_old_draft_is_refused_after_a_new_render_is_approved(
+    machine: Machine, files: dict[str, bytes]
+) -> None:
+    video_id = ready(machine, files["good"])
+    approvals.render_file(machine, "v002.mp4", files["good"] + b"\0")
+    render_id = approvals.register(video_id, "v002.mp4")["render"]["render_id"]
+    machine.ok(*approvals.approve(video_id, render_id))
+
+    refused(machine, 5, "RENDER_CHANGED", schedule(video_id))
+
+
+def test_an_archived_project_schedules_nothing(machine: Machine, files: dict[str, bytes]) -> None:
+    video_id = ready(machine, files["good"])
+    machine.ok("project", "archive", "uno")
+
+    refused(machine, 5, "INVALID_TRANSITION", schedule(video_id))
+    # Without writing, the guard of the store does not come first: the rule itself answers.
+    document = refused(machine, 5, "INVALID_TRANSITION", schedule(video_id, "--dry-run"))
+    assert "project_archived" in document["error"]["details"]["impediments"]
+
+
+def test_a_revocation_that_arrives_while_the_file_is_measured_is_obeyed(
+    machine: Machine, files: dict[str, bytes], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    video_id = ready(machine, files["good"])
+    probe = FileTools.probe
+
+    def revoked_meanwhile(self: FileTools, file: str) -> Probe:
+        found = probe(self, file)
+        line = sending.line("authorization.revoked", "insta", sending.later(30))
+        sending.record(machine, line)
+        return found
+
+    monkeypatch.setattr(FileTools, "probe", revoked_meanwhile)
+
+    code, document = machine.run(*schedule(video_id))
+
+    assert (code, document["error"]["code"]) == (6, "AUTHORIZATION_REQUIRED")
+    assert stored(machine)["status"] == "draft"

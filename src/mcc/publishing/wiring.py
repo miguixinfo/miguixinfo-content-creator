@@ -60,7 +60,7 @@ def publish_commands(control: RenderControl) -> typer.Typer:
         return Unscheduling(publications, require_account_identifier).unschedule(order)
 
     def preflight(project_id: str, video_id: str, account_id: str) -> CommandResult:
-        checking = Preflight(folder, permission, files, every_publication, codec)
+        checking = Preflight(folder, permission, files, every_publication, codec, _now)
         return checking.preflight(project_id, video_id, account_id)
 
     return publish_app(Operations(draft, schedule, unschedule, preflight))

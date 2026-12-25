@@ -14,6 +14,7 @@ from mcc.workspace.application.projects import Written, sync_warnings
 from mcc.workspace.application.send_permission import RenderControl
 from mcc.workspace.application.status import ProjectChange, SendStatus
 from mcc.workspace.application.turns import LineFile, ProjectTurn
+from mcc.workspace.application.videos import StoredPublication, StoredPublications
 from mcc.workspace.domain.approval import (
     ApprovalRefusal,
     HashedRender,
@@ -90,6 +91,8 @@ __all__ = [
     "SendPermission",
     "SendStatus",
     "SpendingLimit",
+    "StoredPublication",
+    "StoredPublications",
     "TextStore",
     "VideoApproval",
     "VideoSheet",

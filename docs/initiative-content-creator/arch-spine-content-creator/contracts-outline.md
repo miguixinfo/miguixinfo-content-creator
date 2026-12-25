@@ -670,7 +670,10 @@ Errores (historia 5.3, pendientes de confirmar por el arquitecto): `PUBLICATION_
   Eventos `publication.scheduled` y `publication.unscheduled`.
 - `publish preflight <video_id> --project --account`: `data.ready`, `data.impediments[]` (`code`, `detail`),
   `data.violations[]` (`rule`, `limit`, `measured`) y `data.publication`; con algo en contra, `ok: false` y los dos
-  listados también en `error.details`.
+  listados también en `error.details`. Además de los del permiso, `code` puede ser `publication_unreadable`,
+  `publication_not_found`, `publication_mismatch`, `publication_sent`, `publication_text`,
+  `publication_render_not_approved`, `publication_file`, `duplicate_content`, `source_required`,
+  `duplicate_identity`, `video_manifest_missing`, `not_scheduled` y `schedule_expired`.
 
 **Medición (JSONL)**: `publication_id`, `window_day` (2, 7 o 28), `age_days`, `fetched_at`, `views`, `reach`, `likes`,
 `comments`, `shares`, `saves`, `avg_watch_s`, `retention_pct`, `followers`, `missing` (campo y motivo) y `source`

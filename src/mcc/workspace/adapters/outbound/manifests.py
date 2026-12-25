@@ -209,6 +209,19 @@ class FileManifests:
             raise outside(name)
         return ManifestFolder(Path(self.store) / group / name, self.disk)
 
+    def publication_folders(self) -> list[tuple[str, str]]:
+        """(project, video folder) of everything that holds a `publications/`, whether or not
+        the manifests of the project or the video are there: a sync may leave them behind."""
+        projects = Path(self.store) / PROJECTS
+        if projects.resolve() != projects:
+            raise outside(str(projects))
+        return [
+            (project.name, video.name)
+            for project in _entries(projects)
+            for video in _entries(project / VIDEOS)
+            if _is_there(video / PUBLICATIONS)
+        ]
+
     def publication_files(self, project_id: str, folder: str) -> list[str]:
         """The name, without `.json`, of everything in `publications/`: also the copies that
         a sync left, which `publication_accounts` does not see."""
@@ -361,6 +374,26 @@ class FileManifests:
             return []
         except OSError as error:
             raise unreadable_file(folder) from error
+
+
+def _entries(folder: Path) -> list[Path]:
+    try:
+        return sorted(folder.iterdir())
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+    except OSError as error:
+        raise unreadable_file(folder) from error
+
+
+def _is_there(path: Path) -> bool:
+    """Like `lexists`, but it raises when it cannot tell."""
+    try:
+        path.lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError as error:
+        raise unreadable_file(path) from error
+    return True
 
 
 class ManifestFolder:

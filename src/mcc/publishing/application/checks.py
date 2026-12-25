@@ -101,14 +101,41 @@ def _facts(probe: Probe) -> MediaFacts:
         None if video is None else video.codec,
         None if video is None else video.width,
         None if video is None else video.height,
+        None if video is None else video.shown_aspect,
         probe.audio_streams,
         probe.container_duration_s,
         probe.video_duration_s,
     )
 
 
+# A publication of the store, with the project whose folder holds it.
+Stored = tuple[str, Mapping[str, Any]]
+
+
+def _is_itself(
+    project_id: str, publication: Mapping[str, Any], other_project: str, other: Mapping[str, Any]
+) -> bool:
+    """The publication, or a copy of it that a sync may leave."""
+    fields = ("publication_id", "video_id", "account_id")
+    return other_project == project_id and all(other[f] == publication[f] for f in fields)
+
+
+def identity_twin(
+    project_id: str, publication: Mapping[str, Any], others: Sequence[Stored]
+) -> bool:
+    """Whether another publication carries the same `publication_id`."""
+    return any(
+        other["publication_id"] == publication["publication_id"]
+        and not _is_itself(project_id, publication, where, other)
+        for where, other in others
+    )
+
+
 def same_file_elsewhere(
-    publication: Mapping[str, Any], others: Sequence[Mapping[str, Any]], source: str | None
+    project_id: str,
+    publication: Mapping[str, Any],
+    others: Sequence[Stored],
+    source: str | None,
 ) -> tuple[Mapping[str, Any] | None, Mapping[str, Any] | None]:
     """The publication that makes this one a duplicate, and the one on another account that
     asks for a confirmation.
@@ -119,12 +146,11 @@ def same_file_elsewhere(
     """
     scheduled = publication["status"] == Status.SCHEDULED
     duplicate = unconfirmed = None
-    for other in others:
+    for where, other in others:
         if other["sha256"] != publication["sha256"]:
             continue
         gone = may_have_gone_out(other)
-        # The publication itself, and the copies of it that a sync may leave.
-        if other["publication_id"] == publication["publication_id"] and not gone:
+        if not gone and _is_itself(project_id, publication, where, other):
             continue
         if other["account_id"] == publication["account_id"]:
             if gone or other["status"] == Status.SCHEDULED:

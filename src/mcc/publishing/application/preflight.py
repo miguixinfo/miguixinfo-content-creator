@@ -5,11 +5,17 @@ It reads and never writes, and contacts no network (story 5.3, E05-REQ-06.2 and 
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from datetime import datetime, timedelta
+from typing import Any, Final
 
-from mcc.publishing.application.checks import Files, permission_stop, same_file_elsewhere
+from mcc.publishing.application.checks import (
+    Files,
+    identity_twin,
+    permission_stop,
+    same_file_elsewhere,
+)
 from mcc.publishing.application.draft import Codec, Stop
-from mcc.publishing.domain.publication import may_have_gone_out, unfit_text
+from mcc.publishing.domain.publication import Status, may_have_gone_out, unfit_text
 from mcc.publishing.domain.rules import Violation
 from mcc.shared.api import (
     ALREADY_PUBLISHED,
@@ -25,7 +31,7 @@ from mcc.shared.api import (
     CommandError,
     CommandResult,
 )
-from mcc.workspace.api import Impediment, SendPermission, TextStore
+from mcc.workspace.api import Impediment, SendPermission, StoredPublications, TextStore
 
 _UNREADABLE = "publication_unreadable"
 _MISSING = "publication_not_found"
@@ -36,6 +42,12 @@ _RENDER = "publication_render_not_approved"
 _FILE = "publication_file"
 _DUPLICATE = "duplicate_content"
 _UNCONFIRMED = "source_required"
+_IDENTITY = "duplicate_identity"
+_ORPHAN = "video_manifest_missing"
+_NOT_SCHEDULED = "not_scheduled"
+_EXPIRED = "schedule_expired"
+# `publishing.stale_after_h` of the account, or this (AD-15, E05-REQ-09).
+STALE_AFTER_H: Final = 20
 
 
 @dataclass(frozen=True)
@@ -43,8 +55,9 @@ class Preflight:
     folder: Callable[[str, str, bool], TextStore]
     permission: Callable[[str, str, str], SendPermission]
     files: Files
-    others: Callable[[], list[tuple[str, bytes]]]
+    others: Callable[[], StoredPublications]
     codec: Codec
+    now: Callable[[], datetime]
 
     def preflight(self, project_id: str, video_id: str, account_id: str) -> CommandResult:
         permission = self.permission(project_id, video_id, account_id)
@@ -106,6 +119,14 @@ class Preflight:
             return []
         if may_have_gone_out(publication):
             found.append((_SENT, "ya se envió, o pudo enviarse"))
+        if publication["status"] != Status.SCHEDULED:
+            found.append((_NOT_SCHEDULED, f"está en {publication['status']}"))
+        else:
+            hours = permission.stale_after_h
+            limit = timedelta(hours=STALE_AFTER_H if hours is None else hours)
+            if self.now() - datetime.fromisoformat(publication["scheduled_at"]) > limit:
+                detail = f"su hora pasó hace más de {limit // timedelta(hours=1)} h"
+                found.append((_EXPIRED, detail))
         if field := unfit_text(publication):
             found.append((_TEXT, f"`{field}` no se puede usar"))
         approved = (permission.render_id, permission.sha256)
@@ -120,11 +141,17 @@ class Preflight:
                 raise
             found.append((_FILE, error.message))
         try:
-            others = [self.codec.parse(path, raw) for path, raw in self.others()]
+            stored = self.others()
+            others = [(o.project_id, self.codec.parse(o.path, o.content)) for o in stored.files]
         except CommandError as error:
             found.append((_UNREADABLE, error.message))
             return violations
-        duplicate, unconfirmed = same_file_elsewhere(publication, others, publication["source"])
+        found += [(_ORPHAN, path) for path in stored.orphans]
+        if identity_twin(project_id, publication, others):
+            found.append((_IDENTITY, f"otra publicación es {publication['publication_id']}"))
+        duplicate, unconfirmed = same_file_elsewhere(
+            project_id, publication, others, publication["source"]
+        )
         if duplicate is not None:
             found.append((_DUPLICATE, f"mismo archivo en {duplicate['publication_id']}"))
         if unconfirmed is not None:
@@ -134,7 +161,7 @@ class Preflight:
 
 def _stop(codes: frozenset[str]) -> Stop:
     """One code for the exit status; every impediment is listed apart. The most serious first."""
-    if codes & {_UNREADABLE, _MISMATCH}:
+    if codes & {_UNREADABLE, _MISMATCH, _IDENTITY, _ORPHAN}:
         return Stop(MANIFEST_INVALID, ())
     if stop := permission_stop(codes):
         return stop
@@ -145,7 +172,7 @@ def _stop(codes: frozenset[str]) -> Stop:
         Stop(RENDER_CHANGED, (_RENDER, _FILE)),
         Stop(PUBLICATION_INVALID, (_TEXT,)),
         # What only stops sending.
-        Stop(INVALID_TRANSITION, tuple(Impediment)),
+        Stop(INVALID_TRANSITION, (*Impediment, _NOT_SCHEDULED, _EXPIRED)),
     )
     for stop in others:
         if codes & set(stop.impediments):

@@ -21,7 +21,8 @@ _INPUT: Final = ("-protocol_whitelist", "file", "-f", "mov")
 _ENTRIES: Final = (
     "format=duration:"
     "stream=codec_type,codec_name,profile,pix_fmt,width,height,r_frame_rate,avg_frame_rate,"
-    "nb_read_packets,channels,sample_rate,duration"
+    "nb_read_packets,channels,sample_rate,duration,sample_aspect_ratio:"
+    "stream_side_data=rotation:stream_tags=rotate"
 )
 _BITEXACT: Final = ("-fflags", "+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact")
 
@@ -122,7 +123,25 @@ def _video(stream: dict[str, Any]) -> VideoStream:
         str(stream["r_frame_rate"]),
         str(stream["avg_frame_rate"]),
         int(stream["nb_read_packets"]),
+        _shown_aspect(stream),
     )
+
+
+def _shown_aspect(stream: dict[str, Any]) -> tuple[int, int] | None:
+    """The display matrix, or the old `rotate` tag without one, and the shape of the pixel.
+    Turned by other than quarters, or a shape that is not a ratio, cannot be told."""
+    try:
+        said = str(stream.get("sample_aspect_ratio", "0:1"))
+        # What says nothing means square pixels.
+        wide, tall = (1, 1) if said in ("0:1", "N/A") else map(int, said.split(":"))
+        turns = [d["rotation"] for d in stream.get("side_data_list", []) if "rotation" in d]
+        degrees = float(turns[0] if turns else stream.get("tags", {}).get("rotate", 0))
+        if degrees % 90 or wide <= 0 or tall <= 0:
+            return None
+        shown = (int(stream["width"]) * wide, int(stream["height"]) * tall)
+    except (ValueError, TypeError):
+        return None
+    return (shown[1], shown[0]) if degrees % 180 else shown
 
 
 def _audio(stream: dict[str, Any]) -> AudioStream:

@@ -29,7 +29,13 @@ from mcc.shared.api import (
     CommandResult,
     WarningInfo,
 )
-from mcc.workspace.api import Impediment, ProjectChange, SendPermission, TextStore
+from mcc.workspace.api import (
+    Impediment,
+    ProjectChange,
+    SendPermission,
+    StoredPublications,
+    TextStore,
+)
 
 
 # What stops a draft, by the error it gives, in this order. The rest only stops sending and is
@@ -80,6 +86,17 @@ _HINTS = {
 }
 
 
+def require_video_manifests(found: StoredPublications) -> None:
+    """A folder of publications whose video cannot be read may hide what went out."""
+    if found.orphans:
+        raise CommandError(
+            MANIFEST_INVALID,
+            f"Hay publicaciones sin un `video.json` que se pueda leer: «{found.orphans[0]}».",
+            "Espera a que termine de sincronizar o repara el vídeo.",
+            details={"path": found.orphans[0]},
+        )
+
+
 class Codec(Protocol):
     def parse(self, path: str, content: bytes) -> dict[str, Any]: ...
 
@@ -101,8 +118,8 @@ class Drafting:
     # `publications/` of the video; raises for an unknown project or video.
     folder: Callable[[str, str, bool], TextStore]
     permission: Callable[[str, str, str], SendPermission]
-    # Every publication of the account in every project, with its path.
-    others: Callable[[str], list[tuple[str, bytes]]]
+    # Every publication of the account in every project.
+    others: Callable[[str], StoredPublications]
     note: Callable[[str, ProjectChange], tuple[WarningInfo, ...]]
     codec: Codec
     new_publication_id: Callable[[], str]
@@ -222,8 +239,9 @@ class Drafting:
 
     def _require_unique(self, order: Order, document: dict[str, Any]) -> None:
         """INV-7.1: the same file is not sent twice through one account, in any project."""
-        for path, content in self.others(order.account_id):
-            other = self.codec.parse(path, content)
+        found = self.others(order.account_id)
+        for stored in found.files:
+            other = self.codec.parse(stored.path, stored.content)
             # This video's own file was refused before if it went out.
             if other["sha256"] == document["sha256"] and may_have_gone_out(other):
                 raise CommandError(
@@ -232,3 +250,4 @@ class Drafting:
                     _HINT,
                     details={"publication_id": other["publication_id"]},
                 )
+        require_video_manifests(found)

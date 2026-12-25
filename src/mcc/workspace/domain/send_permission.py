@@ -146,6 +146,8 @@ class SendPermission:
     # The zone of the account, only if it exists, and `experiment` of the video, as read.
     timezone: str | None = None
     experiment: Mapping[str, Any] | None = None
+    # `publishing.stale_after_h` of the account; None if it says nothing.
+    stale_after_h: int | None = None
 
     @property
     def allowed(self) -> bool:

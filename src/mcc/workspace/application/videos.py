@@ -46,6 +46,7 @@ from mcc.workspace.domain.video import (
     DECISIONS,
     FACT_ADDED,
     HYPOTHESIS_SET,
+    PUBLICATIONS,
     STATUS_EVENTS,
     TRANSITIONS,
     VIDEO_FILE,
@@ -448,6 +449,42 @@ def check_videos(
         seen.add(snapshot.document["id"])
         items.append(folder.path(VIDEO_FILE))
     return items, failures
+
+
+@dataclass(frozen=True)
+class StoredPublication:
+    project_id: str
+    path: str
+    content: bytes
+
+
+@dataclass(frozen=True)
+class StoredPublications:
+    files: tuple[StoredPublication, ...]
+    # `publications/` folders whose video manifest is missing or cannot be read.
+    orphans: tuple[str, ...]
+
+
+def stored_publications(manifests: Manifests, account_id: str | None) -> StoredPublications:
+    """The publications of the store, those of one account or every file (conflict copies
+    too). Every `publications/` is looked into, also without a video (INV-7.1)."""
+    files: list[StoredPublication] = []
+    orphans: list[str] = []
+    for project_id, name in manifests.publication_folders():
+        folder = manifests.video(project_id, name)
+        try:
+            readable = folder.load(VIDEO_FILE) is not None
+        except CommandError:
+            readable = False
+        if not readable:
+            orphans.append(folder.path(PUBLICATIONS))
+        names = [account_id] if account_id else manifests.publication_files(project_id, name)
+        for stem in names:
+            content = manifests.publication(project_id, name, stem)
+            if content is not None:
+                path = folder.path(f"{PUBLICATIONS}/{stem}.json")
+                files.append(StoredPublication(project_id, path, content))
+    return StoredPublications(tuple(files), tuple(orphans))
 
 
 def find(

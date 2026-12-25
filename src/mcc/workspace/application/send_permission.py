@@ -117,6 +117,7 @@ class SendPermissions:
             None if video is None else video["ai_generated"],
             _zone(now.account),
             None if video is None else video["experiment"],
+            None if now.account is None else now.account["publishing"]["stale_after_h"],
         )
 
     def _read(self, project_id: str, video_id: str, account_id: str) -> _Reading:

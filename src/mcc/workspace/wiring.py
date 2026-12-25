@@ -70,8 +70,10 @@ from mcc.workspace.application.videos import (
     QualityProof,
     RecordedEvidence,
     ScriptProof,
+    StoredPublications,
     Videos,
     check_videos,
+    stored_publications,
 )
 from mcc.workspace.domain.approval import Approver, HashedRender, VideoApproval
 from mcc.workspace.domain.config import STATE_DIR, Setting, default_folders
@@ -470,38 +472,22 @@ def publication_folder(project_id: str, video_id: str, *, writes: bool) -> TextS
     return TextFolder(Path(folder) / PUBLICATIONS, locks)
 
 
-def account_publications(account_id: str) -> list[tuple[str, bytes]]:
-    """Every publication of the account in every project, with its path, for INV-7.1.
+def account_publications(account_id: str) -> StoredPublications:
+    """Every publication of the account in every project, for INV-7.1.
 
     Read only. Raises rather than leave one out.
     """
     manifests, _ = _projects().open_store(writes=False)
-    found = []
-    for project_id in manifests.project_ids():
-        for name in manifests.video_folders(project_id):
-            content = manifests.publication(project_id, name, account_id)
-            if content is not None:
-                path = manifests.video(project_id, name).path(f"{PUBLICATIONS}/{account_id}.json")
-                found.append((path, content))
-    return found
+    return stored_publications(manifests, account_id)
 
 
-def every_publication() -> list[tuple[str, bytes]]:
-    """Every file of every `publications/` of the store, with its path (E05-REQ-05.7).
+def every_publication() -> StoredPublications:
+    """Every file of every `publications/` of the store (E05-REQ-05.7).
 
     Read only. Raises rather than leave one out.
     """
     manifests, _ = _projects().open_store(writes=False)
-    found = []
-    for project_id in manifests.project_ids():
-        for name in manifests.video_folders(project_id):
-            for stem in manifests.publication_files(project_id, name):
-                content = manifests.publication(project_id, name, stem)
-                if content is None:
-                    continue
-                path = manifests.video(project_id, name).path(f"{PUBLICATIONS}/{stem}.json")
-                found.append((path, content))
-    return found
+    return stored_publications(manifests, None)
 
 
 def render_file(project_id: str, video_id: str, render_id: str) -> HashedRender:
