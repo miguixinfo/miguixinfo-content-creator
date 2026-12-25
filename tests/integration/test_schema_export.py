@@ -20,6 +20,7 @@ FILES = [
     "frames-sheet.schema.json",
     "knowledge-card.schema.json",
     "project.schema.json",
+    "publication.schema.json",
     "quality.schema.json",
     "render.schema.json",
     "script.schema.json",

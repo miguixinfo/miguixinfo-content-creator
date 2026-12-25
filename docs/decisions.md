@@ -916,3 +916,32 @@ largas y contenedores distintos (otra versión de Chrome puede dar otros fotogra
   - `timings.json` y `review.json` se escriben con cada toma revisada, para que `voice/` cuadre en todo momento. Los
     `take-0n.wav` de un guion anterior no se borran: el que vale es el de `review.json`.
   - `doctor --profile studio` avisa (no falla) si falta el modelo.
+
+- 2026-12-25 — Historia 5.3, entregas (a) y (b): el permiso y `publish draft`. **Pendiente de que el arquitecto y
+  Miguel confirmen** los códigos `PUBLICATION_INVALID` (3), `PUBLICATION_NOT_FOUND` (4, sin uso hasta la entrega
+  (c)), `ALREADY_PUBLISHED` y `DUPLICATE_CONTENT` (5), y los campos `imported` y `source` de la publicación.
+  - `mcc.workspace.api.send_permission` devuelve todos los impedimentos; ante la duda, uno más. No escribe.
+  - Orden entre máquinas: solo cuenta `at` (al segundo), nunca el archivo ni la línea. A igual instante gana lo que
+    niega: retirada sobre concesión y aprobación, pausa sobre reanudación. Un `project.archived` no tiene vuelta.
+    Una entrada del historial más de 5 minutos en el futuro invalida el permiso. No se corrigen relojes: una máquina
+    atrasada puede hacer que su pausa pierda contra una reanudación anterior de otra.
+  - Se lee todo archivo de `events/`, también las copias en conflicto. Uno vacío, sin salto de línea final o con una
+    línea que no sea un evento niega el permiso hasta que se arregle a mano.
+  - Una concesión posterior y distinta que conste en el historial y no en `project.yaml` también niega.
+  - Las autorizaciones no caducan: no hay campo para ello, y una entrada con un campo desconocido invalida el
+    manifiesto.
+  - Retirar anula la aprobación por vídeo anterior. Para que Miguel pueda volver a aprobar, `video approve --by owner`
+    admite ahora un vídeo `approved` cuya aprobación esté anulada así; en lo demás no cambia. Límite: sin ninguna
+    autorización vigente, `authorize --revoke` no anota nada, así que no retira una aprobación por vídeo.
+  - «Calidad superada» es que `renders/vNNN.json` del render aprobado diga que es un final con perfil, con su
+    identificador y su huella. No se vuelve a componer. **Pendiente de la PO, antes del relevo:** los vídeos
+    importados y los de material real no tienen ese archivo y hoy no pueden salir (`quality_not_passed`).
+  - `publish draft` exige un vídeo aprobado cuyo archivo sea el aprobado, y guarda `render_id` y `sha256`. Lo que
+    solo impide enviar (pausa, cuenta apagada, calidad, autorización) no lo impide y sale en `data.blocks`.
+    Redactar de nuevo sustituye texto y opciones. Admite texto vacío y por encima de los límites de Instagram, que se
+    comprueban al programar; rechaza más de 10.000 caracteres, caracteres de control y lo que parezca una credencial.
+  - `draft` ya rechaza el archivo que salió o pudo salir por la misma cuenta en cualquier proyecto
+    (`DUPLICATE_CONTENT`). La confirmación para otra cuenta llega con `schedule`. No ve las publicaciones antiguas
+    sin importar ni las copias en conflicto de `publications/`.
+  - La publicación se escribe solo si el archivo sigue como se leyó (o sigue sin existir). El publicador debe subir
+    bytes verificados contra `sha256`, nunca reabrir la ruta sin comprobarlos.

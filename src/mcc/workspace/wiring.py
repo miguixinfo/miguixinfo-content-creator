@@ -3,7 +3,7 @@
 import os
 import platform
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -28,7 +28,7 @@ from mcc.workspace.adapters.inbound.index_commands import index_app
 from mcc.workspace.adapters.inbound.project_commands import project_app
 from mcc.workspace.adapters.inbound.video_commands import video_app
 from mcc.workspace.adapters.outbound.additions import FileAdditions
-from mcc.workspace.adapters.outbound.events import FileEventLog
+from mcc.workspace.adapters.outbound.events import FileEventLog, read_history
 from mcc.workspace.adapters.outbound.index import SqliteIndex
 from mcc.workspace.adapters.outbound.lines import FileLines
 from mcc.workspace.adapters.outbound.locks import FileLocks
@@ -60,6 +60,7 @@ from mcc.workspace.application.measurements import Measurements, ProjectVideos
 from mcc.workspace.application.permissions import Order, Permissions
 from mcc.workspace.application.profiles import Profiles, ProjectProfile
 from mcc.workspace.application.projects import Projects
+from mcc.workspace.application.send_permission import RenderControl, SendPermissions
 from mcc.workspace.application.status import ProjectChange, ProjectStatus, SendStatus
 from mcc.workspace.application.turns import ProjectTurn, Turns
 from mcc.workspace.application.videos import (
@@ -82,7 +83,8 @@ from mcc.workspace.domain.permissions import (
     SpendingLimit,
 )
 from mcc.workspace.domain.project import NewProject, Status, store_document, ulid
-from mcc.workspace.domain.video import NewVideo, VideoSheet, VideoStatus
+from mcc.workspace.domain.send_permission import SendPermission
+from mcc.workspace.domain.video import PUBLICATIONS, NewVideo, VideoSheet, VideoStatus
 
 CONFIG_FILE = Path(".config/mcc/config.toml")
 
@@ -280,7 +282,7 @@ def _videos(proofs: Proofs | None = None) -> Videos:
 
 
 def _approvals() -> Approvals:
-    return Approvals(_videos(), FileRenders(), _new_render_id)
+    return Approvals(_videos(), FileRenders(), _new_render_id, read_history)
 
 
 def _video_index() -> VideoIndex:
@@ -448,6 +450,42 @@ def note_change(project_id: str, change: ProjectChange) -> tuple[WarningInfo, ..
     return _project_status().note(project_id, change)
 
 
+def send_permission(
+    project_id: str,
+    video_id: str,
+    account_id: str,
+    control: RenderControl | None = None,
+    now: Callable[[], datetime] | None = None,
+) -> SendPermission:
+    clock = now or (lambda: datetime.now(UTC))
+    permissions = SendPermissions(_approvals(), read_history, clock)
+    return permissions.ask(project_id, video_id, account_id, control)
+
+
+def publication_folder(project_id: str, video_id: str, *, writes: bool) -> TextStore:
+    """`publications/` of one video of the project (INV-13)."""
+    folder = _videos().folder(project_id, video_id, writes)
+    _, settings = _projects().open_project(project_id, writes)
+    locks = FileLocks(_value(settings[STATE_DIR]))
+    return TextFolder(Path(folder) / PUBLICATIONS, locks)
+
+
+def account_publications(account_id: str) -> list[tuple[str, bytes]]:
+    """Every publication of the account in every project, with its path, for INV-7.1.
+
+    Read only. Raises rather than leave one out.
+    """
+    manifests, _ = _projects().open_store(writes=False)
+    found = []
+    for project_id in manifests.project_ids():
+        for name in manifests.video_folders(project_id):
+            content = manifests.publication(project_id, name, account_id)
+            if content is not None:
+                path = manifests.video(project_id, name).path(f"{PUBLICATIONS}/{account_id}.json")
+                found.append((path, content))
+    return found
+
+
 def publishing_approval(
     project_id: str, account_id: str, video_format: str | None = None
 ) -> PublishingApproval:
@@ -526,6 +564,11 @@ def _new_render_id() -> str:
 
 def _today() -> str:
     return datetime.now(ZoneInfo("Europe/Madrid")).strftime("%Y%m%d")
+
+
+def new_identifier(prefix: str) -> str:
+    """`<prefix>_<ULID>`, for the records that the modules above create."""
+    return _identifier(prefix)
 
 
 def _identifier(prefix: str) -> str:

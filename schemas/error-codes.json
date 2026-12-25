@@ -109,6 +109,18 @@
     "RENDER_SUPERSEDED": {
       "exit_code": 5
     },
+    "PUBLICATION_INVALID": {
+      "exit_code": 3
+    },
+    "PUBLICATION_NOT_FOUND": {
+      "exit_code": 4
+    },
+    "ALREADY_PUBLISHED": {
+      "exit_code": 5
+    },
+    "DUPLICATE_CONTENT": {
+      "exit_code": 5
+    },
     "LEGACY_SOURCE_INVALID": {
       "exit_code": 3
     },

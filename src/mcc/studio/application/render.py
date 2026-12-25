@@ -111,6 +111,18 @@ class Records(Protocol):
         ...
 
 
+def passed_control(records: "Records", folder: str, render: Mapping[str, Any]) -> bool:
+    """Whether that very render is on record as a final one that passed its control: only
+    then is its provenance written with a profile."""
+    record = records.provenance(folder, record_name(render["path"]))
+    return (
+        record is not None
+        and record.kind == "final"
+        and record.profile is not None
+        and (record.render_id, record.output_sha256) == (render["render_id"], render["sha256"])
+    )
+
+
 @dataclass(frozen=True)
 class Order:
     project_id: str

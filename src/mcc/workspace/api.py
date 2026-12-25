@@ -10,6 +10,7 @@ from mcc.workspace.application.documents import TextStore
 from mcc.workspace.application.measurements import MeasuredVideo, MetricsFile, ProjectVideos
 from mcc.workspace.application.profiles import LinkedAccount, ProjectProfile
 from mcc.workspace.application.projects import Written, sync_warnings
+from mcc.workspace.application.send_permission import RenderControl
 from mcc.workspace.application.status import ProjectChange, SendStatus
 from mcc.workspace.application.turns import LineFile, ProjectTurn
 from mcc.workspace.domain.approval import ApprovalRefusal, RenderKind, VideoApproval
@@ -21,25 +22,30 @@ from mcc.workspace.domain.permissions import (
     is_service_name,
 )
 from mcc.workspace.domain.project import SendBlock
+from mcc.workspace.domain.send_permission import Blocker, Impediment, SendPermission
 from mcc.workspace.domain.video import VideoSheet, VideoStatus
 from mcc.workspace.wiring import (
     DuplicateKey,
     Proofs,
+    account_publications,
     brain_folder,
     cache_folder,
     can_send,
     credentials_mode,
+    new_identifier,
     note_change,
     project_ids,
     project_profile,
     project_turn,
     project_video_ids,
     project_videos,
+    publication_folder,
     publishing_approval,
     read_yaml,
     register_render,
     repository_brain,
     scratch_folder,
+    send_permission,
     shared_folder,
     spending_limit,
     store_lock,
@@ -54,7 +60,9 @@ from mcc.workspace.wiring import (
 
 __all__ = [
     "ApprovalRefusal",
+    "Blocker",
     "DuplicateKey",
+    "Impediment",
     "LineFile",
     "LinkedAccount",
     "MeasuredVideo",
@@ -67,8 +75,10 @@ __all__ = [
     "Proofs",
     "PublishingApproval",
     "Refusal",
+    "RenderControl",
     "RenderKind",
     "SendBlock",
+    "SendPermission",
     "SendStatus",
     "SpendingLimit",
     "TextStore",
@@ -76,23 +86,27 @@ __all__ = [
     "VideoSheet",
     "VideoStatus",
     "Written",
+    "account_publications",
     "brain_folder",
     "cache_folder",
     "can_send",
     "credentials_mode",
     "is_credential_ref",
     "is_service_name",
+    "new_identifier",
     "note_change",
     "project_ids",
     "project_profile",
     "project_turn",
     "project_video_ids",
     "project_videos",
+    "publication_folder",
     "publishing_approval",
     "read_yaml",
     "register_render",
     "repository_brain",
     "scratch_folder",
+    "send_permission",
     "shared_folder",
     "spending_limit",
     "store_lock",
