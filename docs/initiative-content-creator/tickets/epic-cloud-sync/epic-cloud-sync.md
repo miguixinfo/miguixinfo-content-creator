@@ -65,9 +65,9 @@ Los requisitos son literales del PRD.
 | --- | --- | --- | --- | --- |
 | **S1** (spike) | ¿Mueve rclone varios GB con cliente propio, también desde la nube? | — | — | — |
 | **S2** | Miguel ve qué falta en cada lado antes de copiar nada | E06-REQ-01, E06-REQ-02, E06-REQ-05 | INV-2, INV-11, INV-12, INV-13 | — |
-| **S3** | Un proyecto pasa de una máquina a otra sin cambiar un byte | E06-REQ-03, E06-REQ-06 | INV-4, INV-11, INV-12, INV-13 | — |
-| **S4** | Dos cambios a la vez no se pisan | E06-REQ-04 | INV-11, INV-12, INV-13 | — |
-| **S5** | Una copia cortada sigue donde estaba | E06-REQ-07, E06-REQ-08, E06-REQ-09 | INV-11, INV-12, INV-13 | — |
+| **S3** | Un proyecto pasa de una máquina a otra sin cambiar un byte | E06-REQ-03, E06-REQ-06 | INV-2, INV-4, INV-11, INV-12, INV-13 | — |
+| **S4** | Dos cambios a la vez no se pisan | E06-REQ-04 | INV-4, INV-11, INV-12, INV-13 | — |
+| **S5** | Una copia cortada sigue donde estaba | E06-REQ-07, E06-REQ-08, E06-REQ-09 | INV-2, INV-11, INV-12, INV-13 | — |
 
 ## Done when
 
@@ -92,3 +92,12 @@ Los requisitos son literales del PRD.
 - Decision: 2026-12-23. No mueve ningún objetivo de forma directa, según el PRD; habilita UJ-5 con vídeos hechos en la nube.
 - Open question: OQ-7, ¿cuánto espacio de Drive hay y qué se sube? Valor de trabajo: sin originales salvo petición. La cierra Miguel.
 - Open question: OQ-8, ¿verá rclone todo Drive o solo lo que él cree? Valor de trabajo: solo lo que él cree. La cierra Miguel.
+- Open question: ¿acepta Miguel que las sesiones de nube guarden el permiso de Drive en los secretos de su entorno? El agente que trabaja en ellas podría leerlo. Valor de trabajo: sí, con el ámbito `drive.file`, que solo alcanza a lo que crea ese cliente. La cierra Miguel en la historia 1.
+- Open question: ¿debe `PAUSE` parar todas las máquinas? Hoy solo para la máquina donde está, y copiarlo no serviría para quitarlo, porque sincronizar no borra. Valor de trabajo: no se copia y `status` lo avisa; un proyecto se pausa en todas con `mcc project pause` y una sincronización. La cierra Miguel.
+- Open question: OQ-10, ¿qué modelo de Mac usa Miguel? Aquí solo decide cuánto espacio local hay; se le pregunta en la historia 1. La cierra Miguel.
+- Assumption: los archivos que solo crecen (historial, gasto y mediciones) no se tratan como los demás: gana el que continúa al otro y nunca se pierde una línea. El arquitecto lo añade a AD-12.
+- Assumption: las voces pagadas solo se añaden. Si hay dos distintas con la misma clave, cada lado conserva la suya. El arquitecto lo añade a AD-12.
+- Assumption: un conflicto deja aparte el vídeo entero y se resuelve por carpeta. AD-12 habla de archivos sueltos; el arquitecto lo confirma.
+- Assumption: rclone lee su propia credencial y `mcc` nunca la ve. Es una excepción a AD-10 que el arquitecto confirma tras la historia 1.
+- Assumption: las historias añaden órdenes u opciones que contracts-outline.md no nombra: `project set-sync`, `--common`, `pull --remote` y `resolve --plan`. El arquitecto las confirma.
+- Assumption: la historia 5 pasa a `hitl: true` y va después de la 4: Miguel hace en su Mac el primer viaje real, y no conviene hacerlo sin saber resolver un conflicto.
