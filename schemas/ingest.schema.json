@@ -1,0 +1,476 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "AssetModel": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_id": {
+          "pattern": "^ast_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Asset Id",
+          "type": "string"
+        },
+        "storage": {
+          "enum": [
+            "copied",
+            "referenced"
+          ],
+          "title": "Storage",
+          "type": "string"
+        },
+        "volume": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Volume"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "files": {
+          "items": {
+            "$ref": "#/$defs/FileModel"
+          },
+          "minItems": 1,
+          "title": "Files",
+          "type": "array"
+        },
+        "size_bytes": {
+          "minimum": 0,
+          "title": "Size Bytes",
+          "type": "integer"
+        },
+        "duration_s": {
+          "minimum": 0,
+          "title": "Duration S",
+          "type": "number"
+        },
+        "recorded_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Recorded At"
+        },
+        "clock": {
+          "anyOf": [
+            {
+              "const": "claimed",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Clock"
+        },
+        "device": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Device"
+        },
+        "has_location": {
+          "title": "Has Location",
+          "type": "boolean"
+        },
+        "probe": {
+          "$ref": "#/$defs/ProbeModel"
+        },
+        "warnings": {
+          "items": {
+            "const": "CHAPTER_MISSING",
+            "type": "string"
+          },
+          "title": "Warnings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "asset_id",
+        "storage",
+        "volume",
+        "sha256",
+        "files",
+        "size_bytes",
+        "duration_s",
+        "recorded_at",
+        "clock",
+        "device",
+        "has_location",
+        "probe",
+        "warnings"
+      ],
+      "title": "AssetModel",
+      "type": "object"
+    },
+    "FileModel": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "pattern": "^(?!\\.{0,2}(/|$))[^/]+(/(?!\\.{0,2}(/|$))[^/]+)*$",
+          "title": "Path",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "size_bytes": {
+          "minimum": 0,
+          "title": "Size Bytes",
+          "type": "integer"
+        },
+        "start_s": {
+          "minimum": 0,
+          "title": "Start S",
+          "type": "number"
+        },
+        "duration_s": {
+          "minimum": 0,
+          "title": "Duration S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "path",
+        "sha256",
+        "size_bytes",
+        "start_s",
+        "duration_s"
+      ],
+      "title": "FileModel",
+      "type": "object"
+    },
+    "ProbeModel": {
+      "additionalProperties": false,
+      "properties": {
+        "start_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Start S"
+        },
+        "tracks": {
+          "items": {
+            "$ref": "#/$defs/TrackModel"
+          },
+          "title": "Tracks",
+          "type": "array"
+        }
+      },
+      "required": [
+        "start_s",
+        "tracks"
+      ],
+      "title": "ProbeModel",
+      "type": "object"
+    },
+    "SkippedModel": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "pattern": "^(?!\\.{0,2}(/|$))[^/]+(/(?!\\.{0,2}(/|$))[^/]+)*$",
+          "title": "Path",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "reason"
+      ],
+      "title": "SkippedModel",
+      "type": "object"
+    },
+    "TrackModel": {
+      "additionalProperties": false,
+      "properties": {
+        "index": {
+          "title": "Index",
+          "type": "integer"
+        },
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "codec": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Codec"
+        },
+        "tag": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tag"
+        },
+        "profile": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Profile"
+        },
+        "width": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Width"
+        },
+        "height": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Height"
+        },
+        "pix_fmt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Pix Fmt"
+        },
+        "bits": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Bits"
+        },
+        "color_range": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Color Range"
+        },
+        "color_space": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Color Space"
+        },
+        "color_transfer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Color Transfer"
+        },
+        "color_primaries": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Color Primaries"
+        },
+        "rate_nominal": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Rate Nominal"
+        },
+        "rate_average": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Rate Average"
+        },
+        "rotation": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Rotation"
+        },
+        "channels": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Channels"
+        },
+        "sample_rate": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sample Rate"
+        },
+        "duration_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Duration S"
+        }
+      },
+      "required": [
+        "index",
+        "kind",
+        "codec",
+        "tag",
+        "profile",
+        "width",
+        "height",
+        "pix_fmt",
+        "bits",
+        "color_range",
+        "color_space",
+        "color_transfer",
+        "color_primaries",
+        "rate_nominal",
+        "rate_average",
+        "rotation",
+        "channels",
+        "sample_rate",
+        "duration_s"
+      ],
+      "title": "TrackModel",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "revision": {
+      "minimum": 1,
+      "title": "Revision",
+      "type": "integer"
+    },
+    "batch_id": {
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "title": "Batch Id",
+      "type": "string"
+    },
+    "assets": {
+      "items": {
+        "$ref": "#/$defs/AssetModel"
+      },
+      "title": "Assets",
+      "type": "array"
+    },
+    "skipped": {
+      "items": {
+        "$ref": "#/$defs/SkippedModel"
+      },
+      "title": "Skipped",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "revision",
+    "batch_id",
+    "assets",
+    "skipped"
+  ],
+  "title": "InventoryModel",
+  "type": "object"
+}

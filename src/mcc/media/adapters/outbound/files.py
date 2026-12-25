@@ -13,6 +13,7 @@ from typing import Any, Final
 
 from mcc.media.adapters.outbound.ffmpeg import TIMEOUT_S, parse_loudness
 from mcc.media.domain.audio import Loudness
+from mcc.media.domain.clip import ClipFacts, read_clip
 from mcc.media.domain.video import AudioStream, Probe, VideoStream
 from mcc.shared.api import TOOL_MISSING, CommandError
 
@@ -24,6 +25,11 @@ _ENTRIES: Final = (
     "nb_read_packets,channels,sample_rate,duration,sample_aspect_ratio:"
     "stream_side_data=rotation:stream_tags=rotate"
 )
+# A clip of a camera is told by its content, never by its name. No list or playlist is among
+# these, so that ffprobe opens nothing but what it is given.
+_CAMERA_INPUT: Final = (
+    "-protocol_whitelist", "file", "-format_whitelist", "mov,matroska,webm,avi,mpegts",
+)  # fmt: skip
 _BITEXACT: Final = ("-fflags", "+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact")
 
 
@@ -56,6 +62,20 @@ class FileTools:
         except (ValueError, KeyError, TypeError, OSError) as error:
             raise VideoUnreadable("no se entiende lo que dice ffprobe") from error
 
+    def inspect(self, descriptor: int) -> ClipFacts:
+        """The headers of a file already open: it is not opened again by its name, and it
+        is not read whole, as a clip may be of many gigabytes."""
+        said = self._run(
+            "ffprobe",
+            ["-v", "error", *_CAMERA_INPUT, "-show_format", "-show_streams", "-of", "json",
+             f"file:/dev/fd/{descriptor}"],
+            pass_fds=(descriptor,),
+        )[0]  # fmt: skip
+        try:
+            return read_clip(json.loads(said))
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            raise VideoUnreadable("no se entiende lo que dice ffprobe") from error
+
     def file_loudness(self, path: str) -> Loudness:
         said = self._run(
             "ffmpeg",
@@ -82,7 +102,9 @@ class FileTools:
              "-movflags", "+faststart", "-f", "mp4", f"file:{target}"],
         )  # fmt: skip
 
-    def _run(self, tool: str, arguments: list[str]) -> tuple[bytes, bytes]:
+    def _run(
+        self, tool: str, arguments: list[str], pass_fds: tuple[int, ...] = ()
+    ) -> tuple[bytes, bytes]:
         executable = shutil.which(tool)
         if executable is None:
             raise CommandError(
@@ -98,6 +120,7 @@ class FileTools:
                 capture_output=True,
                 timeout=TIMEOUT_S,
                 check=False,
+                pass_fds=pass_fds,
                 env={"PATH": os.environ.get("PATH", os.defpath), "LC_ALL": "C"},
             )
         except (OSError, subprocess.TimeoutExpired):

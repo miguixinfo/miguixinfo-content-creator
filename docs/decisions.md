@@ -441,6 +441,23 @@ posteriores están en
 
     Los puntos 1 y 2 se siguen en `bug-imported-videos-stuck.md`.
 
+- 2026-12-25 — Historia 7.5 (ingesta de clips), primera parte: inspección, capítulos, exclusiones, esquema del
+  inventario y plan sin copiar (pendiente de que el arquitecto confirme lo añadido a contracts-outline.md):
+  - La orden aún no tiene `--execute`, `--reference` ni `media verify`: sin ellas solo lee. Los repetidos por
+    contenido (01.7) se sabrán al copiar, que es cuando se lee cada clip entero: el plan no calcula huellas.
+  - INV-4: cada carpeta y archivo del origen se abre con `O_RDONLY | O_NOFOLLOW`, por su nombre dentro de la
+    carpeta ya abierta. `ffprobe` recibe ese descriptor (`file:/dev/fd/N`), no la ruta. Leer puede mover la fecha de
+    acceso; nada más cambia. La carpeta que se indica sí puede ser un enlace; nada de dentro.
+  - El formato lo dice el contenido (`-format_whitelist mov,matroska,webm,avi,mpegts`), sin listas ni *playlists*.
+    Los acompañantes se apartan por el nombre (`.LRV`, `.THM`, `.WAV`, fotos, `.360`, `.icloud`, ocultos), porque un
+    `.LRV` es un vídeo para quien lo lee.
+  - Capítulos: solo `.MP4` con los nombres de GoPro. Falta uno si hay un hueco desde el primero (`01`, o `GOPR`);
+    un capítulo ilegible también deja hueco. Con datos técnicos distintos son clips aparte, sin aviso.
+  - `rotation` son los grados que dice `ffprobe` en la matriz de visualización, de 0 a 359; la etiqueta antigua
+    `rotate` gira al revés y se convierte. `device` es `GoPro`, o marca y modelo; ninguna otra etiqueta se lee.
+  - Un MP4 cortado que lleve el índice al principio (`faststart`) se lee como sano; las cámaras lo escriben al
+    final. La comprobación no decodifica: un clip puede ocupar 4 GB.
+
 ## Resultados de spikes
 
 Cada spike añade aquí su fecha, lo que se probó, el resultado y la decisión que sale de él.
