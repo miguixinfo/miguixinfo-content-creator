@@ -3,6 +3,9 @@ recorded where it is with `--reference` (E07-REQ-01.2 to 01.8, 02 and 02.2).
 
 The source is only read. The inventory is saved after every clip, so that a repeated order
 takes only what is missing.
+
+The owner may format the card on the word of this command: a file of the source counts as kept
+only with a copy in the store that is verified now, and every other one is listed.
 """
 
 from collections import Counter
@@ -53,10 +56,8 @@ FREE_MARGIN_BYTES: Final = 5_000_000_000
 TRUNCATED: Final = "truncated"
 DUPLICATE: Final = "duplicate"
 SOURCE_CHANGED: Final = "source_changed"
-# A file that is not registered for a reason that another run may not have.
-_FAILURES: Final = frozenset(
-    {TRUNCATED, SOURCE_CHANGED, "unreadable", "copy_mismatch", "write_failed", "no_space"}
-)
+# The only files left out that are no clip. Any other reason, also a new one, is one.
+_NOT_CLIPS: Final = frozenset({"audio_sidecar", "hidden", "low_res_copy", "photo", "thumbnail"})
 
 
 @dataclass(frozen=True)
@@ -85,24 +86,49 @@ class _Run:
     left_out: dict[str, Document]
     # SHA-256 of the files of the source read so far.
     hashes: dict[str, str] = field(default_factory=dict)
+    # Files of the source that have a verified copy in the store.
+    covered: set[str] = field(default_factory=set)
+    # Whether each copy looked at is verified.
+    checked: dict[str, bool] = field(default_factory=dict)
+    # What has already been warned about.
+    warned: set[tuple[str, str]] = field(default_factory=set)
     copied_bytes: int = 0
     changed: bool = False
     warnings: list[WarningInfo] = field(default_factory=list)
 
     def registered(self) -> Iterator[tuple[str, Document]]:
-        for batch_id, document in self.inventories.items():
-            if batch_id != self.scan.batch_id:
-                yield from ((batch_id, asset) for asset in document["assets"])
+        """Every asset of the project, with the folder of `library/raw/` of its copies."""
+        for name, document in self.inventories.items():
+            if name != self.scan.batch_id:
+                yield from ((document["batch_id"], asset) for asset in document["assets"])
         yield from ((self.scan.batch_id, asset) for asset in self.assets)
 
-    def taken(self) -> set[str]:
-        """The names of the copies that the batch already records."""
+    def taken(self, batch_id: str, without: Sequence[Document]) -> set[str]:
+        """The names of the copies that a batch records, but for those of `without`."""
+        ids = {asset["asset_id"] for asset in without}
         return {
             name_key(f.get("stored_as") or f["path"])
-            for asset in self.assets
-            if asset["storage"] == "copied"
+            for folder, asset in self.registered()
+            if folder == batch_id and asset["storage"] == "copied" and asset["asset_id"] not in ids
             for f in asset["files"]
         }
+
+    def warn(self, code: str, about: str, message: str) -> None:
+        if (code, about) not in self.warned:
+            self.warned.add((code, about))
+            self.warnings.append(WarningInfo(code, message))
+
+
+@dataclass(frozen=True)
+class _Place:
+    """Where the copy of a clip goes, and what of the inventory it takes the place of."""
+
+    batch_id: str
+    # An asset with this same content and no verified copy, which gets one.
+    restored: Document | None
+    # Assets of the batch that hold only some of the chapters of the clip.
+    partial: list[Document]
+    taken: set[str]
 
 
 @dataclass(frozen=True)
@@ -204,20 +230,22 @@ class Ingest:
     def _require_space(self, run: _Run, clips: list[Clip]) -> None:
         """Before anything is copied, whether all that is missing fits (E07-REQ-01.6)."""
         sizes = Counter(f.size_bytes for clip in clips for f in clip.files)
-        known = {asset["sha256"] for _, asset in run.registered()}
+        counted: set[str] = set()
         needed = 0
         for clip in clips:
             try:
                 hashes = self._known(run, clip, sizes)
-                if None not in hashes:
-                    sha = clip_sha256([h for h in hashes if h is not None])
-                    if sha in known:
+                known = [h for h in hashes if h is not None]
+                if len(known) == len(hashes):
+                    sha = clip_sha256(known)
+                    if sha in counted or any(ok for *_, ok in self._holders(run, known)):
                         continue
-                    known.add(sha)
+                    counted.add(sha)
+                place = self._place_for(run, clip, hashes)
                 needed += sum(
                     f.size_bytes
                     for f, said in zip(clip.files, hashes, strict=True)
-                    if said is None or self._copy_of(run, f, said, run.taken()) is None
+                    if said is None or self._copy_of(run, f, said, place) is None
                 )
             except ClipFailed:
                 # It is told when its turn comes.
@@ -259,25 +287,84 @@ class Ingest:
             run.hashes[found.path] = said
         return run.hashes[found.path]
 
-    def _copy_of(self, run: _Run, found: Found, sha256: str, taken: set[str]) -> str | None:
+    def _copy_of(self, run: _Run, found: Found, sha256: str, place: _Place) -> str | None:
         """A verified copy that a cut run left without recording it."""
         number = 1
         while True:
             stored = numbered(found.path, number)
-            path = f"{run.scan.batch_id}/{stored}"
+            path = f"{place.batch_id}/{stored}"
             size = run.store.library.size(path)
-            if name_key(stored) not in taken:
+            if name_key(stored) not in place.taken:
                 if size is None:
                     return None
-                if size == found.size_bytes and run.store.library.state(path, size, sha256) == "ok":
+                if size == found.size_bytes and self._is_copy(run, path, size, sha256):
                     return stored
             number += 1
+
+    def _is_copy(self, run: _Run, path: str, size_bytes: int, sha256: str) -> bool:
+        """Whether what is there is a copy of its own, whole and identical. A hard link, above
+        all to the source, is no copy, and nothing of it is changed (INV-4)."""
+        sources = {(stamp[0], stamp[1]) for stamp in run.scan.stamps.values()}
+        if run.store.library.shared(path, sources):
+            run.warn(
+                "DESTINATION_SHARED",
+                path,
+                f"«{printable(path)}» de la biblioteca es un enlace a otro archivo: no vale "
+                "como copia y no se ha tocado.",
+            )
+            return False
+        return run.store.library.state(path, size_bytes, sha256) == "ok"
+
+    def _verified(self, run: _Run, batch_id: str, entry: Document) -> bool:
+        path = f"{batch_id}/{entry.get('stored_as') or entry['path']}"
+        if path not in run.checked:
+            run.checked[path] = self._is_copy(run, path, entry["size_bytes"], entry["sha256"])
+        return run.checked[path]
+
+    def _holders(
+        self, run: _Run, hashes: Sequence[str]
+    ) -> Iterator[tuple[str, Document, list[Document], bool]]:
+        """The assets that hold all these files, with their entries of them and whether there
+        is a verified copy of each."""
+        for batch_id, asset in run.registered():
+            by_sha = {f["sha256"]: f for f in asset["files"]}
+            if all(sha in by_sha for sha in hashes):
+                entries = [by_sha[sha] for sha in hashes]
+                verified = asset["storage"] == "copied" and all(
+                    self._verified(run, batch_id, entry) for entry in entries
+                )
+                yield batch_id, asset, entries, verified
+
+    def _place_for(self, run: _Run, clip: Clip, known: Sequence[str | None]) -> _Place:
+        current = run.scan.batch_id
+        hashes = [h for h in known if h is not None]
+        sha = clip_sha256(hashes) if len(hashes) == len(known) else None
+        paths = [f.path for f in clip.files]
+        same = [
+            (batch_id, asset)
+            for batch_id, asset in run.registered()
+            # Only an inventory under its own name can be written again.
+            if asset["sha256"] == sha
+            and (
+                batch_id == current or asset in run.inventories.get(batch_id, {}).get("assets", [])
+            )
+        ]
+        if same:
+            batch_id, asset = min(
+                same,
+                key=lambda s: (s[0] != current, [f["path"] for f in s[1]["files"]] != paths),
+            )
+            return _Place(batch_id, asset, [], run.taken(batch_id, [asset]))
+        partial = [a for a in run.assets if _is_part(run, a, clip, known)]
+        return _Place(current, None, partial, run.taken(current, partial))
 
     def _clip(self, run: _Run, clip: Clip) -> None:
         if run.volume is not None:
             hashes = [self._hash(run, found) for found in clip.files]
             if not self._is_there(run, clip, hashes):
-                self._record(run, clip, hashes, [run.prefix + f.path for f in clip.files], None)
+                partial = [a for a in run.assets if _is_part(run, a, clip, hashes)]
+                paths = [run.prefix + f.path for f in clip.files]
+                self._record(run, clip, hashes, paths, None, partial)
             return
         sizes = Counter(f.size_bytes for f in clip.files)
         known = self._known(run, clip, sizes)
@@ -286,95 +373,109 @@ class Ingest:
         self._copy(run, clip, known)
 
     def _is_there(self, run: _Run, clip: Clip, hashes: list[str]) -> bool:
-        """Whether the clip is registered in the project, by its content (E07-REQ-01.7). What
-        is registered elsewhere or under other names is said as a repeated file."""
-        sha = clip_sha256(hashes)
+        """Whether there is nothing to take: its content is in the store, in a copy verified
+        now (E07-REQ-01.7), or it is only referenced and its original is already recorded."""
         paths = [run.prefix + f.path for f in clip.files]
-        same = [(b, a) for b, a in run.registered() if a["sha256"] == sha]
-        if not same:
-            return False
-        for batch_id, asset in same:
-            if (
+
+        def this(found: tuple[str, Document, list[Document], bool]) -> bool:
+            batch_id, asset, entries, _ = found
+            return (
                 batch_id == run.scan.batch_id
-                and [f["path"] for f in asset["files"]] == paths
+                and [f["path"] for f in entries] == paths
                 and asset["volume"] == run.volume
-            ):
-                self._check_copy(run, asset)
-                return True
-        for found in clip.files:
-            entry = {
-                "path": found.path,
-                "reason": DUPLICATE,
-                "duplicate_of": same[0][1]["asset_id"],
-            }
-            run.left_out[found.path] = entry
+            )
+
+        holders = list(self._holders(run, hashes))
+        for _, asset, _, verified in holders:
+            if asset["storage"] == "copied" and not verified:
+                _copy_missing(run, asset)
+        matches = [h for h in holders if h[3]]
+        if matches:
+            run.covered.update(f.path for f in clip.files)
+        elif run.volume is None:
+            return False
+        else:
+            matches = [h for h in holders if h[1]["storage"] == "referenced"]
+            if not matches:
+                return False
+        match = next((h for h in matches if this(h)), None)
+        if match is None:
+            _repeated(run, clip, matches[0][1])
+            match = matches[0]
+        else:
+            for found in clip.files:
+                run.left_out.pop(found.path, None)
+        if match[3]:
+            for entry in match[2]:
+                self._protect(run, match[0], entry.get("stored_as") or entry["path"])
         return True
 
-    def _check_copy(self, run: _Run, asset: Document) -> None:
-        """A repeated order must not say that all is well over a copy that is gone."""
-        if asset["storage"] != "copied":
-            return
-        for f in asset["files"]:
-            path = f"{run.scan.batch_id}/{f.get('stored_as') or f['path']}"
-            if run.store.library.size(path) != f["size_bytes"]:
-                run.warnings.append(
-                    WarningInfo(
-                        "COPY_MISSING",
-                        f"La copia registrada de «{printable(f['path'])}» falta o ha cambiado; "
-                        "compruébalo con `mcc media verify`.",
-                    )
-                )
+    def _protect(self, run: _Run, batch_id: str, stored: str) -> None:
+        """Asked again in every order, until it can be done."""
+        if not run.store.library.protect(f"{batch_id}/{stored}"):
+            run.warn(
+                "COPY_NOT_PROTECTED",
+                f"{batch_id}/{stored}",
+                f"«{printable(stored)}» no se ha podido proteger contra escritura.",
+            )
 
     def _copy(self, run: _Run, clip: Clip, known: list[str | None]) -> None:
         """Every file of the clip is copied and read back before any takes its name."""
-        library, taken = run.store.library, run.taken()
+        library, place = run.store.library, self._place_for(run, clip, known)
+        if place.batch_id != run.scan.batch_id:
+            library.sweep(place.batch_id)
+        for asset in place.partial:
+            if asset["storage"] == "copied" and not all(
+                self._verified(run, place.batch_id, entry) for entry in asset["files"]
+            ):
+                _copy_missing(run, asset)
         staged: list[tuple[Staged | None, str, str]] = []
         try:
             for found, said in zip(clip.files, known, strict=True):
-                stored = None if said is None else self._copy_of(run, found, said, taken)
+                stored = None if said is None else self._copy_of(run, found, said, place)
                 if said is not None and stored is not None:
                     staged.append((None, said, stored))
                     continue
                 if library.free_bytes() - found.size_bytes < FREE_MARGIN_BYTES:
                     raise ClipFailed("no_space")
                 with _reading(run, found) as descriptor:
-                    copy = library.stage(f"{run.scan.batch_id}/{found.path}", descriptor)
+                    copy = library.stage(f"{place.batch_id}/{found.path}", descriptor)
                     staged.append((copy, copy.sha256, found.path))
                     if copy.size_bytes != found.size_bytes or said not in (None, copy.sha256):
                         raise ClipFailed(SOURCE_CHANGED)
             hashes = [sha for _, sha, _ in staged]
-            # A content already registered is known by now, and nothing takes a name.
+            # A content already in the store is known by now, and nothing takes a name.
             if self._is_there(run, clip, hashes):
                 return
             names = []
             for found, (aside, sha, stored) in zip(clip.files, staged, strict=True):
                 if aside is not None:
-                    stored = self._place(run, aside, found, sha, taken)
+                    stored = self._place(run, aside, found, sha, place)
                     run.copied_bytes += aside.size_bytes
-                taken.add(name_key(stored))
-                if not library.protect(f"{run.scan.batch_id}/{stored}"):
-                    run.warnings.append(
-                        WarningInfo(
-                            "COPY_NOT_PROTECTED",
-                            f"«{printable(stored)}» no se ha podido proteger contra escritura.",
-                        )
-                    )
+                place.taken.add(name_key(stored))
+                run.checked[f"{place.batch_id}/{stored}"] = True
+                self._protect(run, place.batch_id, stored)
                 names.append(stored)
-            self._record(run, clip, hashes, [f.path for f in clip.files], names)
+            if place.restored is None:
+                paths = [f.path for f in clip.files]
+                self._record(run, clip, hashes, paths, names, place.partial)
+            else:
+                self._restore(run, clip, place.batch_id, place.restored, names)
+            run.covered.update(f.path for f in clip.files)
         finally:
             for left, _, _ in staged:
                 if left is not None:
                     library.discard(left)
 
-    def _place(self, run: _Run, copy: Staged, found: Found, sha: str, taken: set[str]) -> str:
+    def _place(self, run: _Run, copy: Staged, found: Found, sha: str, place: _Place) -> str:
         number = 1
         while True:
             stored = numbered(found.path, number)
-            if name_key(stored) not in taken:
-                path = f"{run.scan.batch_id}/{stored}"
+            if name_key(stored) not in place.taken:
+                path = f"{place.batch_id}/{stored}"
                 if run.store.library.place(copy, path):
                     return stored
-                if run.store.library.state(path, copy.size_bytes, sha) == "ok":
+                if self._is_copy(run, path, copy.size_bytes, sha):
                     return stored
             number += 1
 
@@ -385,22 +486,57 @@ class Ingest:
         hashes: Sequence[str],
         paths: list[str],
         stored: list[str] | None,
+        partial: list[Document],
     ) -> None:
+        """A new asset; or the one of `partial` that is completed, with the others gone."""
         asset = clip_record(clip)
         for index, entry in enumerate(asset["files"]):
             entry |= {"path": paths[index], "sha256": hashes[index]}
             if stored is not None and stored[index] != paths[index]:
                 entry["stored_as"] = stored[index]
+        gone = [a["asset_id"] for a in partial]
         asset = {
-            "asset_id": self.new_asset_id(),
+            "asset_id": gone[0] if gone else self.new_asset_id(),
             "storage": "referenced" if stored is None else "copied",
             "volume": run.volume,
             "sha256": clip_sha256(hashes),
             **asset,
         }
-        run.assets.append(asset)
+        at = run.assets.index(partial[0]) if partial else len(run.assets)
+        run.assets[:] = [a for a in run.assets if a["asset_id"] not in gone]
+        run.assets.insert(at, asset)
+        for entry in run.left_out.values():
+            if entry.get("duplicate_of") in gone:
+                entry["duplicate_of"] = asset["asset_id"]
         for found in clip.files:
             run.left_out.pop(found.path, None)
+        self._save(run)
+
+    def _restore(
+        self, run: _Run, clip: Clip, batch_id: str, asset: Document, names: list[str]
+    ) -> None:
+        """The same asset, now with a copy: its identifier and what was known of it stay."""
+        files = []
+        for entry, found, stored in zip(asset["files"], clip.files, names, strict=True):
+            path = entry["path"] if asset["storage"] == "copied" else found.path
+            said = {k: v for k, v in entry.items() if k != "stored_as"} | {"path": path}
+            files.append(said if stored == path else said | {"stored_as": stored})
+        restored = asset | {"storage": "copied", "volume": None, "files": files}
+        current = batch_id == run.scan.batch_id
+        assets = run.assets if current else run.inventories[batch_id]["assets"]
+        updated = [restored if a["asset_id"] == asset["asset_id"] else a for a in assets]
+        if current:
+            run.assets[:] = updated
+        else:
+            previous = run.inventories[batch_id]
+            document = previous | {"revision": previous["revision"] + 1, "assets": updated}
+            run.store.inventories.write(document, previous)
+            run.inventories[batch_id], run.changed = document, True
+        if current and [f["path"] for f in files] == [f.path for f in clip.files]:
+            for found in clip.files:
+                run.left_out.pop(found.path, None)
+        else:
+            _repeated(run, clip, restored)
         self._save(run)
 
     def _save(self, run: _Run) -> None:
@@ -463,6 +599,49 @@ def _prefix(source: str, root: str) -> str:
     return "" if within == "." else f"{within}/"
 
 
+def _is_part(run: _Run, asset: Document, clip: Clip, known: Sequence[str | None]) -> bool:
+    """Whether the asset holds some chapters of the clip and nothing else, such as when one
+    could not be read."""
+    if len(asset["files"]) >= len(clip.files):
+        return False
+    referenced = asset["storage"] == "referenced"
+    if run.volume is not None and (not referenced or asset["volume"] != run.volume):
+        return False
+    return all(
+        any(
+            entry["sha256"] == sha
+            and (entry["path"] == f.path or (referenced and entry["path"].endswith(f"/{f.path}")))
+            for f, sha in zip(clip.files, known, strict=True)
+        )
+        for entry in asset["files"]
+    )
+
+
+def _copy_missing(run: _Run, asset: Document) -> None:
+    name = printable(asset["files"][0]["path"])
+    run.warn(
+        "COPY_MISSING",
+        asset["asset_id"],
+        f"La copia registrada de «{name}» ({asset['asset_id']}) falta o no es idéntica; "
+        "compruébalo con `mcc media verify`.",
+    )
+
+
+def _repeated(run: _Run, clip: Clip, asset: Document) -> None:
+    for found in clip.files:
+        run.left_out[found.path] = {
+            "path": found.path,
+            "reason": DUPLICATE,
+            "duplicate_of": asset["asset_id"],
+        }
+
+
+def _without_copy(run: _Run) -> list[str]:
+    """The files of the source that may be clips and have no verified copy in the store."""
+    found = {f.path for f in run.scan.found} - run.covered
+    return sorted(found | {s.path for s in run.scan.skipped if s.reason not in _NOT_CLIPS})
+
+
 def _summary(run: _Run) -> list[WarningInfo]:
     found = [
         WarningInfo(
@@ -472,13 +651,13 @@ def _summary(run: _Run) -> list[WarningInfo]:
         for a in run.assets
         if a["warnings"]
     ]
-    failed = sum(1 for entry in run.left_out.values() if entry["reason"] in _FAILURES)
-    if failed:
+    without = len(_without_copy(run))
+    if without:
         found.append(
             WarningInfo(
                 "CLIPS_NOT_INGESTED",
-                f"{failed} archivos no han entrado; mira sus motivos en `data.skipped`. "
-                "No borres el origen.",
+                f"{without} archivos del origen no tienen copia comprobada en el almacén "
+                "(`data.without_copy`). No borres el origen.",
             )
         )
     return found
@@ -487,6 +666,7 @@ def _summary(run: _Run) -> list[WarningInfo]:
 def _result(run: _Run, warnings: list[WarningInfo]) -> CommandResult:
     skipped = [run.left_out[path] for path in sorted(run.left_out)]
     total = sum(asset["size_bytes"] for asset in run.assets)
+    without = _without_copy(run)
     data = {
         "batch_id": run.scan.batch_id,
         "changed": run.changed,
@@ -494,10 +674,17 @@ def _result(run: _Run, warnings: list[WarningInfo]) -> CommandResult:
         "skipped": skipped,
         "total_bytes": total,
         "copied_bytes": run.copied_bytes,
+        "complete": not without,
+        "without_copy": without,
     }
     lines = [
         f"Tanda {run.scan.batch_id}: {len(run.assets)} clips registrados, {total} bytes; "
         f"{run.copied_bytes} copiados ahora."
     ]
+    if without:
+        lines.append(
+            f"NO BORRES EL ORIGEN: {len(without)} archivos sin copia comprobada en el almacén."
+        )
+        lines += [f"  sin copia: {printable(path)}" for path in without]
     lines += [f"  fuera: {printable(e['path'])} ({e['reason']})" for e in skipped]
     return CommandResult(data=data, warnings=tuple(warnings), text="\n".join(lines), executed=True)

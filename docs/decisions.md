@@ -1107,7 +1107,23 @@ largas y contenedores distintos (otra versión de Chrome puede dar otros fotogra
     lo que ya ocupa su destino: así se reconocen repetidos y copias sin apuntar sin leer dos veces lo demás.
   - Un nombre ocupado por otro contenido (o que un disco de Mac confundiría) pasa a `nombre~2.ext`, y `stored_as` lo
     dice. Un clip ya registrado en la misma tanda, con las mismas rutas, no es repetido; en cualquier otro caso sale
-    en `skipped` como `duplicate`. Si su copia falta o mide otra cosa, avisa `COPY_MISSING` y no la repone.
+    en `skipped` como `duplicate`, con las condiciones de la entrada siguiente.
+  - **Decisión de la PO (pendiente de que el arquitecto la confirme; REQ-01.7 admite la letra «repetido sin copiarlo»):
+    el origen solo se puede dar por guardado con una copia comprobada ahora en el almacén.**
+    - Un clip es `duplicate` solo si otro asset con sus huellas tiene una copia que se relee y coincide. Cada orden
+      relee las copias de los clips que toca. Si solo está por referencia, una orden sin `--reference` lo copia y el
+      asset pasa a `copied` (mismo `asset_id`, en su tanda). Si la copia falta o no coincide, avisa `COPY_MISSING` y
+      la repone en ese asset, sin pisar nada (`~2` si el nombre sigue ocupado).
+    - Con `--reference` no se copia: un original ya referenciado sigue saliendo como `duplicate` (REQ-01.7), y cuenta
+      como sin copia.
+    - `data.complete` y `data.without_copy` nombran cada archivo del origen sin copia comprobada, con el aviso
+      `CLIPS_NOT_INGESTED`. Solo no son clips `audio_sidecar`, `hidden`, `low_res_copy`, `photo` y `thumbnail`;
+      cualquier otro motivo, también uno nuevo, cuenta. `mcc` nunca dice que el origen se pueda borrar.
+    - Un archivo de la biblioteca con más de un enlace duro, o que es el del origen, no vale como copia, no se adopta
+      ni se le cambian los permisos (`DESTINATION_SHARED`).
+    - Un capítulo que se lee en una orden posterior completa el asset de su tanda. En otra tanda entra como clip
+      aparte.
+    - La protección contra escritura que falló se reintenta, y se avisa, en cada orden.
   - Un clip `truncated` no se registra. Un fallo de un clip (también disco lleno) no para los demás: la orden sale con
     código 0 y el aviso `CLIPS_NOT_INGESTED`. `NOT_ENOUGH_SPACE` es solo la comprobación previa, con 5.000.000.000
     bytes libres de margen.

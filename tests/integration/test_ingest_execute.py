@@ -19,6 +19,8 @@ import pytest
 
 from mcc.cli.api import create_app, execute
 from mcc.editing.adapters.outbound import digests, library_files
+from mcc.editing.adapters.outbound.source_folder import OpenFolder
+from mcc.editing.application.plan import LeftOut
 from tests.integration import test_project_state as state
 from tests.integration.test_ingest_plan import ffmpeg_clip
 from tests.support.contracts import load
@@ -548,7 +550,11 @@ def test_a_repeated_order_tells_when_a_copy_is_gone(
 
     document = ingest(machine, source)
 
-    assert [w["code"] for w in document["warnings"]] == ["COPY_MISSING"]
+    assert codes(document) == ["COPY_MISSING"]
+    assert document["data"]["copied_bytes"] == (source / "a.mp4").stat().st_size
+    assert raw(machine) == ["viaje/a.mp4"]
+    assert_copies_are_whole(machine)
+    assert_kept(document, source)
 
 
 def test_only_the_project_of_the_order_is_written(
@@ -792,3 +798,302 @@ def test_the_text_for_people_says_what_was_copied(
     said = capsys.readouterr().out
     assert "1 clips registrados" in said and "fuera: f.JPG (photo)" in said
     assert "1 archivos comprobados" in said
+
+
+def codes(document: dict[str, Any]) -> list[str]:
+    return [w["code"] for w in document["warnings"]]
+
+
+def assert_kept(document: dict[str, Any], source: Path) -> None:
+    """The command may only let the source be erased with a verified copy of each clip."""
+    data = document["data"]
+    assert (data["complete"], data["without_copy"]) == (True, [])
+    assert "CLIPS_NOT_INGESTED" not in codes(document)
+
+
+def test_a_referenced_clip_is_copied_by_a_later_copy_run(
+    machine: Machine, clips: dict[str, Path], tmp_path: Path
+) -> None:
+    project(machine)
+    card = put(clips, tmp_path / "card/DCIM", {"a.mp4": "one"})
+    configure(tmp_path, f'[volumes]\ncard = "{card.parent}"\n')
+    referenced = ingest(machine, card, "--reference", "card")
+    assert referenced["data"]["without_copy"] == ["a.mp4"]
+    assert referenced["data"]["complete"] is False
+    assert codes(referenced) == ["CLIPS_NOT_INGESTED"]
+
+    document = ingest(machine, card)
+
+    size = (card / "a.mp4").stat().st_size
+    assert (document["data"]["copied_bytes"], document["data"]["skipped"]) == (size, [])
+    (asset,) = inventory(machine, "dcim")["assets"]
+    assert asset["asset_id"] == referenced["data"]["assets"][0]["asset_id"]
+    assert (asset["storage"], asset["volume"], recorded(document["data"])) == (
+        "copied",
+        None,
+        ["a.mp4"],
+    )
+    assert_copies_are_whole(machine, "dcim")
+    assert_kept(document, card)
+    assert ingest(machine, card)["data"]["changed"] is False
+
+
+def test_a_reference_of_another_batch_is_copied_where_it_is_recorded(
+    machine: Machine, clips: dict[str, Path], tmp_path: Path
+) -> None:
+    project(machine)
+    card = put(clips, tmp_path / "card/DCIM", {"a.mp4": "one"})
+    configure(tmp_path, f'[volumes]\ncard = "{card.parent}"\n')
+    ingest(machine, card, "--reference", "card")
+
+    document = ingest(machine, card, "--batch", "otra")
+
+    (asset,) = inventory(machine, "dcim")["assets"]
+    assert asset["storage"] == "copied"
+    assert inventory(machine, "dcim")["revision"] == 2
+    assert_copies_are_whole(machine, "dcim")
+    assert document["data"]["copied_bytes"] > 0
+    assert_kept(document, card)
+    assert ingest(machine, card, "--batch", "otra")["data"]["changed"] is False
+
+
+@pytest.mark.parametrize("damage", ["deleted", "corrupt"])
+@pytest.mark.parametrize("batch", ["viaje", "otra"])
+def test_a_lost_copy_is_told_and_made_again(
+    machine: Machine, source: Path, clips: dict[str, Path], damage: str, batch: str
+) -> None:
+    project(machine)
+    put(clips, source, {"a.mp4": "one"})
+    first = ingest(machine, source)["data"]["assets"][0]
+    copy = library(machine) / "raw/viaje/a.mp4"
+    copy.chmod(0o644)
+    if damage == "deleted":
+        copy.unlink()
+    else:
+        overwrite(copy)
+
+    document = ingest(machine, source, "--batch", batch)
+
+    assert codes(document) == ["COPY_MISSING"]
+    assert document["data"]["copied_bytes"] == (source / "a.mp4").stat().st_size
+    (asset,) = inventory(machine)["assets"]
+    assert asset["asset_id"] == first["asset_id"]
+    stored = "a.mp4" if damage == "deleted" else "a~2.mp4"
+    assert asset["files"][0].get("stored_as", "a.mp4") == stored
+    assert_copies_are_whole(machine)
+    assert_kept(document, source)
+
+
+def test_a_clip_with_no_copy_that_cannot_be_made_again_is_listed(
+    machine: Machine, source: Path, clips: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project(machine)
+    put(clips, source, {"a.mp4": "one"})
+    ingest(machine, source)
+    (library(machine) / "raw/viaje/a.mp4").unlink()
+    failing_at(monkeypatch, "write_all", 1, full)
+
+    document = ingest(machine, source, "--batch", "otra")
+
+    assert reasons(document["data"]) == {"a.mp4": "no_space"}
+    assert document["data"]["without_copy"] == ["a.mp4"]
+    assert codes(document) == ["COPY_MISSING", "CLIPS_NOT_INGESTED"]
+
+
+@pytest.mark.parametrize(
+    "reason",
+    ["timeout", "not_downloaded", "unsupported_name", "too_deep", "no_video", "link", "video_360",
+     "a_reason_of_tomorrow"],
+)  # fmt: skip
+def test_whatever_may_be_a_clip_and_has_no_copy_is_told(
+    machine: Machine,
+    source: Path,
+    clips: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    reason: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    project(machine)
+    put(clips, source, {"a.mp4": "one", "f.JPG": "two"})
+    real = OpenFolder.walk
+
+    def walk(folder: OpenFolder) -> Any:
+        yield from real(folder)
+        yield LeftOut("b.mp4", reason)
+
+    monkeypatch.setattr(OpenFolder, "walk", walk)
+
+    document = ingest(machine, source)
+
+    assert document["data"]["complete"] is False
+    assert document["data"]["without_copy"] == ["b.mp4"]
+    assert codes(document) == ["CLIPS_NOT_INGESTED"]
+    capsys.readouterr()
+    assert execute(create_app(), (*args(source), "--human")) == 0
+    said = capsys.readouterr().out
+    assert "NO BORRES EL ORIGEN" in said and "sin copia: b.mp4" in said
+
+
+def test_what_is_no_clip_does_not_make_the_ingest_incomplete(
+    machine: Machine, source: Path, clips: dict[str, Path]
+) -> None:
+    project(machine)
+    put(clips, source, {"a.mp4": "one"})
+    for name in ("f.JPG", "a.LRV", "a.THM", "a.WAV", "._a.mp4"):
+        (source / name).write_bytes(b"x")
+
+    assert_kept(ingest(machine, source), source)
+
+
+@pytest.mark.parametrize("recorded_before", [False, True])
+def test_a_hard_link_to_the_source_is_never_taken_as_a_copy_nor_touched(
+    machine: Machine, source: Path, clips: dict[str, Path], recorded_before: bool
+) -> None:
+    project(machine)
+    put(clips, source, {"a.mp4": "one"})
+    link = library(machine) / "raw/viaje/a.mp4"
+    if recorded_before:
+        ingest(machine, source)
+        link.unlink()
+    link.parent.mkdir(parents=True, exist_ok=True)
+    os.link(source / "a.mp4", link)
+
+    document = ingest(machine, source)  # `untouched` compares mode and ctime of the source
+
+    assert "DESTINATION_SHARED" in codes(document)
+    assert document["data"]["assets"][0]["files"][0]["stored_as"] == "a~2.mp4"
+    assert_copies_are_whole(machine)
+    assert_kept(document, source)
+
+
+def test_a_file_of_the_source_is_shared_even_with_one_name(tmp_path: Path) -> None:
+    raw_folder = tmp_path.resolve() / "library/raw/b"
+    raw_folder.mkdir(parents=True)
+    (raw_folder / "a").write_bytes(b"x")
+    status = (raw_folder / "a").stat()
+    files = library_files.LibraryFiles(tmp_path.resolve() / "library")
+
+    assert files.shared("b/a", {(status.st_dev, status.st_ino)})
+    assert not files.shared("b/a", set())
+
+
+def stranger_like(source: Path) -> bytes:
+    content = source.read_bytes()
+    return content[:-1] + bytes([content[-1] ^ 1])
+
+
+def test_a_stranger_of_the_same_size_is_not_adopted(
+    machine: Machine, source: Path, clips: dict[str, Path]
+) -> None:
+    project(machine)
+    put(clips, source, {"a.mp4": "one"})
+    stranger = library(machine) / "raw/viaje/a.mp4"
+    stranger.parent.mkdir(parents=True)
+    stranger.write_bytes(stranger_like(source / "a.mp4"))
+
+    data = ingest(machine, source)["data"]
+
+    assert data["assets"][0]["files"][0]["stored_as"] == "a~2.mp4"
+    assert_copies_are_whole(machine)
+
+
+def test_a_stranger_that_takes_the_name_meanwhile_is_not_adopted(
+    machine: Machine, source: Path, clips: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project(machine)
+    put(clips, source, {"a.mp4": "one"})
+
+    def meanwhile(real: Any, handle: int, content: bytes) -> None:
+        real(handle, content)
+        (library(machine) / "raw/viaje/a.mp4").write_bytes(stranger_like(source / "a.mp4"))
+
+    failing_at(monkeypatch, "write_all", 1, meanwhile)
+
+    data = ingest(machine, source)["data"]
+
+    assert data["assets"][0]["files"][0]["stored_as"] == "a~2.mp4"
+    assert_copies_are_whole(machine)
+
+
+@pytest.mark.parametrize("reference", [False, True])
+@pytest.mark.parametrize("late", ["GX010042.MP4", "GX020042.MP4"])
+def test_a_chapter_read_later_completes_its_asset(
+    machine: Machine,
+    clips: dict[str, Path],
+    tmp_path: Path,
+    late: str,
+    reference: bool,
+) -> None:
+    project(machine)
+    source = put(clips, tmp_path / "vol/viaje", {"GX010042.MP4": "one", "GX020042.MP4": "one"})
+    shutil.copyfile(clips["two"], source / "GX020042.MP4")
+    configure(tmp_path, f'[volumes]\nvol = "{source.parent}"\n')
+    extra = ("--reference", "vol") if reference else ()
+    content = (source / late).read_bytes()
+    (source / late).write_bytes(b"unreadable for now")
+    (first,) = ingest(machine, source, *extra)["data"]["assets"]
+    (source / late).write_bytes(content)
+
+    data = ingest(machine, source, *extra)["data"]
+
+    (asset,) = data["assets"]
+    assert asset["asset_id"] == first["asset_id"]
+    assert [Path(f["path"]).name for f in asset["files"]] == ["GX010042.MP4", "GX020042.MP4"]
+    assert not any("stored_as" in f for f in asset["files"])
+    if not reference:
+        assert raw(machine) == ["viaje/GX010042.MP4", "viaje/GX020042.MP4"]
+        assert_copies_are_whole(machine)
+        assert (data["complete"], data["copied_bytes"]) == (True, len(content))
+
+    # A chapter that cannot be read any more takes nothing twice.
+    (source / late).write_bytes(b"unreadable again")
+    again = ingest(machine, source, *extra)["data"]
+    assert again["assets"] == [asset]
+    assert again["copied_bytes"] == 0
+
+
+def test_a_copy_that_cannot_be_protected_is_tried_and_told_every_time(
+    machine: Machine, source: Path, clips: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project(machine)
+    put(clips, source, {"a.mp4": "one"})
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fchmod", denied)
+        for _ in range(2):
+            assert codes(ingest(machine, source)) == ["COPY_NOT_PROTECTED"]
+
+    assert codes(ingest(machine, source)) == []
+    assert not (library(machine) / "raw/viaje/a.mp4").stat().st_mode & 0o222
+
+
+def test_a_copy_left_unrecorded_does_not_make_a_reference_a_copy(
+    machine: Machine, source: Path, clips: dict[str, Path]
+) -> None:
+    project(machine)
+    put(clips, source, {"a.mp4": "one"})
+    configure(source.parent.parent, f'[volumes]\ncard = "{source}"\n')
+    ingest(machine, source, "--reference", "card")
+    put(clips, library(machine) / "raw/viaje", {"a.mp4": "one"})
+
+    document = ingest(machine, source)
+
+    (asset,) = inventory(machine)["assets"]
+    assert (asset["storage"], document["data"]["copied_bytes"]) == ("copied", 0)
+    assert_kept(document, source)
+
+
+def test_a_partial_asset_that_lost_its_copy_is_told(
+    machine: Machine, source: Path, clips: dict[str, Path]
+) -> None:
+    project(machine)
+    put(clips, source, {"GX010042.MP4": "one"})
+    (source / "GX020042.MP4").write_bytes(b"unreadable for now")
+    ingest(machine, source)
+    (library(machine) / "raw/viaje/GX010042.MP4").unlink()
+    shutil.copyfile(clips["two"], source / "GX020042.MP4")
+
+    document = ingest(machine, source)
+
+    assert codes(document) == ["COPY_MISSING"]
+    assert_copies_are_whole(machine)
+    assert_kept(document, source)

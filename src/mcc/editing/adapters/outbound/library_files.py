@@ -117,6 +117,17 @@ class LibraryFiles:
         self._target(path)
         return state_beneath(self._raw, path, size_bytes, sha256)
 
+    def shared(self, path: str, sources: set[tuple[int, int]]) -> bool:
+        try:
+            found = self._target(path).lstat()
+        except (FileNotFoundError, NotADirectoryError):
+            return False
+        except OSError as error:
+            raise _failed(error) from error
+        if not stat.S_ISREG(found.st_mode):
+            return False
+        return found.st_nlink > 1 or (found.st_dev, found.st_ino) in sources
+
     def stage(self, path: str, source: int) -> Staged:
         try:
             folder = self._made(self._target(path).parent)
@@ -187,6 +198,8 @@ class LibraryFiles:
         try:
             handle = os.open(target, os.O_RDONLY | os.O_NOFOLLOW)
             try:
+                if not os.fstat(handle).st_mode & 0o222:
+                    return True
                 os.fchmod(handle, 0o444)
                 _durable(handle)
                 return not os.fstat(handle).st_mode & 0o222

@@ -770,7 +770,8 @@ barra invertida y `\xNN` un byte del nombre; las demás rutas van tal cual.
 huellas), `skipped[]` y `total_bytes`.
 
 Con `--execute` copia a `library/raw/<batch>/` (con `--reference <volumen>`, solo registra) y devuelve `batch_id`,
-`changed`, `assets[]` (los de la tanda), `skipped[]`, `total_bytes` y `copied_bytes`. Los volúmenes van en
+`changed`, `assets[]` (los de la tanda), `skipped[]`, `total_bytes`, `copied_bytes`, `complete` y `without_copy[]`
+(rutas del origen que pueden ser clips y no tienen copia comprobada). Los volúmenes van en
 `[volumes]` de `config.toml`, con ruta absoluta.
 
 `mcc media verify --project <p>` no escribe: devuelve `assets`, `files`, `problems[]` (`asset_id`, `batch_id`,

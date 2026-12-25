@@ -42,6 +42,10 @@ class Library(Protocol):
 
     def state(self, path: str, size_bytes: int, sha256: str) -> State: ...
 
+    def shared(self, path: str, sources: set[tuple[int, int]]) -> bool:
+        """Whether the file has other names, or is one of `sources` (device and number)."""
+        ...
+
     def stage(self, path: str, source: int) -> Staged:
         """Copies an open file next to `path`, hashing it as it is read, and reads the copy
         back. `ClipFailed` if it cannot be written or is not identical."""
