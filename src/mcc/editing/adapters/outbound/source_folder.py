@@ -13,7 +13,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Final
 
-from mcc.editing.application.plan import Candidate, LeftOut
+from mcc.editing.adapters.outbound.digests import digest, open_beneath, stamp
+from mcc.editing.application.plan import Candidate, LeftOut, Stamp
 from mcc.shared.api import SOURCE_FOLDER_INVALID, CommandError
 
 # No card goes deeper; it bounds the descriptors held at once.
@@ -43,6 +44,21 @@ class OpenFolder:
     @property
     def path(self) -> str:
         return str(self._path)
+
+    @contextmanager
+    def open(self, path: str) -> Iterator[int]:
+        """A file that `walk` gave, again: by the folder held open, never by a joined path."""
+        handle = open_beneath(self._descriptor, path)
+        try:
+            yield handle
+        finally:
+            os.close(handle)
+
+    def stamp(self, descriptor: int) -> Stamp:
+        return stamp(descriptor)
+
+    def digest(self, descriptor: int) -> tuple[str, int]:
+        return digest(descriptor)
 
     def walk(self) -> Iterator[Candidate | LeftOut]:
         try:
@@ -106,7 +122,7 @@ class OpenFolder:
             status = os.fstat(handle)
             # It may have been replaced since it was looked at.
             if stat.S_ISREG(status.st_mode):
-                yield Candidate(path, status.st_size, handle)
+                yield Candidate(path, status.st_size, handle, stamp(handle))
             else:
                 yield LeftOut(path, "not_a_file")
         finally:

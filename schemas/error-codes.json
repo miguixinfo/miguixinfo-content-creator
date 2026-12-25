@@ -133,6 +133,18 @@
     "LOCAL_ONLY": {
       "exit_code": 7
     },
+    "VOLUME_UNKNOWN": {
+      "exit_code": 3
+    },
+    "NOT_ENOUGH_SPACE": {
+      "exit_code": 3
+    },
+    "ORIGINAL_MISSING": {
+      "exit_code": 4
+    },
+    "ORIGINAL_CHANGED": {
+      "exit_code": 5
+    },
     "CARD_INVALID": {
       "exit_code": 3
     },

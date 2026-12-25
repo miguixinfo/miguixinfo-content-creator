@@ -58,6 +58,8 @@ class FileModel(_Model):
     size_bytes: Size
     start_s: Seconds
     duration_s: Seconds
+    # Where the copy is below `library/raw/<batch>/`, when that name was taken.
+    stored_as: RelativePath | None = None
 
 
 class AssetModel(_Model):
@@ -81,6 +83,7 @@ class AssetModel(_Model):
 class SkippedModel(_Model):
     path: RelativePath
     reason: str
+    duplicate_of: str | None = None
 
 
 class InventoryModel(_Model):
