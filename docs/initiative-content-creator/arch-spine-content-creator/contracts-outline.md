@@ -207,6 +207,17 @@ Importación del sistema antiguo (historia 2.9, `mcc.migration`; desaparece tras
   `failures`), `PUBLICATION_CHANGED`, `UNMATCHED_PUBLICATION`, `FIELD_DROPPED` y `EVENT_NOT_RECORDED`. `LEGACY_SOURCE_INVALID` (3): falta o no se
   entiende `RUTINA.md`, la cola o el registro de publicados. `SOURCE_OVERLAPS_STORE` (3): el almacén o una carpeta de
   trabajo se cruzan con la carpeta antigua. En los dos casos no se escribe nada.
+- Historia 5.7 (pendiente de confirmar por el arquitecto). La misma orden importa las publicaciones y la reserva.
+  `data.publications[]`: `source`, `outcome` (`created`, `updated`, `unchanged`, `kept_changed`, `kept_sent`,
+  `excluded`, `failed` o `absent`), `status`, `publication_id` y `reasons[]`, ordenadas por `source`. `data.reserve[]`
+  (`source`, `outcome`, `status`, `folder` o `reason`), `data.ready` (se puede hacer el relevo) y
+  `data.without_publication[]`; en el ensayo, `plan.creates` incluye las publicaciones. Motivos: `missing_text`,
+  `text_not_storable`, `text_outside_source`, `text_<lectura>`, `missing_time`, `invalid_time`, `expired`,
+  `limit:<regla>`, `not_measured`, `not_approved`, `not_authorized`, `duplicate_file`, `no_video_file`,
+  `video_changed`, `queued_video_missing`, `conflicting_queue_entries`, `unknown_account`, `missing_post_id`,
+  `conflicting_post_ids`, `missing_published_time`, `unknown_published_time`, `unknown_register_state`,
+  `no_fingerprint`, `extra_fingerprint`, `broken_fingerprint`, `text_unknown` o un código de error. Aviso nuevo:
+  `PUBLICATION_INCOMPLETE`. Eventos: `publication.imported` y `publication.import_refreshed`.
 - `video.json: legacy` de un vídeo importado: `source`, `publication`, `url`, `format`, `hook`, `video` (ruta del MP4
   en la carpeta antigua) y, a veces, `published_on` y `refreshes` (revisiones que solo anotaron lo publicado).
   Eventos nuevos: `video.imported` (`from: none`, `source`: la ficha) y `video.publication_recorded` (`from` y `to`:
@@ -641,12 +652,14 @@ Códigos: `BUDGET_REQUIRED` (6; `details.quote_id`, `estimated`, `provider`, `un
 | Campo | Significado |
 |---|---|
 | `publication_id`, `video_id`, `account_id`, `status` | Una por vídeo y cuenta |
-| `render_id`, `sha256` | Lo aprobado; se comprueba otra vez al publicar |
+| `render_id`, `sha256` | Lo aprobado; se comprueba otra vez al publicar. `null` solo en una importada cuyo archivo ya no está: enviada, o borrador con `legacy_digest` |
 | `caption`, `title`, `privacy`, `ai_label`, `cover_at_s` | Texto y opciones. `ai_label` no puede ser `false` en vídeo generado |
 | `scheduled_at` | Con desfase horario |
 | `experiment` | Copia congelada al programar |
 | `source` | De dónde sale la confirmación de usar el mismo archivo en otra cuenta |
 | `imported` | Traída del sistema antiguo, ya enviada: solo entonces `caption` y las horas pueden faltar |
+| `time_unknown` | Opcional; de `published_at` solo consta el día (historia 5.7) |
+| `legacy_digest` | Opcional; lo último que la importación escribió en una pendiente: si no coincide, la cambió `mcc` |
 | `attempts[]` | `attempt_id`, `host_id`, `started_at`, `remote_handle`, `commit_started_at`, `outcome` (`pending`, `published`, `rejected`, `unknown`), `error` |
 | `post_id`, `url`, `published_at` | Tras publicar |
 

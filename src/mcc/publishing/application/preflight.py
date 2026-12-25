@@ -134,6 +134,10 @@ class Preflight:
             found.append((_RENDER, "no está ligada al render aprobado y comprobado"))
         violations: list[Violation] = []
         try:
+            if publication["render_id"] is None:
+                raise CommandError(
+                    PUBLICATION_INVALID, "no dice qué archivo se envió", "Nada que enviar."
+                )
             violations = self.files.violations(project_id, publication, permission.ai_generated)
         except CommandError as error:
             # A missing tool says nothing of the publication.

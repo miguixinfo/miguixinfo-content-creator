@@ -93,6 +93,10 @@ class Adoption:
                     video["title"],
                     video["status"],
                     (video.get("legacy") or {}).get("source"),
+                    tuple((r["render_id"], r["sha256"]) for r in video["renders"]),
+                    (video["approval"]["render_id"], video["approval"]["sha256"])
+                    if video["status"] == VideoStatus.APPROVED and video["approval"]
+                    else None,
                 )
             )
         return tuple(found)
@@ -453,6 +457,8 @@ class Adoption:
         )
         document = video_document(new, self.new_video_id(), VideoKind.GENERATED)
         document["legacy"] = dict(seed.legacy)
+        if seed.reserve:
+            document["reserve"] = True
         if seed.idea:
             return document
         if seed.file is None:

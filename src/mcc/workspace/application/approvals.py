@@ -346,16 +346,21 @@ class Approvals:
         text = "Vídeo rechazado." if data["changed"] else "No se ha escrito nada."
         return CommandResult(data=data, text=text, warnings=warnings)
 
-    def approval(self, project_id: str, video_id: str) -> rules.VideoApproval:
+    def approval(
+        self, project_id: str, video_id: str, *, published_judged_apart: bool = False
+    ) -> rules.VideoApproval:
         """Whether what is approved is still what is there (AD-9).
 
         The manifests are read again after hashing, which takes a while: whatever changed
         meanwhile refuses. A manifest that cannot be read or is not valid raises; anything
         else that does not match answers no.
+
+        `published_judged_apart` leaves out only what the old system published, for a caller
+        that judges it itself (INV-7.7): every other check still runs.
         """
         require_video_id(video_id)
         seen = self._seen_now(project_id, video_id)
-        if refusal := _refusal(seen):
+        if refusal := _refusal(seen, published_judged_apart):
             return rules.VideoApproval(refusal)
         video = seen.video.document
         approval, render = video["approval"], rules.current_final(video["renders"])
@@ -367,7 +372,7 @@ class Approvals:
         if hashed.sha256 != approval["sha256"]:
             return rules.VideoApproval(rules.ApprovalRefusal.RENDER_CHANGED)
         now = self._seen_now(project_id, video_id)
-        if refusal := _refusal(now):
+        if refusal := _refusal(now, published_judged_apart):
             return rules.VideoApproval(refusal)
         if now.version() != seen.version():
             return rules.VideoApproval(rules.ApprovalRefusal.STATE_CHANGED)
@@ -465,13 +470,13 @@ class _Seen:
         return (self.project.fingerprint, self.folder.path(""), self.video.fingerprint, self.paused)
 
 
-def _refusal(seen: _Seen) -> rules.ApprovalRefusal | None:
+def _refusal(seen: _Seen, published_judged_apart: bool) -> rules.ApprovalRefusal | None:
     """Why the manifests alone say no; the file is checked apart."""
     refusal = rules.ApprovalRefusal
     project, video = seen.project.document, seen.video.document
     if block := send_block(project["status"], seen.paused):
         return refusal(block.value)
-    if rules.may_be_published(video):
+    if not published_judged_apart and rules.may_be_published(video):
         return refusal.ALREADY_PUBLISHED
     if video["status"] != VideoStatus.APPROVED:
         return refusal.NOT_APPROVED

@@ -140,6 +140,11 @@ class QueueEntry:
     video: str | None
     published: bool
     url: str | None = None
+    # `cuando` and `texto` (the path of a text file) as written; judged in `queue.py`.
+    when: str | None = None
+    text: str | None = None
+    # It names another account or network.
+    foreign: bool = False
 
 
 def queue_entry(entry: object) -> QueueEntry:
@@ -151,7 +156,24 @@ def queue_entry(entry: object) -> QueueEntry:
         video=video if isinstance(video, str) else None,
         published=bool(entry.get("enlace")),
         url=_post_url(entry.get("enlace")),
+        when=_string(entry.get("cuando")),
+        text=_string(entry.get("texto")),
     )
+
+
+def _string(value: object) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def of_another_account(entry: object, handle: str, account_id: str) -> bool:
+    """Whether a line of the queue or the register says it is of someone else."""
+    if not isinstance(entry, dict):
+        return False
+    own = {handle.lstrip("@").lower(), account_id}
+    named = entry.get("cuenta")
+    if named is not None and (not isinstance(named, str) or named.lstrip("@").lower() not in own):
+        return True
+    return bool(entry.get("red", "instagram") != "instagram")
 
 
 def _post_url(value: object) -> str | None:
@@ -169,6 +191,13 @@ class Publication:
     state: str | None
     # Its place in the register.
     number: int = 0
+    post_id: str | None = None
+    container: str | None = None
+    # `fecha`, as written.
+    when: str | None = None
+    # `huella` is there and is no SHA-256.
+    broken_print: bool = False
+    foreign: bool = False
 
 
 def publication(entry: object) -> Publication:
@@ -181,7 +210,16 @@ def publication(entry: object) -> Publication:
         url=_post_url(url),
         sha256=print_ if isinstance(print_, str) and _SHA256.fullmatch(print_) else None,
         state=state if state in ("publicado", "enviado") else None,
+        post_id=_digits(entry.get("id")),
+        container=_digits(entry.get("contenedor")),
+        when=_string(entry.get("fecha")),
+        broken_print=bool(print_) and not (isinstance(print_, str) and _SHA256.fullmatch(print_)),
     )
+
+
+def _digits(value: object) -> str | None:
+    """An id of the network; anything else could be anything and is not copied."""
+    return value if isinstance(value, str) and re.fullmatch(r"[0-9]{1,40}", value) else None
 
 
 @dataclass(frozen=True)
@@ -435,7 +473,8 @@ def trace(
     state = "none"
     if url or any(e.published for e in entries) or _has(records, "publicado"):
         state = "published"
-    elif _has(records, "enviado"):
+    elif records:
+        # `enviado`, or a line with no state that is known: it may have gone out.
         state = "sent_unknown"
     elif entries:
         state = "queued"

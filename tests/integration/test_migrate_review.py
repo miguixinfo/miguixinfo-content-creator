@@ -94,7 +94,8 @@ def test_a_publication_after_the_import_is_written_down(machine: Machine, source
         "2026-03-04",
     )
     assert document["status"] == "approved"
-    event = machine.events(PROJECT)[-1]
+    recorded = [e for e in machine.events(PROJECT) if e["type"] == "video.publication_recorded"]
+    event = recorded[-1]
     assert (event["type"], event["from"], event["to"], event["actor"]) == (
         "video.publication_recorded",
         "queued",
@@ -302,7 +303,7 @@ def test_an_import_without_failures_says_none(machine: Machine, source: Path) ->
     result = machine.ok(*base.command(source))
 
     assert result["data"]["failures"] == 0
-    assert result["warnings"] == []
+    assert set(codes(result)) == {"PUBLICATION_INCOMPLETE"}
 
 
 # How a line of the register finds its card.

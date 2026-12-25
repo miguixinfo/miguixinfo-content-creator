@@ -1,5 +1,6 @@
 """Gathers what `domain.send_permission` judges. It reads and never writes."""
 
+import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -72,8 +73,9 @@ class SendPermissions:
                 found.append(Blocker(code, error.message))
         # What video_approval says, so that this answer is never the more permissive one.
         try:
-            refusal = self.approvals.approval(project_id, video_id).reason
-            if refusal is not None:
+            # What was published is judged in `_judge`, which may know better (INV-7.7).
+            answer = self.approvals.approval(project_id, video_id, published_judged_apart=True)
+            if (refusal := answer.reason) is not None:
                 detail = f"`video_approval` responde {refusal.value}"
                 found.append(Blocker(Impediment(refusal.value), detail))
         except CommandError as error:
@@ -175,7 +177,12 @@ class SendPermissions:
         video = reading.video
         if video is None:
             return found
-        if approvals.may_be_published(video):
+        gone = None
+        if video.get("legacy") is not None:
+            origin = approvals.legacy_account(project_id)
+            record = _publication(reading, project_id, origin)
+            gone = approvals.decided_by_publication(record, account_id, origin)
+        if approvals.may_be_published(video) if gone is None else gone:
             detail = "`legacy.publication` del vídeo: salió, o pudo salir, antes"
             found.append(Blocker(Impediment.ALREADY_PUBLISHED, detail))
         if video["status"] != VideoStatus.APPROVED:
@@ -208,6 +215,24 @@ class SendPermissions:
             for r in rules.approval_revocations(project, history, video_id, approval, [account_id])
         ]
         return found
+
+
+def _publication(reading: "_Reading", project_id: str, account_id: str) -> Mapping[str, Any] | None:
+    """The publication of the video for that account; None if there is none to be read."""
+    name = reading.folder.rstrip("/").rsplit("/", 1)[-1]
+    try:
+        content = reading.manifests.publication(project_id, name, account_id)
+    except CommandError:
+        return None
+    if content is None:
+        return None
+    try:
+        found = json.loads(content)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(found, dict) or found.get("account_id") != account_id:
+        return None
+    return found if reading.video and found.get("video_id") == reading.video["id"] else None
 
 
 def _account_impediments(account: Mapping[str, Any], account_id: str) -> list[Blocker]:

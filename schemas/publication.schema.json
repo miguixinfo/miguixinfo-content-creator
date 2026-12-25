@@ -158,14 +158,28 @@
       "type": "string"
     },
     "render_id": {
-      "minLength": 1,
-      "title": "Render Id",
-      "type": "string"
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Render Id"
     },
     "sha256": {
-      "pattern": "^[0-9a-f]{64}$",
-      "title": "Sha256",
-      "type": "string"
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Sha256"
     },
     "caption": {
       "anyOf": [
@@ -298,6 +312,23 @@
     "imported": {
       "title": "Imported",
       "type": "boolean"
+    },
+    "time_unknown": {
+      "default": false,
+      "title": "Time Unknown",
+      "type": "boolean"
+    },
+    "legacy_digest": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Legacy Digest"
     }
   },
   "required": [

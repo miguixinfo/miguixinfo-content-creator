@@ -125,6 +125,40 @@ def may_be_published(video: Mapping[str, Any]) -> bool:
     return legacy is not None and legacy.get("publication") not in ("none", "queued")
 
 
+def legacy_account(project_id: str) -> str:
+    """The account that the videos adopted from the old system came from."""
+    return f"instagram-{project_id}"
+
+
+def decided_by_publication(
+    publication: Mapping[str, Any] | None, account_id: str, origin: str
+) -> bool | None:
+    """INV-7.7: whether the video went out, or may have, as the publication of the account it
+    came from says; None if it says nothing and `may_be_published` still rules (INV-7.8).
+
+    Another account only looks at whether the send is on record with its file: its own
+    register and the repeated-file check do the rest.
+    """
+    if publication is None:
+        return None
+    attempts = publication.get("attempts") or []
+    sent = (
+        publication.get("status") not in ("draft", "scheduled", "failed")
+        or any(publication.get(n) is not None for n in ("post_id", "url", "published_at"))
+        or any(
+            a.get("outcome") != "rejected"
+            and (a.get("outcome") != "pending" or a.get("commit_started_at") is not None)
+            for a in attempts
+        )
+    )
+    if account_id != origin:
+        return False if sent and publication.get("sha256") else None
+    if sent:
+        return True
+    # Only a network that said no outweighs the old note: a pending one may be half imported.
+    return False if attempts else None
+
+
 # The fields of an approval and those of the decision that recorded it.
 _RECORDED: Final = (
     ("render_id", "render_id"),

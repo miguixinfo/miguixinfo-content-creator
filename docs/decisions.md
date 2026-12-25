@@ -1004,3 +1004,32 @@ largas y contenedores distintos (otra versión de Chrome puede dar otros fotogra
   - **Para la historia 5.4:** nada de esto usa un cerrojo entre máquinas. Justo antes de confirmar el envío, la cola
     tiene que volver a comprobar el estado, la hora, el permiso, la huella, los límites y los duplicados. Solo lee
     `<account_id>.json`, nunca las copias en conflicto.
+
+- 2026-12-25 — Historia 5.7, importar la cola, lo publicado y la reserva. **Pendiente de que el arquitecto y Miguel
+  confirmen** el formato supuesto, los campos `time_unknown` y `legacy_digest`, que `render_id` y `sha256` admitan
+  `null`, lo añadido a `data` y el aviso `PUBLICATION_INCOMPLETE`.
+  - **Formato antiguo supuesto** (probado solo con carpetas sintéticas): en `diario/cola.json`, `cuando` es una fecha y
+    hora ISO en Europe/Madrid (se admite con desfase) y `texto` la ruta, relativa a la carpeta antigua, de un archivo
+    de texto. En `publicacion/publicados-instagram.json`, `id` (solo cifras) es el de la publicación, `contenedor` el
+    del envío y `fecha` el día, o el día y la hora, en que salió. En los dos, un `cuenta` distinto del usuario o del
+    identificador de la cuenta, o un `red` distinta de `instagram`, marca la línea como ajena: no se importa.
+  - El texto de la reserva se busca en `diario/<nombre>.txt` y después en `publicacion/textos/<nombre>.txt`. Esto
+    cierra el pendiente de la historia 2.9 sobre la reserva.
+  - **Nada se adivina.** Lo que falta queda vacío y sale en `reasons`. Dos `id` distintos para un vídeo dejan
+    `post_id: null` (`conflicting_post_ids`); dos entradas de la cola que no coinciden, un borrador. Una línea del
+    registro sin estado conocido cuenta como dudosa (`publishing`).
+  - **Sin aprobar o sin autorización se queda en `draft`** (`not_approved`, `not_authorized`), igual que el archivo que
+    ya salió o está programado (`duplicate_file`). Una entrada que se quita de la cola vuelve a `draft`.
+  - **Pendiente sin su archivo** (E05-REQ-01.4): si el vídeo está en el almacén, la publicación entra en `draft` con
+    `render_id` y `sha256` a `null` (`no_video_file` o `video_changed`). Fuera de una publicación importada ya enviada,
+    solo ese borrador de la importación los admite; `schedule` y `preflight` lo rechazan y la importación no está lista.
+    Si la entrada no tiene un vídeo en el almacén (sin ficha, o con una que no se puede leer o nombrar), no hay dónde
+    escribirla: se nombra (`no_video_card` o `without_publication`) y `data.ready` es `false`.
+  - INV-7.7: en la cuenta de origen, la publicación manda sobre `legacy.publication` solo si consta un envío o un
+    rechazo de la red; en otra cuenta, solo si consta un envío con su huella. `send_permission` sigue comprobando todo
+    lo demás de la aprobación.
+  - La orden sigue escribiendo salvo con `--dry-run`, como la historia 2.9.
+  - **Abierto:** los recuentos de `--dry-run` sobre la carpeta real no se han sacado; hacen falta para la PR y para
+    confirmar el formato. Un publicado sin huella ni archivo (`no_fingerprint`) no puede detectarse como repetido por
+    su contenido y no impide el relevo: decide Miguel si debe impedirlo. Los vídeos importados siguen sin control de
+    calidad anotado (historia 5.3) y no pueden enviarse.

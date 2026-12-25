@@ -4,15 +4,24 @@ from datetime import UTC, datetime
 
 import typer
 
-from mcc.media.api import video_tool
+from mcc.media.api import VideoUnreadable, video_tool
 from mcc.publishing.adapters.inbound.commands import Operations, publish_app
 from mcc.publishing.adapters.outbound.documents import JsonPublications, publication_schema
-from mcc.publishing.application.checks import Files
+from mcc.publishing.application.adopt import Adopting
+from mcc.publishing.application.checks import Files, measured
 from mcc.publishing.application.draft import Drafting, Order
 from mcc.publishing.application.preflight import Preflight
 from mcc.publishing.application.schedule import Publications, Scheduling, Unscheduling
-from mcc.publishing.domain.publication import Draft
-from mcc.shared.api import CommandResult, SchemaDocument
+from mcc.publishing.domain.adoption import Adopted, Legacy
+from mcc.publishing.domain.publication import Draft, may_have_gone_out
+from mcc.publishing.domain.rules import INSTAGRAM, media_violations, text_violations
+from mcc.shared.api import (
+    TOOL_MISSING,
+    Actor,
+    CommandError,
+    CommandResult,
+    SchemaDocument,
+)
 from mcc.workspace.api import (
     RenderControl,
     SendPermission,
@@ -64,6 +73,55 @@ def publish_commands(control: RenderControl) -> typer.Typer:
         return checking.preflight(project_id, video_id, account_id)
 
     return publish_app(Operations(draft, schedule, unschedule, preflight))
+
+
+def _folder(project_id: str, video_id: str, writes: bool) -> TextStore:
+    return publication_folder(project_id, video_id, writes=writes)
+
+
+def adopt_publication(
+    project_id: str,
+    video_id: str,
+    account_id: str,
+    seed: Legacy,
+    *,
+    request_id: str,
+    dry_run: bool,
+) -> Adopted:
+    """Only for the migration: it writes down what another system sent or holds."""
+    adopting = Adopting(_folder, note_change, JsonPublications(), lambda: new_identifier("pub"))
+    order = Order(project_id, video_id, account_id, Actor.MIGRATION, request_id, dry_run)
+    return adopting.adopt(order, seed)
+
+
+def recorded_files(account_id: str) -> tuple[tuple[str, str, str], ...]:
+    """(project, video, sha256) of what the account sent, may have, or has scheduled."""
+    codec = JsonPublications()
+    found = []
+    for stored in every_publication().files:
+        document = codec.parse(stored.path, stored.content)
+        busy = may_have_gone_out(document) or document["status"] == "scheduled"
+        if document["account_id"] == account_id and busy and document["sha256"]:
+            found.append((stored.project_id, document["video_id"], document["sha256"]))
+    return tuple(found)
+
+
+def broken_limits(path: str, caption: str) -> tuple[tuple[str, ...] | None, float | None]:
+    """The limits of Instagram that the file and text break, and the duration of the file.
+
+    The first is None where there is no tool to measure with. The file is only read.
+    """
+    found = text_violations(caption, INSTAGRAM)
+    try:
+        media = measured(video_tool().probe(path))
+    except VideoUnreadable:
+        return (*(v.rule for v in found), "container"), None
+    except CommandError as error:
+        if error.code != TOOL_MISSING:
+            raise
+        return None, None
+    found += media_violations(media, INSTAGRAM)
+    return tuple(v.rule for v in found), media.container_duration_s or media.video_duration_s
 
 
 def _now() -> datetime:

@@ -5,15 +5,24 @@ source that cannot be understood leaves nothing.
 """
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
-from datetime import date
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime
 from pathlib import PurePosixPath
 from typing import Any, Protocol
+from zoneinfo import ZoneInfo
 
 from mcc.migration.application import import_knowledge as cards_of_brain
 from mcc.migration.application.import_knowledge import Brain, Placed
+from mcc.migration.application.import_publications import (
+    Imported,
+    ImportPublications,
+    Publications,
+    Video,
+    complete,
+)
 from mcc.migration.application.source import FoundFile, LegacySource, Unreadable
 from mcc.migration.domain import knowledge, legacy
+from mcc.migration.domain import queue as queueing
 from mcc.shared.api import (
     LEGACY_SOURCE_INVALID,
     SOURCE_OVERLAPS_STORE,
@@ -30,6 +39,7 @@ from mcc.workspace.adoption_api import (
     BudgetSeed,
     GrantSeed,
     ProjectSeed,
+    StoredVideo,
     VideoFile,
     VideoSeed,
 )
@@ -38,8 +48,13 @@ RECORD_EXCLUDED = "RECORD_EXCLUDED"
 FIELD_DROPPED = "FIELD_DROPPED"
 PUBLICATION_CHANGED = "PUBLICATION_CHANGED"
 UNMATCHED_PUBLICATION = "UNMATCHED_PUBLICATION"
+PUBLICATION_INCOMPLETE = "PUBLICATION_INCOMPLETE"
 IMPORT_INCOMPLETE = "IMPORT_INCOMPLETE"
 MEASUREMENT_CHANGED = "MEASUREMENT_CHANGED"
+# Reasons of a publication that leave something of the source behind: no handover yet.
+NOT_HANDED_OVER = frozenset(
+    {"extra_fingerprint", "broken_fingerprint", "no_video_file", "video_changed"}
+)
 
 
 class Store(Protocol):
@@ -50,6 +65,8 @@ class Store(Protocol):
         ...
 
     def project(self, seed: ProjectSeed, request_id: str, dry_run: bool) -> AdoptedProject: ...
+
+    def videos(self, project_id: str, writes: bool) -> tuple[StoredVideo, ...]: ...
 
     def video(self, seed: VideoSeed, request_id: str, dry_run: bool) -> AdoptedVideo: ...
 
@@ -83,6 +100,7 @@ class _Prepared:
     seed: VideoSeed
     entry: dict[str, Any]
     records: tuple[int, ...]
+    trace: legacy.Trace
 
 
 @dataclass(frozen=True)
@@ -92,6 +110,8 @@ class ImportLegacy:
     store: Store
     brain: Brain
     today: Callable[[], date]
+    publications: Publications
+    now: Callable[[], datetime]
 
     def run(self, folder: str, request_id: str, dry_run: bool, with_general: bool) -> CommandResult:
         store_root, work = self.store.write_roots()
@@ -104,10 +124,14 @@ class ImportLegacy:
                 raise _invalid_source(name, "missing_folder")
         routine = _routine(source)
         excluded: list[dict[str, Any]] = []
-        queue = [e for _, e in _register(source, legacy.QUEUE, legacy.queue_entry, excluded)]
+        account = (routine.handle, routine.account_id)
+        queue = [
+            replace(e, foreign=legacy.of_another_account(raw, *account))
+            for _, raw, e in _register(source, legacy.QUEUE, legacy.queue_entry, excluded)
+        ]
         published = [
-            replace(p, number=number)
-            for number, p in _register(source, legacy.PUBLISHED, legacy.publication, excluded)
+            replace(p, number=number, foreign=legacy.of_another_account(raw, *account))
+            for number, raw, p in _register(source, legacy.PUBLISHED, legacy.publication, excluded)
         ]
         card_names = source.names(legacy.CARDS, ".json")
         cards = _cards(source, card_names, excluded)
@@ -133,7 +157,8 @@ class ImportLegacy:
             PurePosixPath(e["source"]).stem for e in excluded if "#" not in e["source"]
         }
         for number, entry in enumerate(queue):
-            if entry.card not in known:
+            # A card whose name is no video's never becomes one.
+            if entry.card not in known or not legacy.is_card_stem(entry.card):
                 excluded.append(_excluded(f"{legacy.QUEUE}#{number}", "no_video_card"))
 
         seed = ProjectSeed(
@@ -154,6 +179,8 @@ class ImportLegacy:
             grant=grant,
             budgets=budgets,
         )
+        # Read before the first write: if what was sent cannot be told, nothing is imported.
+        recorded = self.publications.recorded(routine.account_id)
         project = self.store.project(seed, request_id, dry_run)
         videos, adopted, failed = [], [], []
         # Cards that did not come in, but whose video may be here from an earlier import.
@@ -196,9 +223,56 @@ class ImportLegacy:
             report["publication"] = trace.publication
             report |= _previous(found, trace.publication)
         excluded += failed
+        files = _Files(source)
+        stored = self._stored(routine.project_id, dry_run)
+        known_videos = self._known(
+            files, stored, routine.project_id, prepared, videos, queue, published, matched
+        )
+        reserves = self._reserve(
+            source,
+            files,
+            routine,
+            grant,
+            stored,
+            queue,
+            published,
+            known_videos,
+            matched,
+            request_id,
+            dry_run,
+        )
+        adopted += reserves.adopted
+        excluded += reserves.excluded
+        if not dry_run:
+            stored = self._stored(routine.project_id, dry_run)
+        known_videos = [
+            replace(v, stored=stored.get(v.source, v.stored))
+            for v in [*known_videos, *reserves.videos]
+        ]
+        sent = ImportPublications(self.publications, self.now).run(
+            source,
+            routine.project_id,
+            routine.account_id,
+            known_videos,
+            queue,
+            published,
+            recorded,
+            project.authorization in ("created", "existing"),
+            request_id,
+            dry_run,
+        )
+        states = {i.entry["source"]: i.trace.publication for i in prepared}
+        for stem in stems:
+            prints = files.prints(stem, queue)
+            trace = legacy.trace(stem, None, queue, published, prints)
+            states[f"{legacy.CARDS}/{stem}.json"] = trace.publication
+        # A spare video that could not come in still has to go out from somewhere.
+        states |= {e["source"]: "queued" for e in [*reserves.entries, *reserves.excluded]}
+        states |= {v.source: v.trace.publication for v in known_videos}
         unmatched = [_unmatched(p) for p in published if p.number not in matched]
         videos = sorted(videos + excluded, key=lambda v: v["source"])
         used = {v["mp4"]["path"] for v in videos if v.get("mp4")}
+        used |= {v.mp4.path for v in reserves.videos if v.mp4}
         unused = [
             f"{legacy.DAILY}/{name}"
             for name in source.names(legacy.DAILY, ".mp4")
@@ -231,10 +305,158 @@ class ImportLegacy:
             unused,
             unmatched,
             routine.dropped,
-            len(failed) + unwritten.failures,
+            len(failed) + unwritten.failures + len(reserves.excluded),
             unwritten,
         )
-        return _report(source.root, project, seed, videos, adopted, findings, placed, dry_run)
+        reported = _report(source.root, project, seed, videos, adopted, findings, placed, dry_run)
+        missing = complete(states, sent.entries)
+        return _with_publications(reported, sent, reserves, missing, excluded, dry_run)
+
+    def _stored(self, project_id: str, dry_run: bool) -> dict[str, StoredVideo]:
+        """The videos of the project that came from the source, by where they came from."""
+        try:
+            found = self.store.videos(project_id, writes=False)
+        except CommandError:
+            # The dry run of a project that is not there yet.
+            if not dry_run:
+                raise
+            return {}
+        return {v.source: v for v in sorted(found, key=lambda v: v.folder) if v.source}
+
+    def _known(
+        self,
+        files: "_Files",
+        stored: Mapping[str, StoredVideo],
+        project_id: str,
+        prepared: Sequence[_Prepared],
+        entries: Sequence[Mapping[str, Any]],
+        queue: Sequence[legacy.QueueEntry],
+        published: Sequence[legacy.Publication],
+        matched: set[int],
+    ) -> list[Video]:
+        """Every video of a card that is, or would be, in the store."""
+        found: dict[str, Video] = {}
+        reports = {e["source"]: e for e in entries}
+        items = {i.entry["source"]: i for i in prepared}
+        planned = [p for p, e in reports.items() if e["outcome"] == "imported"]
+        cards = [s for s in stored if s.startswith(f"{legacy.CARDS}/")]
+        for path in sorted({*cards, *planned, *items}):
+            report, item, there = reports.get(path), items.get(path), stored.get(path)
+            if there is None and (report is None or report["outcome"] != "imported"):
+                continue
+            stem = PurePosixPath(path).stem
+            trace = (
+                item.trace
+                if item is not None
+                else legacy.trace(stem, None, queue, published, files.prints(stem, queue))
+            )
+            if trace.publication in ("published", "sent_unknown"):
+                matched.update(trace.records)
+            mp4, _ = _locate(files, trace)
+            status, folder = "", ""
+            if there is not None:
+                status = there.status
+                folder = f"projects/{project_id}/videos/{there.folder}"
+            elif report is not None:
+                status, folder = str(report["status"]), str(report["folder"])
+            day = None if item is None else item.seed.legacy.get("published_on")
+            found[path] = Video(stem, path, there, status, folder, day, trace, mp4)
+        return list(found.values())
+
+    def _reserve(
+        self,
+        source: LegacySource,
+        files: "_Files",
+        routine: legacy.Routine,
+        grant: GrantSeed | None,
+        stored: Mapping[str, StoredVideo],
+        queue: Sequence[legacy.QueueEntry],
+        published: Sequence[legacy.Publication],
+        cards: Sequence[Video],
+        matched: set[int],
+        request_id: str,
+        dry_run: bool,
+    ) -> "_Reserves":
+        """E05-REQ-01.10: each `reserva-*.mp4` that no card uses is a video with no card.
+
+        It is told apart by its path at the source, whatever its date says later.
+        """
+        done = _Reserves()
+        used = {v.mp4.path for v in cards if v.mp4}
+        for number, name in enumerate(source.names(legacy.DAILY, ".mp4")):
+            stem, path = name.removesuffix(".mp4"), f"{legacy.DAILY}/{name}"
+            if not name.startswith("reserva-") or path in used:
+                continue
+            if looks_secret(name):
+                shown = f"{legacy.DAILY}/#{number}"
+                done.excluded.append(_excluded(shown, "secret_like_name"))
+                continue
+            if queueing.RESERVE.fullmatch(stem) is None:
+                done.excluded.append(_excluded(path, "invalid_file_name"))
+                continue
+            mp4, problem = files.look(path)
+            if mp4 is None:
+                done.excluded.append(_excluded(path, problem or "mp4_not_found"))
+                continue
+            trace = legacy.trace(stem, None, queue, published, frozenset({mp4.sha256}))
+            matched.update(trace.records)
+            state = "queued" if trace.publication == "none" else trace.publication
+            trace = replace(trace, publication=state)
+            there = stored.get(path)
+            zone = ZoneInfo(legacy.TIMEZONE)
+            day = datetime.fromtimestamp(mp4.modified, zone).date().strftime("%Y%m%d")
+            try:
+                if there is None:
+                    _, duration = self.publications.limits(f"{source.root}/{mp4.path}", "-")
+                    seed = VideoSeed(
+                        project_id=routine.project_id,
+                        account_id=routine.account_id,
+                        date=day,
+                        slug=stem,
+                        title=stem.replace("-", " ").capitalize(),
+                        length_class="largo" if (duration or 0) > 90 else "short",
+                        legacy={
+                            "source": path,
+                            "publication": state,
+                            "url": trace.url,
+                            "format": None,
+                            "hook": None,
+                            "video": mp4.path,
+                        },
+                        file=VideoFile(f"{source.root}/{mp4.path}", mp4.sha256, duration or 0.0),
+                        delivered=True,
+                        grant=grant,
+                        reserve=True,
+                    )
+                    result = self.store.video(seed, request_id, dry_run)
+                    if result.outcome == "conflict":
+                        why = "another_video_has_that_folder"
+                        if not result.status:
+                            why = "project_archived"
+                        done.entries.append({"source": path, "outcome": "conflict", "reason": why})
+                        continue
+                    status, folder = result.status, result.folder
+                else:
+                    held, slug = there.folder.split("-", 1)
+                    stem_of_folder = f"{held[:4]}-{held[4:6]}-{held[6:]}-{slug}"
+                    facts = {"source": path, "publication": state, "url": trace.url}
+                    noted = self.store.publication(
+                        routine.project_id, stem_of_folder, facts, request_id, dry_run
+                    )
+                    result = noted or AdoptedVideo(
+                        False, "existing", there.folder, there.status, there.video_id
+                    )
+                    status = there.status
+                    folder = f"projects/{routine.project_id}/videos/{there.folder}"
+            except CommandError as error:
+                done.excluded.append(_excluded(path, error.code))
+                continue
+            done.adopted.append(result)
+            done.entries.append(
+                {"source": path, "outcome": result.outcome, "status": status, "folder": folder}
+            )
+            done.videos.append(Video(stem, path, there, status, folder, None, trace, mp4))
+        return done
 
     def _measurements(
         self,
@@ -331,6 +553,86 @@ class ImportLegacy:
             raise _overlap(store, "store_is_not_a_new_folder")
 
 
+@dataclass
+class _Reserves:
+    entries: list[dict[str, Any]] = field(default_factory=list)
+    videos: list[Video] = field(default_factory=list)
+    adopted: list[AdoptedVideo] = field(default_factory=list)
+    excluded: list[dict[str, Any]] = field(default_factory=list)
+
+
+def _with_publications(
+    report: CommandResult,
+    sent: Imported,
+    reserves: "_Reserves",
+    missing: list[str],
+    excluded: Sequence[Mapping[str, Any]],
+    dry_run: bool,
+) -> CommandResult:
+    data = dict(report.data)
+    data["publications"] = sent.entries
+    data["reserve"] = reserves.entries
+    data["changed"] = data["changed"] or any(r.changed for r in sent.results)
+    registers = (f"{legacy.QUEUE}#", f"{legacy.PUBLISHED}#")
+    incomplete = any(
+        e["outcome"] in ("failed", "excluded") or NOT_HANDED_OVER & set(e["reasons"])
+        for e in sent.entries
+    )
+    # E05-REQ-01.9: ready for the handover only if nothing of the source is left behind.
+    data["ready"] = not (
+        missing
+        or incomplete
+        or data["unmatched_publications"]
+        or data["failures"]
+        or any(e["source"].startswith(registers) for e in excluded)
+    )
+    data["without_publication"] = missing
+    if dry_run:
+        creates = data["plan"]["creates"]
+        for entry in reserves.entries:
+            if entry["outcome"] == "imported":
+                creates += [f"{entry['folder']}/video.json", f"{entry['folder']}/renders/v001.mp4"]
+        creates += sent.creates
+    warnings = list(report.warnings)
+    warnings += [
+        WarningInfo(RECORD_EXCLUDED, f"{e['source']}: {e['reason']}.")
+        for e in excluded
+        if str(e["source"]).startswith((f"{legacy.DAILY}/reserva-", f"{legacy.DAILY}/#"))
+    ]
+    if failed := sum(e["outcome"] == "failed" for e in sent.entries):
+        data["failures"] += failed
+        message = f"La importación está incompleta: {failed} publicación(es) han fallado."
+        warnings.insert(0, WarningInfo(IMPORT_INCOMPLETE, message))
+    for entry in sent.entries:
+        where, reasons = entry["source"], ", ".join(entry["reasons"])
+        if entry["outcome"] == "kept_sent":
+            message = f"{where}: el origen contradice un envío anotado; se conserva."
+            warnings.append(WarningInfo(PUBLICATION_CHANGED, message))
+        if entry["outcome"] == "kept_changed":
+            message = f"{where}: mcc cambió la publicación; se conserva."
+            warnings.append(WarningInfo(PUBLICATION_CHANGED, message))
+        if reasons:
+            warnings.append(WarningInfo(PUBLICATION_INCOMPLETE, f"{where}: {reasons}."))
+    for source in missing:
+        message = f"{source}: sin publicación en mcc; no está listo para el relevo."
+        warnings.append(WarningInfo(PUBLICATION_INCOMPLETE, message))
+    if not all(r.synced for r in sent.results):
+        warnings.append(
+            WarningInfo("WRITE_NOT_SYNCED", "Algún cambio no se ha podido asegurar en disco.")
+        )
+    if not all(r.history_recorded for r in sent.results):
+        warnings.append(
+            WarningInfo("EVENT_NOT_RECORDED", "Algún cambio no se ha anotado en el historial.")
+        )
+    ready = "Listo" if data["ready"] else "No está listo"
+    lines = [report.text or "", f"{ready} para el relevo."]
+    lines += [
+        f"{e['source']}: {e['outcome']} {e['status'] or ''} {' '.join(e['reasons'])}".rstrip()
+        for e in sent.entries
+    ]
+    return CommandResult(data=data, text="\n".join(lines), warnings=tuple(warnings))
+
+
 def _slugs(card_names: Sequence[str], queue: Sequence[legacy.QueueEntry]) -> tuple[str, ...]:
     """The slugs of every video the source knows, whether it comes in or not."""
     stems = {name.removesuffix(".json") for name in card_names} | {e.card for e in queue}
@@ -364,7 +666,7 @@ def _register[T](
     name: str,
     parse: Callable[[object], T],
     excluded: list[dict[str, Any]],
-) -> list[tuple[int, T]]:
+) -> list[tuple[int, object, T]]:
     """A list that says what was published. Without it, videos would be misjudged: stop."""
     try:
         data = source.data(name)
@@ -377,7 +679,7 @@ def _register[T](
     entries = []
     for number, item in enumerate(data):
         try:
-            entries.append((number, parse(item)))
+            entries.append((number, item, parse(item)))
         except legacy.Excluded as error:
             excluded.append(_excluded(f"{name}#{number}", error.reason, error.field))
     return entries
@@ -495,7 +797,7 @@ def _prepare(
     }
     if dropped:
         entry["dropped_fields"] = dropped
-    return _Prepared(seed, entry, trace.records)
+    return _Prepared(seed, entry, trace.records, trace)
 
 
 def _locate(files: _Files, trace: legacy.Trace) -> tuple[FoundFile | None, str | None]:
@@ -733,13 +1035,13 @@ def _measurement_warnings(videos: Sequence[Mapping[str, Any]]) -> list[WarningIn
                 "y la antigua no se añade."
             )
             warnings.append(WarningInfo(RECORD_EXCLUDED, message))
-        for field, said in (
+        for name, said in (
             ("source_changed", "cambian en el origen"),
             ("removed_at_source", "ya no están en el origen"),
         ):
-            if report[field]:
+            if report[name]:
                 message = (
-                    f"{source}: {said} las mediciones de los días {report[field]}; "
+                    f"{source}: {said} las mediciones de los días {report[name]}; "
                     "se conservan las guardadas."
                 )
                 warnings.append(WarningInfo(MEASUREMENT_CHANGED, message))

@@ -310,7 +310,11 @@ class Unscheduling:
 
 def _require_approved_render(permission: SendPermission, publication: Mapping[str, Any]) -> None:
     approved = (permission.render_id, permission.sha256)
-    if approved != (publication["render_id"], publication["sha256"]):
+    # An imported draft of a file that is gone names none: it matches nothing.
+    if publication["sha256"] is None or approved != (
+        publication["render_id"],
+        publication["sha256"],
+    ):
         raise CommandError(
             RENDER_CHANGED,
             "La publicación es de otro render que el aprobado.",
