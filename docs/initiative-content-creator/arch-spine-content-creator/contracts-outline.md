@@ -742,7 +742,7 @@ una unidad propia con el identificador reservado `_common`. Las versiones reempl
 |---|---|
 | `asset_id` | `ast_` y un ULID; identifica el clip |
 | `storage`, `volume` | `copied` o `referenced`; nombre del volumen, o `null` |
-| `files[]` | Uno por capítulo, en orden: `path` (relativa a la carpeta de origen), `sha256`, `size_bytes`, `start_s` (dentro del clip), `duration_s` |
+| `files[]` | Uno por capítulo, en orden: `path` (relativa a la carpeta de origen; con `referenced`, a la raíz del volumen), `sha256`, `size_bytes`, `start_s` (dentro del clip), `duration_s` y, solo si el nombre estaba ocupado, `stored_as` (la copia dentro de `library/raw/<batch>/`) |
 | `sha256` | La del archivo; con varios, el SHA-256 de sus huellas, una por línea y en orden |
 | `size_bytes`, `duration_s` | Sumas de `files[]` |
 | `recorded_at`, `clock` | Lo que dice el clip, con `clock: claimed`; o `null` |
@@ -752,14 +752,23 @@ una unidad propia con el identificador reservado `_common`. Las versiones reempl
 | `probe` | Del primer capítulo: `start_s` y `tracks[]` (`index`, `kind`, `codec`, `tag`, `profile`, `width`, `height`, `pix_fmt`, `bits`, `color_range`, `color_space`, `color_transfer`, `color_primaries`, `rate_nominal`, `rate_average`, `rotation`, `channels`, `sample_rate`, `duration_s`) |
 | `warnings[]` | `CHAPTER_MISSING` |
 
-`skipped[]`: `path` y `reason` (`audio_sidecar`, `hidden`, `link`, `low_res_copy`, `no_video`, `not_a_file`,
-`not_downloaded`, `photo`, `thumbnail`, `timeout`, `too_deep`, `unreadable`, `unsupported_name`, `video_360`). Con `unsupported_name` el nombre no es UTF-8 y `path` va escapada: `\\` es una
+`skipped[]`: `path`, `reason` y, con `duplicate`, `duplicate_of` (`asset_id`). Motivos (`audio_sidecar`, `hidden`, `link`, `low_res_copy`, `no_video`, `not_a_file`,
+`not_downloaded`, `photo`, `thumbnail`, `timeout`, `too_deep`, `unreadable`, `unsupported_name`, `video_360`; al registrar,
+también `copy_mismatch`, `duplicate`, `no_space`, `source_changed`, `truncated`, `write_failed`). Con `unsupported_name` el nombre no es UTF-8 y `path` va escapada: `\\` es una
 barra invertida y `\xNN` un byte del nombre; las demás rutas van tal cual.
 
 `mcc media ingest <carpeta> --project <p> [--batch <tanda>]` devuelve el plan sin escribir nada: `batch_id`,
 `changed`, `clips[]` (los campos de `assets[]` que se saben sin copiar: sin `asset_id`, `storage`, `volume` ni
-huellas), `skipped[]` y `total_bytes`. La copia (`--execute`), `--reference` y `mcc media verify` llegan con la
-segunda parte de la historia 7.5.
+huellas), `skipped[]` y `total_bytes`.
+
+Con `--execute` copia a `library/raw/<batch>/` (con `--reference <volumen>`, solo registra) y devuelve `batch_id`,
+`changed`, `assets[]` (los de la tanda), `skipped[]`, `total_bytes` y `copied_bytes`. Los volúmenes van en
+`[volumes]` de `config.toml`, con ruta absoluta.
+
+`mcc media verify --project <p>` no escribe: devuelve `assets`, `files`, `problems[]` (`asset_id`, `batch_id`,
+`volume`, `path`, `status`: `missing`, `changed`, `unreadable` o `volume_unavailable`) y `extra[]` (lo que hay en
+`library/raw/` sin registrar). Con problemas sale con `ORIGINAL_CHANGED` (5) si alguno ha cambiado y, si no, con
+`ORIGINAL_MISSING` (4); el informe va en `data`.
 
 **Análisis**: `scores.json` (`window_s`, `items[]` con `start_s`, `sharpness`, `exposure`, `shake`, `speech`,
 `audio_energy`), `shots.json`, `transcript.json` (palabras con tiempo), `beats.json`.

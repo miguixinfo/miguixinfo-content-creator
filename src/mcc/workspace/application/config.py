@@ -37,6 +37,10 @@ class ConfigFile(Protocol):
         """The known keys of the file; empty without one, `CONFIG_INVALID` if broken."""
         ...
 
+    def volumes(self) -> Mapping[str, str]:
+        """`[volumes]`: the folder of each volume of originals on this machine (AD-20)."""
+        ...
+
 
 class HostIdStore(Protocol):
     def get_or_create(self, state_dir: str) -> tuple[str, bool]:

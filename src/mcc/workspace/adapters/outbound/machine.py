@@ -7,6 +7,7 @@ import tomllib
 import uuid
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 from mcc.shared.api import CONFIG_INVALID, CommandError
 from mcc.workspace.application.guard import Folder
@@ -79,13 +80,25 @@ class TomlConfigFile:
     def path(self) -> str:
         return str(self._path)
 
-    def read(self) -> Mapping[str, str]:
+    def volumes(self) -> Mapping[str, str]:
+        found = self._content().get("volumes", {})
+        # A relative folder would depend on where the order is given from.
+        if not isinstance(found, dict) or not all(
+            isinstance(folder, str) and Path(folder).is_absolute() for folder in found.values()
+        ):
+            raise self._invalid("`[volumes]` debe dar a cada nombre una ruta absoluta")
+        return found
+
+    def _content(self) -> dict[str, Any]:
         try:
-            content = tomllib.loads(self._path.read_text(encoding="utf-8"))
+            return tomllib.loads(self._path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return {}
         except (OSError, ValueError) as error:
             raise self._invalid("no se puede leer como TOML") from error
+
+    def read(self) -> Mapping[str, str]:
+        content = self._content()
         values: dict[str, str] = {}
         for key in KEYS:
             if key not in content:

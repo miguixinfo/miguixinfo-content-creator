@@ -1098,3 +1098,21 @@ largas y contenedores distintos (otra versión de Chrome puede dar otros fotogra
     el archivo o su `huella` y reimportando, o con `owner_confirmation` (referencia al mensaje de Miguel), escrito a
     mano en esa publicación. **Pendiente de que el arquitecto confirme el campo.** No cubre una línea del registro sin
     huella que tampoco encuentra su vídeo: esa solo deja la importación como no lista.
+- 2026-12-25 — Historia 7.5, segunda parte: copia comprobada, `--reference` y `mcc media verify` (lo añadido a
+  contracts-outline.md queda pendiente de que el arquitecto lo confirme):
+  - Cada clip se copia a un temporal `.mcc-ingest.*` junto a su destino, se relee y compara, toma su nombre sin pisar
+    (enlace duro o, sin ellos, renombrado con el turno de la carpeta) y solo entonces se apunta. Los capítulos de un
+    clip entran todos o ninguno. Los temporales de una orden cortada se borran al repetirla.
+  - Antes de copiar solo se lee entero el archivo cuyo tamaño coincide con uno registrado, con otro de la tanda o con
+    lo que ya ocupa su destino: así se reconocen repetidos y copias sin apuntar sin leer dos veces lo demás.
+  - Un nombre ocupado por otro contenido (o que un disco de Mac confundiría) pasa a `nombre~2.ext`, y `stored_as` lo
+    dice. Un clip ya registrado en la misma tanda, con las mismas rutas, no es repetido; en cualquier otro caso sale
+    en `skipped` como `duplicate`. Si su copia falta o mide otra cosa, avisa `COPY_MISSING` y no la repone.
+  - Un clip `truncated` no se registra. Un fallo de un clip (también disco lleno) no para los demás: la orden sale con
+    código 0 y el aviso `CLIPS_NOT_INGESTED`. `NOT_ENOUGH_SPACE` es solo la comprobación previa, con 5.000.000.000
+    bytes libres de margen.
+  - Cada orden que cambia el inventario anota `footage.ingested` en el historial de la máquina. El turno de ingesta es
+    de la máquina y el proyecto.
+  - La relectura pide al sistema que no use su caché (`posix_fadvise` o `F_NOCACHE`); no está garantizado que llegue
+    al disco.
+  - No comprobado en un Mac: `F_FULLFSYNC`, `F_NOCACHE` y los nombres que solo difieren en mayúsculas.

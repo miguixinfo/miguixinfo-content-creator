@@ -99,6 +99,7 @@ __all__ = [
     "can_send",
     "config_commands",
     "contract_documents",
+    "footage_library",
     "health_checks",
     "index_commands",
     "note_change",
@@ -206,6 +207,11 @@ def footage_site(project_id: str) -> FootageSite:
     return Profiles(_projects()).footage_site(
         project_id, lambda folder, store: share_a_tree(Path(folder), Path(store))
     )
+
+
+def footage_library(project_id: str, *, writes: bool) -> str:
+    """`library/` of one project, where E07 keeps its originals and their inventories."""
+    return Profiles(_projects()).footage_library(project_id, writes)
 
 
 def project_turn(
