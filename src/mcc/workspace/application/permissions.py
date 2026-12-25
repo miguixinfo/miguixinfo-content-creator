@@ -15,6 +15,7 @@ from mcc.shared.api import (
     CONTENT_ROOT_NOT_WRITABLE,
     INVALID_TRANSITION,
     MANIFEST_INVALID,
+    SYNC_REMOTE_INVALID,
     USAGE_ERROR,
     Actor,
     CommandError,
@@ -31,6 +32,7 @@ from mcc.workspace.application.accounts import (
 from mcc.workspace.application.history import EventLog, record
 from mcc.workspace.application.projects import Manifests, Projects, sync_warnings
 from mcc.workspace.domain import permissions as rules
+from mcc.workspace.domain import sync
 from mcc.workspace.domain.config import HOST_ID
 from mcc.workspace.domain.project import (
     PROJECT_FILE,
@@ -142,6 +144,51 @@ class Permissions:
 
         text = f"Tope de {provider} ({unit}) registrado en «{order.project_id}»."
         return self._change(order, decide, source, text)
+
+    def set_sync(
+        self,
+        order: Order,
+        remote: str | None,
+        include_raw: bool,
+        off: bool,
+        source: str | None,
+    ) -> CommandResult:
+        """E06-REQ-01.2. Uploading the originals is something Miguel decides (AD-20)."""
+        if off and (remote is not None or include_raw or source is not None):
+            raise _usage("`--off` no admite `--remote`, `--include-raw` ni `--source`.")
+        if not off and remote is None:
+            raise _usage("Falta `--remote` (o `--off`).")
+        if include_raw and source is None:
+            raise _usage("`--include-raw` pide `--source`.")
+        if not include_raw and source is not None:
+            raise _usage("`--source` solo acompaña a `--include-raw`.")
+        if source is not None:
+            _require_source(source)
+        if remote is not None and not sync.is_sync_remote(remote):
+            hint = (
+                "Usa el nombre de un remoto de rclone y una carpeta, como `mccdrive:contenido`, "
+                "sin claves ni opciones. La carpeta no puede llamarse `projects`, `accounts`, "
+                "`shared` ni `_versions`."
+            )
+            if sync.is_decomposed_remote(remote):
+                hint = (
+                    "La carpeta lleva los acentos descompuestos (NFD), como a veces al copiar un "
+                    "nombre desde el Mac. Vuelve a escribir a mano las letras acentuadas."
+                )
+            raise CommandError(
+                SYNC_REMOTE_INVALID,
+                "El remoto no sirve: debe ser `<nombre>:<carpeta>`.",
+                hint,
+                details={"field": "remote"},
+            )
+
+        def decide(manifests: Manifests, project: Document) -> rules.PermissionChange | None:
+            if not off:
+                _require_not_archived(order.project_id, project)
+            return sync.set_sync(project, remote, include_raw, self.now())
+
+        done = "desconectado de la nube" if off else "conectado a la nube"
+        return self._change(order, decide, source, f"«{order.project_id}» queda {done}.")
 
     def publishing_approval(
         self, project_id: str, account_id: str, video_format: str | None = None
