@@ -27,6 +27,9 @@ from mcc.workspace.domain.approval import (
     VideoApproval,
 )
 from mcc.workspace.domain.permissions import (
+    CREDENTIAL_REF_PATTERN,
+    NAME_LENGTH,
+    SERVICE_NAME_PATTERN,
     PublishingApproval,
     Refusal,
     SpendingLimit,
@@ -50,6 +53,7 @@ from mcc.workspace.wiring import (
     every_publication,
     footage_library,
     footage_site,
+    host_role,
     identify_store,
     inheritable_store_lock,
     new_identifier,
@@ -83,6 +87,9 @@ from mcc.workspace.wiring import (
 )
 
 __all__ = [
+    "CREDENTIAL_REF_PATTERN",
+    "NAME_LENGTH",
+    "SERVICE_NAME_PATTERN",
     "ApprovalRefusal",
     "Blocker",
     "DuplicateKey",
@@ -126,6 +133,7 @@ __all__ = [
     "every_publication",
     "footage_library",
     "footage_site",
+    "host_role",
     "identify_store",
     "inheritable_store_lock",
     "is_credential_ref",

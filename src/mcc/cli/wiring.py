@@ -61,6 +61,7 @@ def create_app() -> typer.Typer:
             "config": workspace.config_commands(),
             "media": editing.media_commands(),
             "index": workspace.index_commands(),
+            "integrations": integrations.integration_commands(project_root),
             "migrate": migration.migrate_commands(project_root),
             "project": workspace.project_commands(),
             "publish": publishing.publish_commands(studio.render_control),
