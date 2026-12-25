@@ -124,6 +124,11 @@ def convert(content: bytes) -> Converted:
         raise Invalid("invalid_json") from error
     if not isinstance(data, dict):
         raise Invalid("invalid_script")
+    try:
+        # Half of a surrogate pair is valid JSON and cannot be written anywhere.
+        json.dumps(data, ensure_ascii=False).encode("utf-8")
+    except (UnicodeEncodeError, RecursionError) as error:
+        raise Invalid("invalid_script") from error
     title, chapters = data.get("titulo"), data.get("capitulos")
     paragraphs = data.get("parrafos")
     if chapters is not None:

@@ -485,7 +485,10 @@ de la respuesta en `voice/`, `details.recovery_path`.
 `at_s`; `heard[]`; `word`, solo en `slow_word`), `reviewer`, `model_sha256` (la de `model.onnx`). Sin fechas: la misma
 toma da los mismos bytes.
 
-**Tomas** (historia 4.5). `voice take --execute` admite `--max-takes` de 1 a 3 (3 sin ella; otro valor, `USAGE_ERROR`).
+**Tomas** (historia 4.5). `voice take --execute` admite `--max-takes` de 1 a 3 (otro valor, `USAGE_ERROR`). Sin ella
+son 3, o 1 en un vídeo importado (con `legacy.source`; historia 4.9), y entonces `plan` añade
+`max_takes_reason: imported_video`. En un vídeo `archived`, con o sin `--execute`: `INVALID_TRANSITION` (5), con
+`details.from` y `details.allowed: []`, sin reservar nada.
 La toma 1 usa la semilla del guion, o ninguna; la toma n, esa semilla (o 0) más n-1. Cada una es la voz entera:
 deja `voice/take-0n.wav`, y `timings.json` y `review.json` son de la última revisada, que es la que vale
 (`review.take`). `plan` añade `max_takes`; `takes[]`, `cached` y `missing` son de la primera toma y

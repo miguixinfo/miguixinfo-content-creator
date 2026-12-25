@@ -1,7 +1,9 @@
 """Files added next to the manifests, and never written over (INV-4, INV-13).
 
-The write is create-only by itself (a hard link, or `O_EXCL` where there are none), so no
-lock is needed to keep an existing file; what was written is read back.
+A file is written aside, synced and then put in place whole (a hard link, or a rename under a
+lock on the folder where there are none), so that a cut never leaves a short one; what was
+written is read back. The turn of the folder is held while writing: whatever temporary of
+this writer is found with it is from a run that was cut.
 """
 
 import contextlib
@@ -10,8 +12,17 @@ import stat
 import tempfile
 from pathlib import Path
 
-from mcc.shared.api import CONTENT_ROOT_NOT_WRITABLE, PATH_OUTSIDE_PROJECT, CommandError
+from mcc.shared.api import (
+    CONTENT_ROOT_NOT_WRITABLE,
+    PATH_OUTSIDE_PROJECT,
+    CommandError,
+    folder_turn,
+    rename_if_absent,
+)
 from mcc.workspace.domain.adoption import AddedFile
+
+# How the temporaries of this writer are named, and no other file.
+_TEMPORARY = ".mcc-add."
 
 
 class FileAdditions:
@@ -38,14 +49,19 @@ class FileAdditions:
 
     def add(self, root: str, path: str, content: bytes) -> AddedFile:
         found = self.state(root, path, content)
-        if found != "absent":
-            return AddedFile(found, False)
         target = _inside(root, path)
+        if found != "absent" and not target.parent.is_dir():
+            return AddedFile(found, False)
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
             # Again, now that the folders are there: nothing is created through a link.
             target = _inside(root, path)
-            created = _create(target, content)
+            with folder_turn(target.parent):
+                _sweep(target.parent)
+                found = self.state(root, path, content)
+                if found != "absent":
+                    return AddedFile(found, False)
+                created = _create(target, content)
         except OSError as error:
             raise _unwritable(target) from error
         found = self.state(root, path, content)
@@ -56,9 +72,22 @@ class FileAdditions:
         return AddedFile("copied", True, _sync(target.parent))
 
 
+def _sweep(folder: Path) -> None:
+    """Removes what a cut run left aside. Links are neither followed nor removed."""
+    with os.scandir(folder) as entries:
+        stale = [
+            Path(entry.path)
+            for entry in entries
+            if entry.name.startswith(_TEMPORARY) and entry.is_file(follow_symlinks=False)
+        ]
+    for path in stale:
+        path.unlink(missing_ok=True)
+
+
 def _create(target: Path, content: bytes) -> bool:
-    """Whole or not at all, and only if nothing is there; False if something was."""
-    handle, name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.")
+    """Whole or not at all, and only if nothing is there; False if something was. Only with
+    the turn of the folder."""
+    handle, name = tempfile.mkstemp(dir=target.parent, prefix=f"{_TEMPORARY}{target.name}.")
     temporary = Path(name)
     try:
         with os.fdopen(handle, "wb") as file:
@@ -72,23 +101,10 @@ def _create(target: Path, content: bytes) -> bool:
             return False
         except OSError:
             # A file system without hard links.
-            return _create_in_place(target, content)
+            return rename_if_absent(temporary, target)
         return True
     finally:
         temporary.unlink(missing_ok=True)
-
-
-def _create_in_place(target: Path, content: bytes) -> bool:
-    """A cut here leaves a short file, which the next run reports as a conflict."""
-    try:
-        handle = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
-    except FileExistsError:
-        return False
-    with os.fdopen(handle, "wb") as file:
-        file.write(content)
-        file.flush()
-        os.fsync(file.fileno())
-    return True
 
 
 def _inside(root: str, path: str) -> Path:

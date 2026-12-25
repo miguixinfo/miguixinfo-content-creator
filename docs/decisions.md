@@ -413,16 +413,33 @@ posteriores están en
   - Las piezas de un cuerpo (`N.body.js`) son las que definen las funciones que llama y no define él.
   - Medido sobre la carpeta real (solo leyendo): 92 archivos, 74 se copian y 18 se excluyen; 53 voces y 10 guiones
     (el 23 es posterior a la historia). `2`, `3` y `venus-largo` no validan: les falta la voz. Ninguno tiene cifras.
-  - **El vídeo 11 quedó `archived` al importar los publicados** (historia 2.9: su MP4 está fuera de las rutas que
-    se miran). Recibe su guion y sus escenas, pero un vídeo archivado no se renderiza. En el almacén de prueba se
-    rehízo en un vídeo nuevo con esas mismas entradas. **Pendiente de la PO** antes del relevo.
   - Rehechos en el almacén de prueba con 0 créditos: 20 dura 28,333 s (850 fotogramas) y 11 dura 21,733 s (652);
     los dos pasan el control de calidad.
-  - `video frames` rechazó las dos escenas con `NOT_REPEATABLE` (18,324 s y 20,635 s): heredan `lineCap` de la
-    escena anterior. La importación las copia sin cambios; solo en la copia de prueba se fijó
-    `g.lineCap="round"` al empezar la escena. **Antes de rehacerlas en el almacén real hay que hacer lo mismo.**
-  - `voice take` sin `--max-takes 1` estima el peor caso (repetir tomas, que son voces nuevas): con la toma 1
-    guardada, `plan.takes[].credits` de la primera es 0.
+  - `video frames` rechazó las dos escenas rehechas con `NOT_REPEATABLE` (18,324 s y 20,635 s): heredan `lineCap` de
+    la escena anterior. La importación las copia sin cambios; solo en la copia de prueba se fijó
+    `g.lineCap="round"` al empezar la escena.
+  - **Decisión de la PO: lo importado no compra voz sin pedirlo.**
+    - `voice take`, con y sin `--execute`, responde `INVALID_TRANSITION` (5) en un vídeo de un estado sin salida
+      (hoy solo `archived`), antes de reservar nada. `rejected` y `approved` tienen salida y no cambian.
+    - En un vídeo con `legacy.source` se cuenta **una toma** si no se dice `--max-takes`: su dueño ya aceptó y publicó
+      esa voz. El plan lo dice (`plan.max_takes_reason: imported_video`). Si la toma guardada no pasa la revisión, la
+      orden acaba en `TAKE_REJECTED` con los hallazgos y no compra otra; para pagarla hay que pasar `--max-takes N`.
+      Una voz que no esté guardada sí se pide con `--execute`: es la primera toma.
+    - Motivo: con tres tomas por defecto, `--execute` sobre el guion 10 pedía una llamada de pago. El revisor, medido
+      sobre las seis tomas guardadas: la del **10 falla** (`slow_word`, frase 2); las de 11, 12, 20, 21 y 22 salen
+      limpias.
+    - Con esto, E04-REQ-01.3 (0 créditos al pedir la voz de un guion importado) no alcanza a los vídeos `archived`,
+      que no admiten voz: su guion se comprueba en un vídeo nuevo.
+  - **Abierto, para la PO y el arquitecto:**
+    1. `archived` no tiene salida: los guiones 10 y 11, cuyos vídeos quedaron archivados al importar los publicados
+       (historia 2.9, `mp4_not_found`), no se pueden rehacer bajo sus propias fichas. Reciben guion y escenas; en el
+       almacén de prueba, el 11 se rehízo en un vídeo nuevo.
+    2. Los vídeos nuevos importados llevan `publication: unknown`, que impide aprobarlos, y ninguna orden lo aclara
+       todavía.
+    3. Las escenas se copian tal cual: los vídeos cuyas escenas fallan con `NOT_REPEATABLE` (20, 11 y 22) necesitan un
+       arreglo de una línea en la escena del almacén para que pase `video frames`.
+
+    Los puntos 1 y 2 se siguen en `bug-imported-videos-stuck.md`.
 
 ## Resultados de spikes
 

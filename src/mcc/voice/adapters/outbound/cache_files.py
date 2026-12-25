@@ -1,13 +1,17 @@
 """The voice cache: `shared/voice-cache/`, paid content that is added to and never changed."""
 
 import contextlib
-import fcntl
 import os
 import stat
 import tempfile
 from pathlib import Path
 
-from mcc.shared.api import CONTENT_ROOT_NOT_WRITABLE, VOICE_CACHE_INVALID, CommandError
+from mcc.shared.api import (
+    CONTENT_ROOT_NOT_WRITABLE,
+    VOICE_CACHE_INVALID,
+    CommandError,
+    add_whole,
+)
 from mcc.voice.domain.cache import MAX_ENTRY_BYTES, BrokenEntry, CachedVoice, read_entry
 
 
@@ -110,31 +114,8 @@ class FileVoiceCache:
         return content
 
 
-def _add(temporary: Path, target: Path) -> bool:
-    """Put the whole file in place only if nothing is there."""
-    try:
-        os.link(temporary, target)
-    except FileExistsError:
-        return False
-    except OSError:
-        # A file system without hard links: the voice is paid and still has to be kept.
-        return _add_locked(temporary, target)
-    return True
-
-
-def _add_locked(temporary: Path, target: Path) -> bool:
-    """Looking and renaming under a lock on the folder, so that only one writer wins. The
-    rename is atomic: a reader sees the whole file or none."""
-    handle = os.open(target.parent, os.O_RDONLY)
-    try:
-        fcntl.flock(handle, fcntl.LOCK_EX)
-        if os.path.lexists(target):
-            return False
-        temporary.replace(target)
-        return True
-    finally:
-        # Closing it releases the lock.
-        os.close(handle)
+# The voice is paid and has to be kept, on a file system with hard links or without.
+_add = add_whole
 
 
 def _sync(folder: Path) -> None:

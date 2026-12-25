@@ -427,7 +427,8 @@ class ImportStudio:
         done.videos.append(
             {
                 "script": script.source,
-                "outcome": "created",
+                # Another run may have made it since this one looked.
+                "outcome": "created" if result.changed or done.dry_run else "existing",
                 "folder": f"videos/{folder}",
                 "video_id": result.video_id,
                 "status": result.status,

@@ -131,6 +131,10 @@ class VideoSheet:
     status: str
     # `defaults.output_profile` of the project; None is the profile of the video's format.
     output_profile: str | None
+    # A status with no way out: nothing more is produced or bought for the video.
+    closed: bool = False
+    # The record of the other system it was brought from; None for one made here.
+    legacy_source: str | None = None
 
 
 def is_video_id(value: str) -> bool:

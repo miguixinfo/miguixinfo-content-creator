@@ -11,14 +11,22 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
+from mcc.shared.domain.errors import MANIFEST_INVALID, CommandError
 from mcc.workspace.domain import permissions
 
 VIDEO_IMPORTED: Final = "video.imported"
 KNOWLEDGE_IMPORTED: Final = "knowledge.imported"
 PUBLICATION_RECORDED: Final = "video.publication_recorded"
 MEASUREMENTS_IMPORTED: Final = "video.measurements_imported"
-# How much each legacy publication state commits; the last two are never taken back.
-_PUBLICATION_RANK: Final = {"none": 0, "queued": 1, "sent_unknown": 2, "published": 3}
+# How much each legacy publication state commits; the last three are never taken back.
+# `unknown` is that of a video no record speaks of: not knowing is not "never went out".
+_PUBLICATION_RANK: Final = {
+    "none": 0,
+    "queued": 1,
+    "unknown": 2,
+    "sent_unknown": 3,
+    "published": 4,
+}
 # How many revisions of a video are only the migration writing down a publication.
 REFRESHES: Final = "refreshes"
 # Where the first version of an adopted video is copied to, inside its folder.
@@ -177,17 +185,31 @@ def with_publication(stored: Mapping[str, Any], seen: Mapping[str, Any]) -> dict
     A publication is a fact about the outside world: what went out, or may have, stays.
     """
     before, after = stored.get("publication"), seen["publication"]
-    rank = _PUBLICATION_RANK.get(str(before))
+    new_rank = _rank(after)
+    rank = None if before is None else _rank(before)
     if rank is None:
-        if _PUBLICATION_RANK[after] < _PUBLICATION_RANK["sent_unknown"]:
+        if new_rank < _PUBLICATION_RANK["unknown"]:
             after = before
-    elif rank >= _PUBLICATION_RANK["sent_unknown"] and _PUBLICATION_RANK[after] < rank:
+    elif rank >= _PUBLICATION_RANK["unknown"] and new_rank < rank:
         after = before
     facts = {name: seen[name] for name in ("url", "published_on") if seen.get(name)}
     updated = dict(stored) | {"publication": after} | facts
     if updated == dict(stored):
         return None
     return updated | {REFRESHES: stored.get(REFRESHES, 0) + 1}
+
+
+def _rank(publication: object) -> int:
+    """A state that this version does not know stops the write: it could be a publication."""
+    rank = _PUBLICATION_RANK.get(publication) if isinstance(publication, str) else None
+    if rank is None:
+        raise CommandError(
+            MANIFEST_INVALID,
+            "Un vídeo dice un estado de publicación que no se conoce; no se cambia.",
+            "Revisa `legacy.publication` de su `video.json` o actualiza `mcc`.",
+            details={"field": "legacy.publication"},
+        )
+    return rank
 
 
 def changed_by_mcc(video: Mapping[str, Any]) -> bool:

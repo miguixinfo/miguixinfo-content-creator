@@ -182,15 +182,52 @@ def test_a_script_changes_its_field_names_and_nothing_else(machine: Machine, sou
 def test_the_voice_of_an_imported_script_costs_nothing(
     machine: Machine, source: Path, name: str
 ) -> None:
-    video_id = videos(run(machine, source))[name]["video_id"]
+    report = run(machine, source)
+    video_id = videos(report)[name]["video_id"]
+    if videos(report)[name]["status"] == "archived":
+        # It takes no voice (the next test): its script is asked from a video made here,
+        # which is what shows that the key of its voices is the one paid.
+        script = (folder(machine, report, name) / "script.json").read_bytes()
+        made_order = ("video", "create", "rehecho", "--project", PROJECT)
+        video_id = machine.ok(*made_order)["data"]["video"]["id"]
+        made = next(machine.folder(PROJECT).glob("videos/*-rehecho"))
+        (made / "script.json").write_bytes(script)
 
     order = ("voice", "take", video_id, "--project", PROJECT, "--max-takes", "1")
     plan = machine.ok(*order)["data"]["plan"]
 
-    # Without `--max-takes 1` the worst case also counts the retakes, which are new voices.
     assert plan["missing"] == 0
     assert plan["cached"] > 0
     assert plan["estimated_credits"] == 0
+
+
+@pytest.mark.parametrize("name", ["12", "21"])
+def test_by_default_an_imported_script_is_estimated_at_nothing(
+    machine: Machine, source: Path, name: str
+) -> None:
+    video_id = videos(run(machine, source))[name]["video_id"]
+
+    document = machine.ok("voice", "take", video_id, "--project", PROJECT)
+
+    plan = document["data"]["plan"]
+    assert (plan["max_takes"], plan["max_takes_reason"]) == (1, "imported_video")
+    assert (plan["missing"], plan["estimated_credits"]) == (0, 0)
+
+
+@pytest.mark.parametrize("execute", [(), ("--execute",)])
+def test_an_archived_imported_video_takes_no_voice(
+    machine: Machine, source: Path, execute: tuple[str, ...]
+) -> None:
+    found = videos(run(machine, source))["11"]
+    assert found["status"] == "archived"
+    before = fingerprints(machine.store)
+
+    order = ("voice", "take", found["video_id"], "--project", PROJECT, *execute)
+    exit_code, document = machine.run(*order)
+
+    assert (exit_code, document["error"]["code"]) == (5, "INVALID_TRANSITION")
+    assert document["error"]["details"] == {"from": "archived", "allowed": []}
+    assert fingerprints(machine.store) == before
 
 
 def test_a_script_that_would_not_validate_is_imported_and_named(
