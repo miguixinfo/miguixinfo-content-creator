@@ -98,3 +98,34 @@ Los requisitos son literales del PRD; la PO solo añade la etiqueta `(OKR-N)` al
 - prd — docs/initiative-content-creator/prd-content-creator/prd-content-creator.md#requisitos-de-e09-cap-9
 - architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md#invariantes-y-decisiones (AD-10, AD-11, AD-23)
 - contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md
+
+## Notes
+
+- Decision: 2026-12-25. Las historias 1 y 5 pasan a `hitl: true`: abrir sitios en la nube, crear una cuenta, recargar saldo y poner una clave solo lo hace Miguel. Las dos se pueden cerrar sin gastar.
+- Decision: 2026-12-25. La historia 6 se construye después de la 3, que crea `mcc integrations validate`, además de después de la 4.
+- Decision: 2026-12-25. Un adaptador no abre conexiones: arma la petición y entiende la respuesta. Conectar, exigir la concesión, limitar y clasificar el fallo lo hace el núcleo, igual para todos los servicios.
+- Decision: 2026-12-25. Un trabajo de generación se guarda antes de enviarlo y se retoma por su número. Ninguna orden vuelve a comprar por su cuenta.
+- Decision: 2026-12-25. El repositorio no ofrece ningún servidor MCP y `.mcp.json` nace vacío. Los de pago nunca van ahí.
+- Dato: medido el 2026-12-25, la red del entorno de nube rechaza los sitios de Higgsfield probados. `api.elevenlabs.io` se alcanza. Todo lo que esta épica dice de la API, los precios y las condiciones de Higgsfield y de la música está por verificar en la historia 1.
+- Dato: leído el 2026-12-25, el entorno de nube puede añadir una clave en la cabecera y con el prefijo que se le diga, y deja llegar a los sitios que tienen una. Por eso una orden `curl` a un servicio de pago también saldría con la clave: la historia 6 la bloquea.
+- Límite conocido, pendiente de que Miguel lo acepte: dos máquinas sin sincronizar disponen cada una del tope entero (docs/decisions.md, «Historia 4.3»). Con generación de vídeo el importe puede ser mayor que con la voz.
+- Open question: ¿quiere Miguel usar Higgsfield, y con qué tope? Valor de trabajo: apagado y sin tope. La cierra Miguel en la historia 5.
+- Open question: ¿quiere música generada? Si SP-11 da el visto bueno, se añade una historia con otra carpeta. Valor de trabajo: no entra en esta épica. La cierra Miguel tras la historia 1.
+- Open question: ¿se podrá enviar material de Miguel como referencia a un generador? Valor de trabajo: no; solo se envía texto. La cierra Miguel, junto con OQ-15.
+- Pendiente, sin historia: usar un clip o una imagen generados dentro de una escena o de un montaje. Aquí se guardan con su procedencia, y Miguel los recibe como archivo.
+- Assumption: `integration.yaml` gana `download_domains` y `terms_url`, pierde `proxy_injected`, y su bloque `mcp` pasa a `guard.json`. El arquitecto lo lleva a contracts-outline.md.
+- Assumption: el puerto de generación tiene tres operaciones (estimar, enviar y consultar) en vez de una, y lo generado vive en `library/generated/`. El arquitecto lo confirma.
+- Assumption: las historias añaden órdenes que contracts-outline.md no nombra: `integrations generate`, `resume`, `jobs` y `allow-mcp`, y `project set-integration`. El arquitecto las confirma.
+- Assumption: la historia 2 pide cambiar `factory.yml` y la 6 `.claude/hooks/` y `.claude/settings.json`. Son rutas protegidas y Miguel da el sí en cada PR.
+
+### Preguntas para Miguel
+
+Se pueden contestar desde el móvil. La primera desbloquea la historia 1.
+
+1. ¿Añades `higgsfield.ai`, `*.higgsfield.ai` y `elevenlabs.io` a los sitios permitidos del entorno de la nube? Son 5 minutos y no cuesta nada.
+2. ¿Quieres una prueba real de Higgsfield? Tendrías que crear la cuenta y recargar el mínimo, 10 € como mucho. Se gastarían 2 € como máximo. Si no, queda apagado.
+3. ¿Puedo gastar hasta 500 créditos de ElevenLabs en probar 30 segundos de música, un día que quepa en tu tope?
+4. Si Higgsfield te convence, ¿qué tope al día y al mes le pones? Mientras no lo digas, es cero.
+5. ¿Para qué lo quieres: planos sueltos para tus vídeos diarios, vídeos enteros o imágenes? Decide qué modelos se prueban.
+6. Si trabajas a la vez en la nube y en el Mac sin sincronizar, cada uno podría gastar el tope entero. ¿Lo aceptas, o prefieres que la generación solo funcione en uno de los dos?
+7. ¿Das el sí a cambiar las tres rutas protegidas: `factory.yml`, los hooks de Claude y sus ajustes? Te lo recordaré en cada PR.
