@@ -138,7 +138,7 @@ def _object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return dict(pairs)
 
 
-def _from_json(text: str) -> Any:
+def from_json(text: str) -> Any:
     return json.loads(text, object_pairs_hook=_object)
 
 
@@ -153,7 +153,7 @@ def _to_json(document: Mapping[str, Any]) -> str:
 Parser = Callable[[str], Any]
 Dumper = Callable[[Mapping[str, Any]], str]
 FORMATS: Mapping[str, tuple[Parser, Dumper]] = {
-    ".json": (_from_json, _to_json),
+    ".json": (from_json, _to_json),
     ".yaml": (from_yaml, to_yaml),
 }
 
@@ -257,6 +257,17 @@ class FileManifests:
         except OSError as error:
             # A file where the folder goes too: its publications must not look like none.
             raise unreadable_file(publications) from error
+
+    def publication(self, project_id: str, folder: str, account_id: str) -> bytes | None:
+        """`publications/<account_id>.json` of a video, or None if there is none."""
+        video = Path(self.video(project_id, folder).path(""))
+        target = video / PUBLICATIONS / f"{account_id}.json"
+        if PurePosixPath(account_id).name != account_id or target.resolve() != target:
+            raise outside(str(target))
+        content = _current(target)
+        if content is not None and len(content) > MAX_BYTES:
+            raise unreadable_file(target)
+        return content
 
     def metric_accounts(self, project_id: str, folder: str) -> list[str]:
         metrics = self._metrics_folder(project_id, folder)

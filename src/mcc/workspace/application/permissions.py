@@ -12,6 +12,7 @@ from typing import Any
 
 from mcc.shared.api import (
     ACCOUNT_NOT_LINKED,
+    CONTENT_ROOT_NOT_WRITABLE,
     INVALID_TRANSITION,
     MANIFEST_INVALID,
     USAGE_ERROR,
@@ -107,7 +108,7 @@ class Permissions:
                     e["account_id"] != account_id for e in project["authorizations"]
                 ):
                     raise _not_linked(order.project_id, account_id)
-                return rules.revoke(project, account_id, self.now())
+                return rules.withdrawal(project, account_id, self.now())
             _require_not_archived(order.project_id, project)
             if not linked:
                 raise _not_linked(order.project_id, account_id)
@@ -186,14 +187,17 @@ class Permissions:
             if document is not None and dry_run:
                 store.check(PROJECT_FILE, document)
             elif document is not None:
-                written = store.replace(PROJECT_FILE, document, snapshot.fingerprint)
-                warnings = sync_warnings(written)
+                # A revocation of nothing in force only has its line of history.
+                only_recorded = document == snapshot.document
+                if not only_recorded:
+                    written = store.replace(PROJECT_FILE, document, snapshot.fingerprint)
+                    warnings = sync_warnings(written)
                 if change is not None:
                     host_id = settings[HOST_ID].value
                     assert host_id is not None  # the store was opened to write
                     event = Event(
                         event_id=self.new_event_id(),
-                        at=self.now(),
+                        at=change.at,
                         host_id=host_id,
                         actor=order.actor,
                         type=change.event_type,
@@ -203,7 +207,11 @@ class Permissions:
                         request_id=order.request_id,
                         source=source,
                     )
-                    warnings += record(self.events(store.path("")), event)
+                    log = self.events(store.path(""))
+                    if only_recorded:
+                        _require_recorded(log, event)
+                    else:
+                        warnings += record(log, event)
         changed = document is not None and not dry_run
         data: Document = {
             "changed": changed,
@@ -220,6 +228,16 @@ class Permissions:
         else:
             text = done
         return CommandResult(data=data, text=text, warnings=warnings)
+
+
+def _require_recorded(log: EventLog, event: Event) -> None:
+    """For a change that is nothing but its event: losing it is a failure, not a warning."""
+    if record(log, event):
+        raise CommandError(
+            CONTENT_ROOT_NOT_WRITABLE,
+            "La retirada no se ha podido anotar en el historial: no consta.",
+            "Revisa la carpeta `events` del proyecto y repite la orden.",
+        )
 
 
 def _block(manifests: Manifests, project: Document) -> SendBlock | None:

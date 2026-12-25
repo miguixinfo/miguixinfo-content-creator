@@ -150,6 +150,8 @@ class Change:
     after: str
     source: str | None = None
     reason: str | None = None
+    # The instant the document holds, if the event has to say the same.
+    at: str | None = None
 
 
 # None when nothing would change.
@@ -384,7 +386,7 @@ class Videos:
                     assert host_id is not None  # the store was opened to write
                     event = Event(
                         event_id=self.new_event_id(),
-                        at=self.now(),
+                        at=decided.at or self.now(),
                         host_id=host_id,
                         actor=order.actor,
                         type=decided.event_type,

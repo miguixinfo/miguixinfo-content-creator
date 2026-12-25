@@ -38,7 +38,7 @@ from mcc.studio.application.health import (
     NodeCheck,
     PackagesCheck,
 )
-from mcc.studio.application.render import Order, Renderer
+from mcc.studio.application.render import Order, Renderer, passed_control
 from mcc.studio.domain.frames import Reviewer
 from mcc.workspace.api import (
     NewRender,
@@ -115,6 +115,11 @@ def proofs(
         return _renderer(runner, repository, environment).failed(video, document)
 
     return Proofs(valid_script, reviewed, passed, failed)
+
+
+def render_control(folder: str, render: Mapping[str, Any]) -> bool:
+    """What publishing asks of a render; see `workspace.api.RenderControl`."""
+    return passed_control(RenderRecords(), folder, render)
 
 
 class _Videos:

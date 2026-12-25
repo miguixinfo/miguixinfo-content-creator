@@ -1,0 +1,327 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "AttemptModel": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt_id": {
+          "minLength": 1,
+          "title": "Attempt Id",
+          "type": "string"
+        },
+        "host_id": {
+          "minLength": 1,
+          "title": "Host Id",
+          "type": "string"
+        },
+        "started_at": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+          "title": "Started At",
+          "type": "string"
+        },
+        "remote_handle": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Remote Handle"
+        },
+        "commit_started_at": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Commit Started At"
+        },
+        "outcome": {
+          "enum": [
+            "pending",
+            "published",
+            "rejected",
+            "unknown"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Error"
+        }
+      },
+      "required": [
+        "attempt_id",
+        "host_id",
+        "started_at",
+        "remote_handle",
+        "commit_started_at",
+        "outcome",
+        "error"
+      ],
+      "title": "AttemptModel",
+      "type": "object"
+    },
+    "FrozenExperimentModel": {
+      "additionalProperties": false,
+      "description": "The copy of `experiment` taken when scheduling (E05-REQ-05.6).",
+      "properties": {
+        "learning_id": {
+          "minLength": 1,
+          "title": "Learning Id",
+          "type": "string"
+        },
+        "variable": {
+          "minLength": 1,
+          "title": "Variable",
+          "type": "string"
+        },
+        "format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Format"
+        },
+        "hook": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Hook"
+        }
+      },
+      "required": [
+        "learning_id",
+        "variable",
+        "format",
+        "hook"
+      ],
+      "title": "FrozenExperimentModel",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "publication_id": {
+      "pattern": "^pub_[0-9A-HJKMNP-TV-Z]{26}$",
+      "title": "Publication Id",
+      "type": "string"
+    },
+    "video_id": {
+      "minLength": 1,
+      "title": "Video Id",
+      "type": "string"
+    },
+    "account_id": {
+      "minLength": 1,
+      "title": "Account Id",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "draft",
+        "scheduled",
+        "publishing",
+        "published",
+        "failed",
+        "measured"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "render_id": {
+      "minLength": 1,
+      "title": "Render Id",
+      "type": "string"
+    },
+    "sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Sha256",
+      "type": "string"
+    },
+    "caption": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Caption"
+    },
+    "title": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Title"
+    },
+    "privacy": {
+      "anyOf": [
+        {
+          "enum": [
+            "public",
+            "unlisted",
+            "private"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Privacy"
+    },
+    "ai_label": {
+      "title": "Ai Label",
+      "type": "boolean"
+    },
+    "cover_at_s": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Cover At S"
+    },
+    "scheduled_at": {
+      "anyOf": [
+        {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Scheduled At"
+    },
+    "experiment": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FrozenExperimentModel"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "source": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Source"
+    },
+    "attempts": {
+      "items": {
+        "$ref": "#/$defs/AttemptModel"
+      },
+      "title": "Attempts",
+      "type": "array"
+    },
+    "post_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Post Id"
+    },
+    "url": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Url"
+    },
+    "published_at": {
+      "anyOf": [
+        {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Published At"
+    },
+    "imported": {
+      "title": "Imported",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "schema_version",
+    "publication_id",
+    "video_id",
+    "account_id",
+    "status",
+    "render_id",
+    "sha256",
+    "caption",
+    "title",
+    "privacy",
+    "ai_label",
+    "cover_at_s",
+    "scheduled_at",
+    "experiment",
+    "source",
+    "attempts",
+    "post_id",
+    "url",
+    "published_at",
+    "imported"
+  ],
+  "title": "PublicationModel",
+  "type": "object"
+}

@@ -3,15 +3,19 @@
 A machine appends only to its own files, so no rule depends on appends across machines.
 """
 
+import hashlib
 import json
 from datetime import UTC, datetime
 from pathlib import Path
 
-from mcc.shared.api import Event
-from mcc.workspace.adapters.outbound.lines import append_line
+from pydantic import ValidationError
+
+from mcc.shared.api import CommandError, Event
+from mcc.workspace.adapters.outbound.lines import FileLines, append_line
 from mcc.workspace.adapters.outbound.manifest_models import EventModel
-from mcc.workspace.adapters.outbound.manifests import Disk, is_writable_inside
+from mcc.workspace.adapters.outbound.manifests import Disk, from_json, is_writable_inside
 from mcc.workspace.domain.project import EVENTS, SCHEMA_VERSION
+from mcc.workspace.domain.send_permission import History, HistoryEvent
 
 
 class FileEventLog:
@@ -50,3 +54,43 @@ def _line(event: Event) -> bytes:
     # Only the lines about permissions carry a source.
     document = model.model_dump(by_alias=True, exclude={"source"} if event.source is None else None)
     return (json.dumps(document, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def read_history(folder: str) -> History:
+    """Every file of `events/`, whatever its name: a synced copy may hold a revocation."""
+    try:
+        files = FileLines(folder).files(EVENTS)
+    except (CommandError, OSError):
+        return History(unreadable=(EVENTS,))
+    events: list[HistoryEvent] = []
+    unreadable: list[str] = []
+    digest = hashlib.sha256()
+    for file in files:
+        digest.update(f"{file.name}\0{file.content!r}\0".encode("utf-8", "backslashreplace"))
+        try:
+            events += _events(f"{EVENTS}/{file.name}", file.content)
+        except (ValueError, ValidationError, RecursionError, OverflowError):
+            unreadable.append(f"{EVENTS}/{file.name}")
+    return History(tuple(events), tuple(unreadable), digest.hexdigest())
+
+
+def _events(name: str, content: bytes | None) -> list[HistoryEvent]:
+    # Every line ends with its newline: one without it, or an empty file, was cut.
+    if content is None or not content.endswith(b"\n"):
+        raise ValueError("not whole")
+    found = []
+    for line in content[:-1].decode("utf-8").split("\n"):
+        model = EventModel.model_validate(from_json(line))
+        at = datetime.fromisoformat(model.at)
+        found.append(
+            HistoryEvent(
+                at,
+                model.type,
+                model.subject_id,
+                model.to_state,
+                model.host_id,
+                model.actor,
+                name,
+            )
+        )
+    return found

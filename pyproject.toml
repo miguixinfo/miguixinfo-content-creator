@@ -96,7 +96,7 @@ layers = [
     "migration",
     "(brain) | (trends)",
     "(metrics)",
-    "(publishing)",
+    "publishing",
     "(studio) | (editing)",
     "(voice)",
     "(integrations) | (storage) | (media)",

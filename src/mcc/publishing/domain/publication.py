@@ -1,0 +1,159 @@
+"""A publication: one video for one account, and its states (AD-9, INV-7)."""
+
+import math
+import unicodedata
+from collections.abc import Mapping
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Any, Final
+
+from mcc.shared.domain.secrets import looks_secret
+
+SCHEMA_VERSION: Final = 1
+PUBLICATION_ID_PATTERN: Final = r"^pub_[0-9A-HJKMNP-TV-Z]{26}$"
+DRAFTED: Final = "publication.drafted"
+# Far above what any network admits: its own limits are checked when scheduling.
+TEXT_LIMIT: Final = 10_000
+
+
+class Status(StrEnum):
+    DRAFT = "draft"
+    SCHEDULED = "scheduled"
+    PUBLISHING = "publishing"
+    PUBLISHED = "published"
+    FAILED = "failed"
+    MEASURED = "measured"
+
+
+class Privacy(StrEnum):
+    PUBLIC = "public"
+    UNLISTED = "unlisted"
+    PRIVATE = "private"
+
+
+# The table of the architecture. `measured` is terminal.
+TRANSITIONS: Final[Mapping[Status, tuple[Status, ...]]] = {
+    Status.DRAFT: (Status.SCHEDULED,),
+    Status.SCHEDULED: (Status.DRAFT, Status.PUBLISHING),
+    Status.PUBLISHING: (Status.PUBLISHED, Status.FAILED),
+    Status.PUBLISHED: (Status.MEASURED,),
+    Status.FAILED: (Status.SCHEDULED,),
+    Status.MEASURED: (),
+}
+# Sent, or being sent.
+_SENT: Final = (Status.PUBLISHING, Status.PUBLISHED, Status.MEASURED)
+
+
+def can_move(current: Status, target: Status) -> bool:
+    return target in TRANSITIONS[current]
+
+
+def may_have_gone_out(publication: Mapping[str, Any]) -> bool:
+    """INV-7: whatever does not prove that the network does not have it counts as sent."""
+    if publication["status"] in _SENT:
+        return True
+    if any(publication[name] is not None for name in ("post_id", "url", "published_at")):
+        return True
+    return any(
+        attempt["outcome"] in ("published", "unknown")
+        or (attempt["commit_started_at"] is not None and attempt["outcome"] != "rejected")
+        for attempt in publication["attempts"]
+    )
+
+
+_ZWJ: Final = "\u200d"
+# What may stand between an emoji and the joiner: the emoji style and the skin tones.
+_EMOJI_MODIFIERS: Final = "\ufe0f" + "".join(map(chr, range(0x1F3FB, 0x1F400)))
+
+
+def _is_emoji(char: str) -> bool:
+    # U+2194, the head shaking sideways, is the one joined sign that is not a symbol "other".
+    return unicodedata.category(char) == "So" or char == "\u2194"
+
+
+def _is_visible(text: str) -> bool:
+    """No control, format or direction characters, except the joiner of an emoji sequence.
+    A space that does not break is written by any phone."""
+    for number, char in enumerate(text):
+        if char == _ZWJ:
+            before = text[:number].rstrip(_EMOJI_MODIFIERS)
+            after = text[number + 1 : number + 2]
+            if not (before and _is_emoji(before[-1]) and after and _is_emoji(after)):
+                return False
+        elif not (char.isprintable() or char in "\n\t\u00a0"):
+            return False
+    return True
+
+
+@dataclass(frozen=True)
+class Draft:
+    """What a draft order says. A new draft replaces the whole text and options."""
+
+    caption: str
+    title: str | None = None
+    privacy: str | None = None
+    ai_label: bool | None = None
+    cover_at_s: float | None = None
+
+    def problem(self) -> tuple[str, str] | None:
+        """The first field that cannot be stored and why. Its value is never repeated."""
+        for field, text in (("caption", self.caption), ("title", self.title)):
+            if text is None:
+                continue
+            if len(text) > TEXT_LIMIT:
+                return field, f"pasa de {TEXT_LIMIT} caracteres"
+            # Also refuses the halves of a pair, which UTF-8 cannot hold.
+            if not _is_visible(text):
+                return field, "tiene caracteres de control o que no se ven"
+            if looks_secret(text):
+                return field, "parece contener una credencial"
+        if self.cover_at_s is not None and not (
+            math.isfinite(self.cover_at_s) and self.cover_at_s >= 0
+        ):
+            return "cover_at_s", "es de cero o más segundos"
+        return None
+
+
+def drafted(
+    draft: Draft,
+    *,
+    publication_id: str,
+    video_id: str,
+    account_id: str,
+    render_id: str,
+    sha256: str,
+    ai_generated: bool,
+    previous: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """The document after drafting; `previous` keeps its identity, status and attempts.
+
+    INV-10.1: generated video is labelled without being asked.
+    """
+    base: dict[str, Any] = (
+        dict(previous)
+        if previous is not None
+        else {
+            "schema_version": SCHEMA_VERSION,
+            "publication_id": publication_id,
+            "video_id": video_id,
+            "account_id": account_id,
+            "status": Status.DRAFT.value,
+            "scheduled_at": None,
+            "experiment": None,
+            "source": None,
+            "attempts": [],
+            "post_id": None,
+            "url": None,
+            "published_at": None,
+            "imported": False,
+        }
+    )
+    return base | {
+        "render_id": render_id,
+        "sha256": sha256,
+        "caption": draft.caption,
+        "title": draft.title,
+        "privacy": draft.privacy,
+        "ai_label": True if ai_generated else bool(draft.ai_label),
+        "cover_at_s": draft.cover_at_s,
+    }

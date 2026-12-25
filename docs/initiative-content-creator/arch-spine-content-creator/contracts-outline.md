@@ -645,6 +645,8 @@ Códigos: `BUDGET_REQUIRED` (6; `details.quote_id`, `estimated`, `provider`, `un
 | `caption`, `title`, `privacy`, `ai_label`, `cover_at_s` | Texto y opciones. `ai_label` no puede ser `false` en vídeo generado |
 | `scheduled_at` | Con desfase horario |
 | `experiment` | Copia congelada al programar |
+| `source` | De dónde sale la confirmación de usar el mismo archivo en otra cuenta |
+| `imported` | Traída del sistema antiguo, ya enviada: solo entonces `caption` y las horas pueden faltar |
 | `attempts[]` | `attempt_id`, `host_id`, `started_at`, `remote_handle`, `commit_started_at`, `outcome` (`pending`, `published`, `rejected`, `unknown`), `error` |
 | `post_id`, `url`, `published_at` | Tras publicar |
 
@@ -659,6 +661,9 @@ class Publisher(Protocol):
 `commit` lanza `CommitRejected` cuando la red responde que no, y `CommitOutcomeUnknown` en cualquier otro caso
 (corte, tiempo agotado, 5xx). `MetricsSource.fetch(account, post_id)` pertenece a `mcc.metrics`; un adaptador de
 red puede implementar los dos puertos.
+
+Errores (historia 5.3, pendientes de confirmar por el arquitecto): `PUBLICATION_INVALID` (salida 3),
+`PUBLICATION_NOT_FOUND` (4), `ALREADY_PUBLISHED` y `DUPLICATE_CONTENT` (5).
 
 **Medición (JSONL)**: `publication_id`, `window_day` (2, 7 o 28), `age_days`, `fetched_at`, `views`, `reach`, `likes`,
 `comments`, `shares`, `saves`, `avg_watch_s`, `retention_pct`, `followers`, `missing` (campo y motivo) y `source`

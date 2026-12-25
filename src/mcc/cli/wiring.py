@@ -19,6 +19,7 @@ from mcc.cli.application.version import report_version
 from mcc.integrations import wiring as integrations
 from mcc.media import wiring as media
 from mcc.migration import wiring as migration
+from mcc.publishing import wiring as publishing
 from mcc.shared.api import CommandResult, SchemaDocument
 from mcc.shared.wiring import contract_documents as shared_documents
 from mcc.shared.wiring import (
@@ -59,6 +60,7 @@ def create_app() -> typer.Typer:
             "index": workspace.index_commands(),
             "migrate": migration.migrate_commands(project_root),
             "project": workspace.project_commands(),
+            "publish": publishing.publish_commands(studio.render_control),
             "script": voice.script_commands(),
             "video": videos,
             "voice": voice.voice_commands(),
@@ -79,6 +81,7 @@ def _module_documents() -> tuple[SchemaDocument, ...]:
         *integrations.contract_documents(),
         *voice.contract_documents(),
         *studio.contract_documents(),
+        *publishing.contract_documents(),
     )
 
 

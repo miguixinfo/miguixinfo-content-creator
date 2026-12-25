@@ -42,6 +42,7 @@ from mcc.workspace.application.videos import (
 from mcc.workspace.domain import approval as rules
 from mcc.workspace.domain import permissions
 from mcc.workspace.domain.project import STORE_FILE, SendBlock, send_block
+from mcc.workspace.domain.send_permission import History, approval_revocations
 from mcc.workspace.domain.video import (
     RENDER_REGISTERED,
     STATUS_EVENTS,
@@ -100,6 +101,8 @@ class Approvals:
     videos: Videos
     files: RenderFiles
     new_render_id: Callable[[], str]
+    # What any machine recorded, given the folder of a project.
+    history: Callable[[str], History]
 
     def register(
         self, order: Order, video_id: str, path: str, kind: str, duration_s: float
@@ -241,7 +244,9 @@ class Approvals:
             video = reading.video
             # Before anything else, so that an archived project answers the same to all.
             require_not_archived(order.project_id, reading.project)
-            _require_review(video, VideoStatus.APPROVED)
+            # A revocation voids an approval, and only Miguel can give it again as is.
+            if not (approver == rules.Approver.OWNER and self._voided(order, reading)):
+                _require_review(video, VideoStatus.APPROVED)
             render = _seen(video, render_id)
             sha256 = self.files.digest(reading.folder.path(""), render["path"]).sha256
             if sha256 != render["sha256"]:
@@ -284,7 +289,8 @@ class Approvals:
                 "approval": approval,
                 "decisions": [*video.get("decisions", []), entry],
             }
-            return Change(document, STATUS_EVENTS[status], video["status"], status, granted)
+            event = STATUS_EVENTS[status]
+            return Change(document, event, video["status"], status, granted, at=at)
 
         data, warnings, before = self.videos.change(order, video_id, decide)
         if order.dry_run:
@@ -296,6 +302,17 @@ class Approvals:
             }
         text = "Vídeo aprobado." if data["changed"] else "No se ha escrito nada."
         return CommandResult(data=data, text=text, warnings=warnings)
+
+    def _voided(self, order: Order, reading: Reading) -> bool:
+        video, project = reading.video, reading.project
+        if video["status"] != VideoStatus.APPROVED:
+            return False
+        history = self.history(reading.manifests.project(order.project_id).path(""))
+        return bool(
+            approval_revocations(
+                project, history, video["id"], video["approval"], project["accounts"]
+            )
+        )
 
     def reject(self, order: Order, video_id: str, reason: str) -> CommandResult:
         """E02-REQ-06.3."""
@@ -463,7 +480,7 @@ def _still_standing(seen: _Seen) -> bool:
     reference = approval.get("authorization")
     if reference is None or reference["account_id"] not in project["accounts"]:
         return False
-    video_format = _format(video)
+    video_format = format_of(video)
     return _covers(
         seen.manifests, project, reference["account_id"], video_format, None
     ) and permissions.is_grant_in_force(project, reference, approval["source"], video_format)
@@ -507,7 +524,7 @@ def _seen(video: Document, render_id: str) -> Document:
     return document
 
 
-def _format(video: Document) -> str | None:
+def format_of(video: Document) -> str | None:
     experiment = video["experiment"]
     return None if experiment is None else experiment["format"]
 
@@ -531,7 +548,7 @@ def _standing(
 
     Whether it covers the account published to is checked when publishing (E05).
     """
-    video_format = _format(video)
+    video_format = format_of(video)
     for account_id in project["accounts"]:
         if _covers(manifests, project, account_id, video_format, block):
             return permissions.standing_grant(project, account_id, video_format)

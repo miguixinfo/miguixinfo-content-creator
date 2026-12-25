@@ -142,13 +142,15 @@ class PermissionChange:
     subject_id: str
     before: str
     after: str
+    # The instant the manifest holds: the event says the same, so they can be told apart.
+    at: str
 
 
 def _in_force(entries: Sequence[Mapping[str, Any]], account_id: str) -> list[Mapping[str, Any]]:
     return [e for e in entries if e["account_id"] == account_id and e["revoked_at"] is None]
 
 
-def _described(entries: Sequence[Mapping[str, Any]]) -> str:
+def described(entries: Sequence[Mapping[str, Any]]) -> str:
     return " ".join(f"{e['mode']}:{','.join(e['scope'])}" for e in entries) or "none"
 
 
@@ -186,9 +188,9 @@ def grant(
         "revoked_at": None,
     }
     document = dict(project) | {"authorizations": [*_revoked(entries, account_id, at), entry]}
-    after = _described([entry])
+    after = described([entry])
     return PermissionChange(
-        document, "authorization.granted", account_id, _described(current), after
+        document, "authorization.granted", account_id, described(current), after, at
     )
 
 
@@ -199,7 +201,15 @@ def revoke(project: Mapping[str, Any], account_id: str, at: str) -> PermissionCh
         return None
     document = dict(project) | {"authorizations": _revoked(entries, account_id, at)}
     return PermissionChange(
-        document, "authorization.revoked", account_id, _described(current), "none"
+        document, "authorization.revoked", account_id, described(current), "none", at
+    )
+
+
+def withdrawal(project: Mapping[str, Any], account_id: str, at: str) -> PermissionChange:
+    """What `--revoke` records. Also with nothing in force here: another machine or an earlier
+    approval may hold a permission, so the history must say that it was taken back."""
+    return revoke(project, account_id, at) or PermissionChange(
+        dict(project), "authorization.revoked", account_id, "none", "none", at
     )
 
 
@@ -239,6 +249,7 @@ def set_budget(
         f"{provider}:{unit}",
         before,
         f"{entry['daily']}/{entry['monthly']}",
+        at,
     )
 
 
@@ -276,7 +287,7 @@ class PublishingApproval:
         return not self.allowed
 
 
-def _covering(
+def covering(
     project: Mapping[str, Any], account_id: str, video_format: str | None
 ) -> list[Mapping[str, Any]]:
     """The authorizations in force for the account that cover the format."""
@@ -296,7 +307,7 @@ def standing_grant(
     to, so the number of one among those of its account tells it apart from a later one,
     even if granted within the same second.
     """
-    entry = _covering(project, account_id, video_format)[-1]
+    entry = covering(project, account_id, video_format)[-1]
     own = [e for e in project["authorizations"] if e["account_id"] == account_id]
     reference = {
         "account_id": account_id,
@@ -319,7 +330,7 @@ def is_grant_in_force(
         return False
     entry = own[number - 1]
     same = (entry["granted_at"], entry["source"]) == (reference["granted_at"], source)
-    return same and entry in _covering(project, account_id, video_format)
+    return same and entry in covering(project, account_id, video_format)
 
 
 def publishing_approval(
@@ -338,9 +349,9 @@ def publishing_approval(
         return PublishingApproval(Refusal.CREDENTIAL_INVALID)
     if not known_timezone:
         return PublishingApproval(Refusal.TIMEZONE_INVALID)
-    covering = _covering(project, account["account_id"], video_format)
+    entries = covering(project, account["account_id"], video_format)
     # Should two disagree, the one that asks Miguel wins.
-    standing = bool(covering) and all(e["mode"] == Mode.STANDING for e in covering)
+    standing = bool(entries) and all(e["mode"] == Mode.STANDING for e in entries)
     return PublishingApproval(None if standing else Refusal.NO_STANDING_AUTHORIZATION)
 
 

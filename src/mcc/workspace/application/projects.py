@@ -124,6 +124,10 @@ class Manifests(Protocol):
         """The accounts that have a publication of the video, in order."""
         ...
 
+    def publication(self, project_id: str, folder: str, account_id: str) -> bytes | None:
+        """The publication of a video for that account, as bytes; None if there is none."""
+        ...
+
     def metric_accounts(self, project_id: str, folder: str) -> list[str]:
         """The accounts that have a `metrics/<account_id>.jsonl` in the video, in order."""
         ...
