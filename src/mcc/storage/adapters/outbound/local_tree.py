@@ -1,19 +1,23 @@
 """The files of the store, read without following any link (E06-REQ-05.2).
 
+The only writes are under `.mcc/`: the base, what is being replaced and the copy to upload.
+
 Every folder and file is opened relative to the one above with `O_NOFOLLOW`, so that a link
 put there in the meantime is not followed either. Only regular files are read.
 """
 
 import errno
 import hashlib
+import json
 import os
 import stat
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Final
 
 from mcc.storage.adapters.outbound.base_models import SyncBaseModel
+from mcc.storage.application.push import Staged
 from mcc.storage.application.status import LocalScan
 from mcc.storage.domain.compare import Base, FileState
 from mcc.storage.domain.exclusions import (
@@ -27,6 +31,7 @@ _CHUNK: Final = 1024 * 1024
 _FOLDER: Final = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 # `O_NONBLOCK`: a pipe put where a file was must not hang.
 _FILE: Final = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+_NEW: Final = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_NONBLOCK
 _MOVED: Final = (errno.ENOENT, errno.ELOOP, errno.ENOTDIR)
 _BASE_LIMIT: Final = 64 * 1024 * 1024
 # Each level holds an open folder, and nothing that `mcc` writes goes this deep.
@@ -83,6 +88,101 @@ class LocalTree:
         except (OSError, ValueError, RecursionError):
             return None, True
         return Base(model.remote, model.revision, files), False
+
+    def replacing(self, unit: str) -> Mapping[str, str]:
+        content = bytearray()
+        try:
+            for chunk in self.read((".mcc", "sync", f"{unit}.replacing.json")):
+                content += chunk
+                if len(content) > _BASE_LIMIT:
+                    return {}
+            document = json.loads(bytes(content))
+        except (OSError, ValueError, RecursionError):
+            # Without it, a file that is missing in the cloud is a conflict: the safe side.
+            return {}
+        if not isinstance(document, dict):
+            return {}
+        return {p: s for p, s in document.items() if isinstance(s, str)}
+
+    def stage(self, parts: tuple[str, ...], path: str, unit: str) -> Staged:
+        digest, size = hashlib.sha256(), 0
+        kept: list[bytes] | None = []
+        with self._made((".mcc", "outgoing")) as folder:
+            handle = os.open(unit, _NEW, 0o600, dir_fd=folder)
+            with os.fdopen(handle, "wb") as copy:
+                for chunk in self.read(parts):
+                    copy.write(chunk)
+                    digest.update(chunk)
+                    size += len(chunk)
+                    if kept is not None:
+                        kept.append(chunk)
+                        if not scans_content(path, size):
+                            kept = None
+        secret = kept is not None and holds_secret(b"".join(kept), path)
+        source = str(Path(self._store, ".mcc", "outgoing", unit))
+        return Staged(source, FileState(digest.hexdigest(), size), secret)
+
+    def discard(self, unit: str) -> None:
+        with suppress(FileNotFoundError), self._folder((".mcc", "outgoing")) as folder:
+            os.unlink(unit, dir_fd=folder)
+
+    def state(self, parts: tuple[str, ...]) -> FileState | None:
+        digest, size = hashlib.sha256(), 0
+        try:
+            for chunk in self.read(parts):
+                digest.update(chunk)
+                size += len(chunk)
+        except OSError:
+            return None
+        return FileState(digest.hexdigest(), size)
+
+    def ends_line(self, parts: tuple[str, ...]) -> bool:
+        last = b""
+        try:
+            for chunk in self.read(parts):
+                last = chunk[-1:]
+        except OSError:
+            return False
+        return last == b"\n"
+
+    def write_base(self, unit: str, base: Base) -> bool:
+        files = {
+            path: {"sha256": state.sha256, "size_bytes": state.size_bytes}
+            for path, state in sorted(base.files.items())
+        }
+        model = SyncBaseModel.model_validate(
+            {"schema_version": 1, "revision": base.revision, "remote": base.remote, "files": files}
+        )
+        return self._replace(f"{unit}.json", model.model_dump())
+
+    def write_replacing(self, unit: str, replacing: dict[str, str]) -> None:
+        self._replace(f"{unit}.replacing.json", replacing)
+
+    def _replace(self, name: str, document: object) -> bool:
+        """Put it whole in `.mcc/sync/`; False if the folder could not be secured."""
+        content = (json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+        with self._made((".mcc", "sync")) as folder:
+            temporary = f"{name}.tmp"
+            handle = os.open(temporary, _NEW, 0o644, dir_fd=folder)
+            with os.fdopen(handle, "wb") as file:
+                file.write(content)
+                file.flush()
+                os.fsync(file.fileno())
+            os.replace(temporary, name, src_dir_fd=folder, dst_dir_fd=folder)
+            try:
+                os.fsync(folder)
+            except OSError:
+                return False
+        return True
+
+    @contextmanager
+    def _made(self, parts: tuple[str, ...]) -> Iterator[int]:
+        """As `_folder`, making what is missing."""
+        for end in range(1, len(parts) + 1):
+            with self._folder(parts[: end - 1]) as above, suppress(FileExistsError):
+                os.mkdir(parts[end - 1], dir_fd=above)
+        with self._folder(parts) as folder:
+            yield folder
 
     @contextmanager
     def _folder(self, parts: tuple[str, ...]) -> Iterator[int]:

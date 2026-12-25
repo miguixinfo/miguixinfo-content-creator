@@ -1,4 +1,6 @@
-"""rclone behind the `CloudBackend` port, with read-only commands only.
+"""rclone behind the `CloudBackend` port: it lists, reads and copies one file at a time.
+
+It never gets `sync`, `bisync`, `move`, `delete` or `purge`.
 
 It runs with a list of arguments, no shell, a time limit and a minimal environment, so that
 no variable can add a filter, a flag or a remote. What it writes to stderr is read only to
@@ -34,6 +36,8 @@ from mcc.storage.application.health import ConfigFileState
 from mcc.storage.application.status import RemoteFile
 
 TIMEOUT_SECONDS: Final = 600.0
+# A render takes longer to travel than a listing.
+UPLOAD_TIMEOUT_SECONDS: Final = 3600.0
 _KEPT_VARIABLES: Final = (
     *("PATH", "HOME", "USER", "TMPDIR", "LANG", "LC_ALL", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"),
     *("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"),
@@ -81,10 +85,10 @@ class RcloneTool:
         except OSError as error:
             raise _missing() from error
 
-    def run(self, *arguments: str) -> tuple[int, str, str]:
+    def run(self, *arguments: str, timeout: float | None = None) -> tuple[int, str, str]:
         process = self.start(self.command(*arguments), subprocess.PIPE)
         try:
-            out, errors = process.communicate(timeout=self._timeout)
+            out, errors = process.communicate(timeout=timeout or self._timeout)
         except subprocess.TimeoutExpired as error:
             raise _too_slow() from error
         finally:
@@ -176,10 +180,33 @@ class RcloneCloud:
             )
 
     def list_files(self, folder: str) -> tuple[RemoteFile, ...] | None:
+        return self._list(folder, "--recursive")
+
+    def list_folder(self, folder: str) -> tuple[RemoteFile, ...] | None:
+        return self._list(folder)
+
+    def upload(self, source: str, folder: str, path: str, versions: str | None) -> None:
+        # `--immutable` refuses to overwrite; `--ignore-times` never skips by size and date.
+        keep = ["--immutable"]
+        if versions is not None:
+            keep = ["--ignore-times", f"--backup-dir={self._path(versions)}"]
+        code, _, errors = self._tool.run(
+            "copyto",
+            *_FLAGS,
+            *keep,
+            "--",
+            source,
+            f"{self._path(folder)}/{path}",
+            timeout=UPLOAD_TIMEOUT_SECONDS,
+        )
+        if code != 0:
+            raise _failure(code, errors, "Lo que falta por subir está en `data.pending`.")
+
+    def _list(self, folder: str, *depth: str) -> tuple[RemoteFile, ...] | None:
         code, out, errors = self._tool.run(
             "lsjson",
             *_FLAGS,
-            "--recursive",
+            *depth,
             "--files-only",
             "--hash",
             "--hash-type=sha256",
@@ -255,17 +282,20 @@ def _not_understood() -> CommandError:
     return _unavailable("El listado de la nube no se entiende.")
 
 
-def _unavailable(message: str, exit_code: int | None = None) -> CommandError:
+_NOTHING: Final = "No se ha comparado nada."
+
+
+def _unavailable(message: str, exit_code: int | None = None, done: str = _NOTHING) -> CommandError:
     return CommandError(
         PROVIDER_UNAVAILABLE,
         message,
-        "No se ha comparado nada. Comprueba la conexión y repite la orden.",
+        f"{done} Comprueba la conexión y repite la orden.",
         retryable=True,
         details={} if exit_code is None else {"rclone_exit_code": exit_code},
     )
 
 
-def _failure(exit_code: int, errors: str) -> CommandError:
+def _failure(exit_code: int, errors: str, done: str = _NOTHING) -> CommandError:
     if _REFUSED.search(errors):
         return CommandError(
             AUTH_REJECTED,
@@ -273,7 +303,7 @@ def _failure(exit_code: int, errors: str) -> CommandError:
             "Vuelve a autorizar el remoto con `rclone config reconnect <nombre>:`.",
             details={"rclone_exit_code": exit_code},
         )
-    return _unavailable("La nube ha fallado antes de terminar.", exit_code)
+    return _unavailable("La nube ha fallado antes de terminar.", exit_code, done)
 
 
 def _missing() -> CommandError:

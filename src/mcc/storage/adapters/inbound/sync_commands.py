@@ -11,7 +11,10 @@ DEFAULT_LIMIT = 200
 MAX_LIMIT = 1000
 
 
-def sync_app(status: Callable[[str, bool, str | None, int], CommandResult]) -> typer.Typer:
+def sync_app(
+    status: Callable[[str, bool, str | None, int], CommandResult],
+    push: Callable[[str, bool, bool, str], CommandResult],
+) -> typer.Typer:
     app = typer.Typer(rich_markup_mode=None, help="La copia de un proyecto en la nube.")
 
     @app.callback()
@@ -33,5 +36,20 @@ def sync_app(status: Callable[[str, bool, str | None, int], CommandResult]) -> t
     ) -> CommandResult:
         """Dice qué falta en cada lado. No copia ni escribe nada."""
         return status(project_id, common, cursor, limit)
+
+    @app.command("push")
+    def push_command(
+        context: typer.Context,
+        project_id: Annotated[str, typer.Option("--project", help="Proyecto que se sube.")],
+        execute: Annotated[
+            bool, typer.Option("--execute", help="Copia; sin ella solo se ve el plan.")
+        ] = False,
+        new_folder: Annotated[
+            bool,
+            typer.Option("--new-folder", help="Confirma que la carpeta de la nube es nueva."),
+        ] = False,
+    ) -> CommandResult:
+        """Sube lo que solo cambió aquí. Sin `--execute` enseña el plan y no copia."""
+        return push(project_id, execute, new_folder, context.obj)
 
     return app

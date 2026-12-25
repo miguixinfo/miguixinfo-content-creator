@@ -735,11 +735,19 @@ son conflicto. Una voz borrada se informa como borrada aunque haya cambiado en e
 `SYNC_FILE_UNREADABLE` (3), `REVISION_CONFLICT` (5), `TOOL_MISSING` (7), `AUTH_REJECTED` y `PROVIDER_UNAVAILABLE` (8).
 Cada clase de `summary.differences` da `files` y `bytes`, del lado que se copiaría (`pull`, el de la nube); `conflict` y
 `kept_both` dan `local_bytes` y `remote_bytes`. Un `remote_duplicate` con archivo local sale en `differs`.
-Hoy el puerto es `CloudBackend` (`check_type`, `list_files`, `read`); `StorageBackend` se completa con la historia 6.3.
+Hoy el puerto es `CloudBackend` (`check_type`, `list_files`, `list_folder`, `read`, `upload`); `pull` llega después.
+
+`mcc sync push --project <proyecto> [--execute] [--new-folder]` sube lo que solo cambió en local; sin `--execute` da el
+plan y no escribe nada. `data`: `unit`, `changed`, `files` (`path`, `action` `add` o `replace`, `size_bytes`),
+`total_bytes`, `uploaded`, `pending` (`path`, `reason`), `kept_originals`, `not_pushed`, `conflicts`, `excluded` y
+`versions`. Con `ok: false`, `data` es el mismo, con sus avisos en `data.warnings`. Los motivos de `pending` son
+`not_attempted`, `held`, `unterminated_line`, `changed_local`, `changed_remote`, `secret_content`, `verify_failed` y
+`version_not_kept`. Fallos: `SYNC_NOT_CONFIGURED`, `SYNC_SECRET_FOUND` y `CONTENT_ROOT_NOT_WRITABLE` (3),
+`SYNC_CONFLICT`, `SYNC_REMOTE_ABSENT` y `REVISION_CONFLICT` (5) y `SYNC_VERIFY_FAILED` (8).
 
 El remoto por proyecto es `<remote>/projects/<project_id>`. Las carpetas `accounts/` y `shared/` se sincronizan como
 una unidad propia con el identificador reservado `_common`. Las versiones reemplazadas van a
-`<remote>/_versions/<fecha>/<ruta>`, fuera de la carpeta sincronizada.
+`<remote>/_versions/<aaaammddThhmmssZ>-<request_id>/<ruta>`, fuera de la carpeta sincronizada.
 
 ## Material real (E07)
 

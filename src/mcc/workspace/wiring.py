@@ -91,7 +91,7 @@ from mcc.workspace.domain.permissions import (
     PublishingApproval,
     SpendingLimit,
 )
-from mcc.workspace.domain.project import NewProject, Status, store_document, ulid
+from mcc.workspace.domain.project import PROJECT_FILE, NewProject, Status, store_document, ulid
 from mcc.workspace.domain.send_permission import SendPermission
 from mcc.workspace.domain.video import PUBLICATIONS, NewVideo, VideoSheet, VideoStatus
 
@@ -251,6 +251,14 @@ def project_turn(
     if group != "spend":
         raise ValueError("no such folder of lines")
     return Turns(_projects(), FileLines).take(project_id, group, writes)
+
+
+def project_hold(project_id: str) -> AbstractContextManager[None]:
+    """The turn of a project alone, for who copies its files whole (E06): no order of this
+    machine changes its manifests or adds to its logs while it lasts."""
+    projects = _projects()
+    manifests, settings = projects.open_project(project_id, writes=True)
+    return projects.lock(settings, manifests.project(project_id).path(PROJECT_FILE))
 
 
 def project_videos(project_id: str) -> ProjectVideos:
