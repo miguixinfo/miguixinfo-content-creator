@@ -1,0 +1,214 @@
+"""`integrations/<id>/integration.yaml` of the repository (AD-23). No code is loaded."""
+
+import json
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Annotated, Any, Final, Literal
+
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+)
+
+from mcc.integrations.domain.declaration import Declaration, Skipped
+from mcc.shared.api import SchemaDocument, has_secret_prefix, looks_secret, shown
+from mcc.workspace.api import is_credential_ref, is_service_name, read_yaml
+
+FOLDER: Final = "integrations"
+FILE: Final = "integration.yaml"
+SCHEMA_NAME: Final = "integration.schema.json"
+MAX_BYTES: Final = 64 * 1024
+
+
+def _checked(accepts: Callable[[str], bool]) -> AfterValidator:
+    def check(value: str) -> str:
+        if not accepts(value):
+            raise ValueError("not a valid name")
+        return value
+
+    return AfterValidator(check)
+
+
+ServiceName = Annotated[str, _checked(is_service_name)]
+CredentialRef = Annotated[str, _checked(is_credential_ref)]
+# An exact site name: no wildcard, port, path or user, and the last label is never a number,
+# so no IP address either.
+Domain = Annotated[
+    str,
+    StringConstraints(
+        max_length=253,
+        pattern=r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63}|xn--[a-z0-9-]{2,59})$",
+    ),
+]
+Capability = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")]
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class CredentialModel(_Strict):
+    ref: CredentialRef
+    required: bool
+
+
+class FreeCost(_Strict):
+    kind: Literal["free"]
+
+
+class MeteredCost(_Strict):
+    kind: Literal["metered"]
+    unit: ServiceName
+    estimate: Literal["per_unit", "per_second", "unknown"]
+
+
+class IntegrationModel(_Strict):
+    """`integrations/<id>/integration.yaml`: every field is required."""
+
+    schema_version: Literal[1]
+    id: ServiceName
+    name: str = Field(min_length=1, max_length=80)
+    kind: Literal["generation", "speech", "publishing", "storage", "trends", "stock"]
+    capabilities: list[Capability] = Field(min_length=1)
+    adapter: Annotated[str, StringConstraints(pattern=r"^[a-z_]+\.py:[a-z_]+$")] | None
+    credentials: list[CredentialModel]
+    domains: list[Domain]
+    download_domains: list[Domain]
+    cost: FreeCost | MeteredCost = Field(discriminator="kind")
+    hosts: list[Literal["cloud", "local"]] = Field(min_length=1)
+    enabled_by_default: bool
+    license_note: str = Field(min_length=1, max_length=500)
+    terms_url: Annotated[str, StringConstraints(pattern=r"^https://[a-z0-9.-]+(/[^\s?#@]*)?$")]
+
+
+class _Invalid(Exception):
+    """Why a folder is left out; its words are ours, never those of the file."""
+
+
+class IntegrationFolders:
+    """The folders of the repository at `repository`; `store` is that of the content, if any."""
+
+    def __init__(self, repository: Path, store: Callable[[], str | None]) -> None:
+        self._repository = repository
+        self._store = store
+
+    def read(self) -> tuple[list[Declaration], list[Skipped]]:
+        declarations: list[Declaration] = []
+        skipped: list[Skipped] = []
+        try:
+            for folder in self._folders(skipped):
+                try:
+                    declarations.append(self._read(folder))
+                except _Invalid as error:
+                    skipped.append(Skipped(_shown_path(folder), str(error)))
+        except OSError:
+            skipped.append(Skipped(FOLDER, "no se puede leer la carpeta"))
+        return declarations, skipped
+
+    def _folders(self, skipped: list[Skipped]) -> Iterator[Path]:
+        base = self._repository / FOLDER
+        if not (self._repository / ".git").exists():
+            reason = "no estás en un repositorio git: no se lee ninguna integración"
+        elif self._in_store(self._repository):
+            reason = "el repositorio está dentro del almacén: no se lee ninguna integración"
+        elif base.is_symlink():
+            reason = "es un enlace: no se lee"
+        else:
+            entries = sorted(base.iterdir()) if base.is_dir() else []
+            for entry in entries:
+                if entry.name.startswith(("_", ".")):
+                    continue
+                if entry.is_symlink():
+                    skipped.append(Skipped(_shown_path(entry), "es un enlace: no se lee"))
+                elif not entry.is_dir():
+                    continue
+                elif self._in_store(entry):
+                    skipped.append(Skipped(_shown_path(entry), "está en el almacén: no se lee"))
+                else:
+                    yield entry
+            return
+        skipped.append(Skipped(FOLDER, reason))
+
+    def _in_store(self, folder: Path) -> bool:
+        store = self._store()
+        return store is not None and folder.resolve().is_relative_to(store)
+
+    def _read(self, folder: Path) -> Declaration:
+        document = _document(folder / FILE)
+        if fields := sorted(set(_secrets(document, ()))):
+            raise _Invalid(f"{_named(fields)}: tiene forma de credencial; escribe solo su nombre")
+        try:
+            model = IntegrationModel.model_validate(document)
+        except ValidationError as error:
+            raise _Invalid("; ".join(_problems(error))) from None
+        if model.id != folder.name:
+            raise _Invalid(f"{_named(['id'])}: debe ser igual al nombre de la carpeta")
+        required = tuple(c.ref for c in model.credentials if c.required)
+        return Declaration(model.model_dump(mode="json"), required, tuple(model.hosts))
+
+
+def _document(file: Path) -> dict[Any, Any]:
+    if file.is_symlink() or not file.is_file():
+        raise _Invalid(f"falta `{FILE}` como archivo (no vale un enlace)")
+    try:
+        with file.open("rb") as stream:
+            content = stream.read(MAX_BYTES + 1)
+        if len(content) > MAX_BYTES:
+            raise _Invalid(f"`{FILE}` es demasiado grande")
+        document = read_yaml(content.decode("utf-8"))
+    except _Invalid:
+        raise
+    # What the parser says quotes the file, which may hold a key.
+    except Exception:
+        raise _Invalid(f"`{FILE}` no se puede leer, no es YAML válido o repite un campo") from None
+    if not isinstance(document, dict):
+        raise _Invalid(f"`{FILE}` debe ser una lista de campos `clave: valor`")
+    return document
+
+
+def _secrets(value: object, path: tuple[str, ...], depth: int = 0) -> Iterator[str]:
+    """The fields that hold something shaped like a credential, in a name or in a value."""
+    if depth > 8:
+        raise _Invalid(f"`{FILE}` anida demasiado")
+    if isinstance(value, str):
+        if has_secret_prefix(value) or looks_secret(value):
+            yield ".".join(path)
+    elif isinstance(value, dict):
+        for key, child in value.items():
+            name = (*path, shown(str(key)))
+            yield from _secrets(str(key), name, depth + 1)
+            yield from _secrets(child, name, depth + 1)
+    elif isinstance(value, list):
+        for position, child in enumerate(value):
+            yield from _secrets(child, (*path, str(position)), depth + 1)
+
+
+def _problems(error: ValidationError) -> Iterator[str]:
+    said = {"missing": "falta", "extra_forbidden": "sobra"}
+    for problem in error.errors(include_input=False, include_url=False):
+        path = [shown(str(part)) for part in problem["loc"]]
+        # The kind of cost that pydantic puts in the middle of the path.
+        if path[0] == "cost" and len(path) > 1:
+            del path[1]
+        yield f"{_named(['.'.join(path)])}: {said.get(problem['type'], 'no cumple el esquema')}"
+
+
+def _named(fields: list[str]) -> str:
+    return "campo " + ", ".join(f"`{field}`" for field in fields)
+
+
+def _shown_path(folder: Path) -> str:
+    return f"{FOLDER}/{shown(folder.name)}"
+
+
+def integration_schema() -> SchemaDocument:
+    schema = {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        **IntegrationModel.model_json_schema(),
+    }
+    text = json.dumps(schema, ensure_ascii=False, indent=2) + "\n"
+    return SchemaDocument(SCHEMA_NAME, text.encode("utf-8"))

@@ -1,4 +1,4 @@
-"""`mcc budget`."""
+"""`mcc budget` and `mcc integrations`."""
 
 from collections.abc import Callable
 from typing import Annotated
@@ -40,5 +40,20 @@ def budget_app(
         request_id = context.find_root().obj
         assert isinstance(request_id, str)
         return approve(project, quote_id, source, actor, request_id, dry_run)
+
+    return app
+
+
+def integrations_app(list_all: Callable[[], CommandResult]) -> typer.Typer:
+    app = typer.Typer(rich_markup_mode=None, help="Servicios declarados en `integrations/`.")
+
+    @app.callback()
+    def group() -> None:
+        """Servicios declarados en `integrations/`."""
+
+    @app.command("list")
+    def list_command() -> CommandResult:
+        """Qué declara cada carpeta y si se puede usar en esta máquina."""
+        return list_all()
 
     return app

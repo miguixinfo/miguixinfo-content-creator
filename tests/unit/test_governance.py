@@ -176,6 +176,12 @@ def test_contract_declares_the_python_component() -> None:
     assert python["make_targets"] == ["check", "contracts", "media-guard", "hooks", "gitleaks"]
 
 
+def test_contract_declares_the_integrations_component() -> None:
+    integrations = load_contract()["components"]["integrations"]
+
+    assert integrations == {"paths": ["integrations/"], "make_targets": ["check"]}
+
+
 @pytest.mark.parametrize("command", ["make hooks", "make contracts"])
 def test_agents_file_cites_the_local_commands(command: str) -> None:
     assert command in (ROOT / "AGENTS.md").read_text("utf-8")

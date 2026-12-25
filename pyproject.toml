@@ -37,12 +37,12 @@ select = ["E", "W", "F", "I", "UP", "B", "SIM", "C4", "PTH", "RUF"]
 [tool.mypy]
 strict = true
 python_version = "3.13"
-files = ["src", "tests", "scripts", ".claude/hooks/git_guard.py"]
+files = ["src", "tests", "scripts", "integrations", ".claude/hooks/git_guard.py"]
 mypy_path = "src"
 explicit_package_bases = true
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "integrations"]
 pythonpath = ["."]
 # `live` tests need the real review model: CI leaves them out; `pytest -m live` runs them.
 # `chrome` tests need Node and Chrome: the `studio` job of the CI runs them (`make studio`).

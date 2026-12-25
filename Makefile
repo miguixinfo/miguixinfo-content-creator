@@ -40,8 +40,8 @@ check:
 	uv sync --locked --inexact
 	$(MAKE) gitleaks
 	uv run --locked lint-imports --no-cache
-	uv run --locked ruff format --check src tests scripts .claude/hooks
-	uv run --locked ruff check src tests scripts .claude/hooks
+	uv run --locked ruff format --check src tests scripts integrations .claude/hooks
+	uv run --locked ruff check src tests scripts integrations .claude/hooks
 	uv run --locked mypy
 	$(MAKE) contracts
 	$(MAKE) media-guard
