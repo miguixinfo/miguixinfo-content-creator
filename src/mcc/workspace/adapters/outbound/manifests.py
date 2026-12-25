@@ -406,6 +406,10 @@ class ManifestFolder:
     def path(self, name: str) -> str:
         return str(self._folder / name)
 
+    def parse(self, name: str, content: bytes) -> dict[str, Any]:
+        """The manifest that `content` would be at `name`; raises if it is not a valid one."""
+        return _checked(self._inside(name), name, content)
+
     def read(self, name: str) -> dict[str, Any] | None:
         snapshot = self.load(name)
         return None if snapshot is None else snapshot.document

@@ -1,0 +1,120 @@
+"""What `push` and `pull` share: the base they write and the order in which files travel."""
+
+from collections.abc import Collection, Mapping
+from typing import Protocol
+
+from mcc.shared.api import CONTENT_ROOT_NOT_WRITABLE, CommandError
+from mcc.storage.application.status import Looked, Part
+from mcc.storage.domain.compare import Base
+from mcc.storage.domain.exclusions import Reason
+
+# The same code of a warning as for the manifests.
+WRITE_NOT_SYNCED = "WRITE_NOT_SYNCED"
+MANIFEST = "project.yaml"
+_LOGS = ("events/", "spend/")
+SECRETS = (Reason.SECRET_CONTENT, Reason.SECRET_NAME)
+# The `video.json` of a video with a file left out: it does not hold the rest of the project.
+WITHHELD = "withheld_reference"
+
+
+class BaseFiles(Protocol):
+    def base(self, unit: str) -> tuple[Base | None, bool]: ...
+
+    def write_base(self, unit: str, base: Base) -> bool:
+        """Replaces it whole; False if it could not be secured on disk."""
+        ...
+
+
+class Book:
+    """The base of a unit while an order runs: only what was verified goes into it."""
+
+    def __init__(self, store: BaseFiles, unit: str, remote: str) -> None:
+        self._store, self._unit, self._remote = store, unit, remote
+        old, _ = store.base(unit)
+        # A base of another remote does not count.
+        self.seen = old if old is not None and old.remote == remote else None
+        self.files = dict(self.seen.files) if self.seen else {}
+        self._stored = dict(self.files)
+        self._revision = old.revision if old else 0
+        self.synced = True
+
+    def record_equal(self, looked: Looked) -> None:
+        """What both sides have with one hash is verified, also after a run that was cut."""
+        differing = {d.path for d in looked.comparison.differences}
+        for path, state in looked.local.items():
+            if path not in differing and looked.remote.get(path) == state:
+                self.files[path] = state
+        self.save()
+
+    def save(self) -> None:
+        if self.files == self._stored:
+            return
+        self._revision += 1
+        try:
+            synced = self._store.write_base(
+                self._unit, Base(self._remote, self._revision, self.files)
+            )
+        except OSError as error:
+            raise not_writable() from error
+        self.synced = self.synced and synced
+        self._stored = dict(self.files)
+
+    def gone(self, parts: tuple[Part, ...], looked: Looked) -> bool:
+        """Whether a folder that the cloud lacks had already been synchronized."""
+        if not looked.absent:
+            return False
+        if looked.base_ignored:
+            return True
+        if self.seen is None:
+            return False
+        # A project is one folder; of what is common, each folder is asked about on its own.
+        return len(parts) == 1 or any(
+            path.startswith(part.prefix)
+            for part in parts
+            if part.folder in looked.absent
+            for path in self.seen.files
+        )
+
+
+def not_writable() -> CommandError:
+    return CommandError(
+        CONTENT_ROOT_NOT_WRITABLE,
+        "No se puede escribir en el almacén: la base, una copia o un archivo.",
+        "Revisa el disco, su espacio libre y los permisos, y repite la orden.",
+    )
+
+
+def rank(path: str) -> int:
+    """History and spend first, then the files, then each `video.json`, then the project."""
+    if path == MANIFEST:
+        return 3
+    if path.startswith(_LOGS):
+        return 0
+    return 2 if path == f"{video_of(path)}/video.json" else 1
+
+
+def video_of(path: str) -> str | None:
+    parts = path.split("/")
+    return "/".join(parts[:2]) if len(parts) > 2 and parts[0] == "videos" else None
+
+
+def held(path: str, pending: Mapping[str, str]) -> bool:
+    """A manifest does not travel without what it speaks of (E06-REQ-03.4, 03.5)."""
+    if path == MANIFEST:
+        return any(reason != WITHHELD for reason in pending.values())
+    video = video_of(path)
+    return (
+        video is not None
+        and path == f"{video}/video.json"
+        and any(video_of(other) == video for other in pending)
+    )
+
+
+def withheld_manifests(plan: Collection[str], withheld: Collection[str]) -> dict[str, str]:
+    """The `video.json` of the plan whose video has a file left out for a key."""
+    videos = {video_of(path) for path in withheld} - {None}
+    return {
+        path: WITHHELD
+        for path in plan
+        if video_of(path) in videos and path == f"{video_of(path)}/video.json"
+    }

@@ -1,6 +1,8 @@
 """The files of the store, read without following any link (E06-REQ-05.2).
 
-The only writes are under `.mcc/`: the base, what is being replaced and the copy to upload.
+Under `.mcc/` it writes the base, what is being replaced, the copy to upload and what has
+been downloaded. `place` is the only write outside: a whole file, never over another that was
+not expected there, with what it replaces copied to `_versions/` first.
 
 Every folder and file is opened relative to the one above with `O_NOFOLLOW`, so that a link
 put there in the meantime is not followed either. Only regular files are read.
@@ -11,20 +13,23 @@ import hashlib
 import json
 import os
 import stat
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Final
 from uuid import uuid4
 
+from mcc.shared.api import add_whole
 from mcc.storage.adapters.outbound.base_models import SyncBaseModel
+from mcc.storage.application.pull import Placed
 from mcc.storage.application.push import Staged
 from mcc.storage.application.status import LocalScan
-from mcc.storage.domain.compare import Base, FileState
+from mcc.storage.domain.compare import Base, FileState, starts_with
 from mcc.storage.domain.exclusions import (
     Reason,
     SecretScan,
     path_exclusion,
+    path_key,
     scans_content,
 )
 
@@ -128,14 +133,139 @@ class LocalTree:
         secret = scan is not None and scan.found()
         return Staged(source, FileState(digest.hexdigest(), size), secret)
 
+    def receive(self, unit: str, path: str, chunks: Iterable[bytes], limit: int) -> Staged:
+        digest, size = hashlib.sha256(), 0
+        scan = SecretScan(path) if scans_content(path) else None
+        name = f"{unit}.{uuid4().hex}"
+        source = str(Path(self._store, ".mcc", "incoming", name))
+        with self._made((".mcc", "incoming")) as folder:
+            handle = os.open(name, _ONLY_NEW, 0o644, dir_fd=folder)
+            try:
+                with os.fdopen(handle, "wb") as copy:
+                    for chunk in chunks:
+                        copy.write(chunk)
+                        digest.update(chunk)
+                        size += len(chunk)
+                        if scan is not None:
+                            scan.feed(chunk)
+                        if size > limit:
+                            break
+                    copy.flush()
+                    os.fsync(copy.fileno())
+            except BaseException:
+                self.discard(source)
+                raise
+        secret = scan is not None and scan.found()
+        return Staged(source, FileState(digest.hexdigest(), size), secret)
+
+    def content(self, source: str, limit: int) -> bytes:
+        content = bytearray()
+        for chunk in self.read(self._staged(source)):
+            content += chunk
+            if len(content) > limit:
+                break
+        return bytes(content)
+
+    def complete_lines(self, source: str) -> bool:
+        return self.ends_line(self._staged(source))
+
+    def continues(self, source: str, previous: FileState) -> bool:
+        return starts_with(self.read(self._staged(source)), previous)
+
+    def place(
+        self,
+        source: str,
+        parts: tuple[str, ...],
+        expected: FileState | None,
+        kept: tuple[str, ...],
+    ) -> Placed:
+        name = parts[-1]
+        try:
+            with self._exact(parts[:-1]) as folder:
+                if _twin(folder, name):
+                    return Placed("name_clash")
+                if expected is None:
+                    # Never over a file, however it got there.
+                    if not add_whole(Path(source), Path(self._store, *parts)):
+                        return Placed("changed_local")
+                else:
+                    handle = os.open(name, _FILE, dir_fd=folder)
+                    try:
+                        before = os.fstat(handle)
+                        if not stat.S_ISREG(before.st_mode):
+                            return Placed("changed_local")
+                        if self._keep(handle, kept) != expected:
+                            return Placed("changed_local")
+                        # The last look, with nothing between it and the rename.
+                        after = os.stat(name, dir_fd=folder, follow_symlinks=False)
+                        if _all_marks(before) != _all_marks(after):
+                            return Placed("changed_local")
+                        with self._folder((".mcc", "incoming")) as incoming:
+                            staged = Path(source).name
+                            os.chmod(staged, stat.S_IMODE(before.st_mode), dir_fd=incoming)
+                            os.replace(staged, name, src_dir_fd=incoming, dst_dir_fd=folder)
+                    finally:
+                        os.close(handle)
+                try:
+                    os.fsync(folder)
+                except OSError:
+                    return Placed(synced=False)
+        except FileNotFoundError:
+            return Placed("changed_local")
+        except OSError as error:
+            if error.errno in (errno.ELOOP, errno.ENOTDIR):
+                return Placed("linked_path")
+            raise
+        except _Changed:
+            return Placed("name_clash")
+        return Placed()
+
+    def _keep(self, handle: int, kept: tuple[str, ...]) -> FileState:
+        """Copies the open file to a new one in `_versions/`, secured before it is replaced."""
+        digest, size = hashlib.sha256(), 0
+        with self._exact(kept[:-1]) as folder:
+            copy = os.open(kept[-1], _ONLY_NEW, 0o644, dir_fd=folder)
+            with os.fdopen(copy, "wb") as file:
+                while chunk := os.read(handle, _CHUNK):
+                    file.write(chunk)
+                    digest.update(chunk)
+                    size += len(chunk)
+                file.flush()
+                os.fsync(file.fileno())
+            # Not replaced unless the copy is secured.
+            _secure(folder)
+        return FileState(digest.hexdigest(), size)
+
+    @contextmanager
+    def _exact(self, parts: tuple[str, ...]) -> Iterator[int]:
+        """As `_made`, refusing a folder that a Mac would take for one spelled otherwise."""
+        handle = os.open(Path(self._store), _FOLDER)
+        try:
+            for part in parts:
+                if _twin(handle, part):
+                    raise _Changed
+                with suppress(FileExistsError):
+                    os.mkdir(part, dir_fd=handle)
+                    _secure(handle)
+                below = os.open(part, _FOLDER, dir_fd=handle)
+                os.close(handle)
+                handle = below
+            yield handle
+        finally:
+            os.close(handle)
+
+    def _staged(self, source: str) -> tuple[str, ...]:
+        return (".mcc", "incoming", Path(source).name)
+
     def discard(self, source: str) -> None:
-        with suppress(FileNotFoundError), self._folder((".mcc", "outgoing")) as folder:
+        folder_name = Path(source).parent.name
+        with suppress(FileNotFoundError), self._folder((".mcc", folder_name)) as folder:
             os.unlink(Path(source).name, dir_fd=folder)
 
-    def sweep(self, unit: str) -> None:
-        """Removes the copies that cut runs of that unit left. Only with its push lock, which
-        an upload still running would be holding."""
-        with suppress(FileNotFoundError), self._folder((".mcc", "outgoing")) as folder:
+    def sweep(self, unit: str, folder_name: str = "outgoing") -> None:
+        """Removes the copies that cut runs of that unit left. Only with its sync lock, which
+        a transfer still running would be holding."""
+        with suppress(FileNotFoundError), self._folder((".mcc", folder_name)) as folder:
             with os.scandir(folder) as entries:
                 names = [entry.name for entry in entries]
             for name in names:
@@ -271,3 +401,23 @@ class LocalTree:
 
 def _marks(status: os.stat_result) -> tuple[int, int, int]:
     return status.st_ino, status.st_size, status.st_mtime_ns
+
+
+def _secure(folder: int) -> None:
+    """Make its new names survive a cut; some mounts cannot, and the files are in place."""
+    try:
+        os.fsync(folder)
+    except OSError as error:
+        if error.errno not in (errno.EINVAL, errno.ENOTSUP):
+            raise
+
+
+def _all_marks(status: os.stat_result) -> tuple[int, int, int, int]:
+    return (*_marks(status), status.st_ctime_ns)
+
+
+def _twin(folder: int, name: str) -> bool:
+    """Whether the folder has a name that a Mac takes for this one, spelled otherwise."""
+    with os.scandir(folder) as entries:
+        names = [entry.name for entry in entries]
+    return name not in names and path_key(name) in map(path_key, names)

@@ -735,7 +735,7 @@ son conflicto. Una voz borrada se informa como borrada aunque haya cambiado en e
 `SYNC_FILE_UNREADABLE` (3), `REVISION_CONFLICT` (5), `TOOL_MISSING` (7), `AUTH_REJECTED` y `PROVIDER_UNAVAILABLE` (8).
 Cada clase de `summary.differences` da `files` y `bytes`, del lado que se copiaría (`pull`, el de la nube); `conflict` y
 `kept_both` dan `local_bytes` y `remote_bytes`. Un `remote_duplicate` con archivo local sale en `differs`.
-Hoy el puerto es `CloudBackend` (`check_type`, `list_files`, `list_folder`, `read`, `upload`); `pull` llega después.
+El puerto es `CloudBackend` (`check_type`, `list_files`, `list_folder`, `read`, `download`, `upload`).
 
 `mcc sync push --project <proyecto> [--execute] [--new-folder]` sube lo que solo cambió en local; sin `--execute` da el
 plan y no escribe nada. `data`: `unit`, `changed` (algo ha cambiado en la nube, también si la orden falla), `plan`
@@ -747,6 +747,15 @@ si hay otros bytes guardados, `kept_in`), `withheld`, `kept_originals`, `not_pus
 archivos que no viajan por parecer llevar una clave. Fallos: `SYNC_NOT_CONFIGURED`, `SYNC_SECRET_FOUND` y
 `CONTENT_ROOT_NOT_WRITABLE` (3), `SYNC_CONFLICT`, `SYNC_REMOTE_ABSENT`, `REVISION_CONFLICT` y `WRITE_LOCKED` (5) y
 `SYNC_VERIFY_FAILED` y `PROVIDER_UNAVAILABLE` (8).
+
+`mcc sync pull --project <proyecto> [--common] [--remote <nombre>:<carpeta>] [--execute]` baja lo que solo cambió en la
+nube; sin `--execute` da el plan y no escribe nada. `--remote` solo se admite si aquí no hay `project.yaml`
+(`ALREADY_EXISTS`, 3) y no va con `--common`. `data`: como en `push`, con `downloaded` en lugar de `uploaded`, `not_pulled`
+en lugar de `not_pushed`, `kept` (por archivo reemplazado, dónde quedó la versión anterior:
+`_versions/<ejecución>/<ruta en el almacén>`) y sin `versions`. `conflicts[].change` puede ser además `own_log` o
+`conflict_copy`. Los motivos de `pending` son `not_attempted`, `held`, `withheld_reference`, `unterminated_line`,
+`changed_local`, `changed_remote`, `secret_content`, `verify_failed`, `name_clash` y `linked_path`. Fallos: los de `push`
+más `MANIFEST_INVALID` y `SCHEMA_TOO_NEW` (3). `push` admite también `--common`.
 
 El remoto por proyecto es `<remote>/projects/<project_id>`. Las carpetas `accounts/` y `shared/` se sincronizan como
 una unidad propia con el identificador reservado `_common`. Las versiones reemplazadas van a

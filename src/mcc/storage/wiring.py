@@ -1,9 +1,10 @@
 """Builds the storage adapters. Only `cli` calls this."""
 
 from collections.abc import Callable, Mapping
-from contextlib import nullcontext
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 
 import typer
@@ -11,6 +12,7 @@ import typer
 from mcc.shared.api import (
     SYNC_NOT_CONFIGURED,
     USAGE_ERROR,
+    Actor,
     CommandError,
     CommandResult,
     HealthCheck,
@@ -24,6 +26,7 @@ from mcc.storage.adapters.outbound.local_tree import LocalTree
 from mcc.storage.adapters.outbound.rclone import RcloneCloud, RcloneTool
 from mcc.storage.application import report
 from mcc.storage.application.health import RcloneConfigCheck, RcloneVersionCheck, RemotesCheck
+from mcc.storage.application.pull import Hooks, PullOrder, cloud_manifest, pull
 from mcc.storage.application.push import Order, push
 from mcc.storage.application.status import (
     COMMON,
@@ -35,16 +38,25 @@ from mcc.storage.application.status import (
     missing_voices,
     project_parts,
 )
+from mcc.storage.domain.compare import Change
 from mcc.workspace.api import (
+    ProjectChange,
     SyncSettings,
+    account_hold,
+    check_incoming,
     configured_store,
+    identify_store,
     inheritable_store_lock,
+    new_sync_site,
+    note_change,
     project_hold,
     project_ids,
     sync_settings,
 )
 
-# Another push of the same project may be copying a render.
+# What `mcc` rewrites or adds to in place.
+_WRITTEN = (".yaml", ".yml", ".json", ".jsonl")
+# Another push or pull of the same project may be copying a render.
 _PUSH_TURN_S = 5.0
 _PAUSE = WarningInfo(
     "PAUSE_IS_LOCAL",
@@ -90,60 +102,147 @@ def sync_commands(env: Mapping[str, str]) -> typer.Typer:
         )
         notes = report.warnings(looked)
         if not common:
-            notes += _project_notes(project_id, settings, cloud, local)
+            notes += _project_notes(settings, cloud, local)
         elif settings.paused:
             notes.append(_PAUSE)
         result = report.report(looked, COMMON if common else project_id, offset, limit)
         return replace(result, warnings=tuple(notes))
 
-    def push_command(
-        project_id: str, execute: bool, new_folder: bool, request_id: str
-    ) -> CommandResult:
+    def configured(project_id: str) -> tuple[SyncSettings, str]:
         settings = sync_settings(project_id)
         if settings.remote is None:
             raise CommandError(
                 SYNC_NOT_CONFIGURED,
-                f"«{project_id}» no tiene nube: no hay adonde subir.",
+                f"«{project_id}» no tiene nube: no hay nada que copiar.",
                 "Conéctalo con `mcc project set-sync`.",
                 details={"project_id": project_id},
             )
+        return settings, settings.remote
+
+    def locked(project_id: str, unit: str, execute: bool) -> AbstractContextManager[int | None]:
+        """One push or pull of a unit at a time on this machine; rclone inherits the lock,
+        so one left running after `mcc` was killed still holds it. A plan takes no turn: it
+        writes nothing, not even a lock."""
+        if not execute:
+            return nullcontext()
+        return inheritable_store_lock(project_id, f"sync/{unit}", timeout=_PUSH_TURN_S)
+
+    def push_command(
+        project_id: str, common: bool, execute: bool, new_folder: bool, request_id: str
+    ) -> CommandResult:
+        settings, remote = configured(project_id)
         tool = RcloneTool(env)
-        cloud = RcloneCloud(tool, settings.remote)
+        cloud = RcloneCloud(tool, remote)
         local = LocalTree(settings.store)
-        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+        unit = COMMON if common else project_id
         order = Order(
-            project_id,
-            project_parts(project_id)[0],
-            settings.remote,
-            settings.include_raw,
+            unit,
+            COMMON_PARTS if common else project_parts(project_id),
+            remote,
+            settings.include_raw and not common,
             execute,
             new_folder,
-            f"{stamp}-{request_id}",
-        )
-        # One push of a project at a time on this machine; rclone inherits the lock, so one
-        # left running after `mcc` was killed still holds it. A plan takes no turn: it
-        # writes nothing, not even a lock.
-        lock = (
-            inheritable_store_lock(project_id, f"sync/{project_id}", timeout=_PUSH_TURN_S)
-            if execute
-            else nullcontext()
+            _run_id(request_id),
         )
         cloud.check_type()
-        with lock as handle:
+        with locked(project_id, unit, execute) as handle:
             if handle is not None:
                 tool.inherit(handle)
             # Looked before anything is copied: a failure here must not hide what was.
-            notes = _project_notes(project_id, settings, cloud, local)
+            notes = _common_notes(settings) if common else _project_notes(settings, cloud, local)
             result = push(order, cloud, local, lambda: project_hold(project_id))
         return replace(result, warnings=(*result.warnings, *notes))
 
-    return sync_app(status, push_command)
+    def pull_command(
+        project_id: str, common: bool, remote: str | None, execute: bool, request_id: str
+    ) -> CommandResult:
+        if common and remote is not None:
+            raise CommandError(
+                USAGE_ERROR,
+                "`--remote` trae un proyecto por primera vez: no va con `--common`.",
+                "Trae antes el proyecto y después lo común.",
+            )
+        first = remote is not None
+        if remote is None:
+            settings, remote = configured(project_id)
+        else:
+            settings = new_sync_site(project_id, remote)
+        tool = RcloneTool(env)
+        cloud = RcloneCloud(tool, remote)
+        local = LocalTree(settings.store)
+        unit = COMMON if common else project_id
+        parts = COMMON_PARTS if common else project_parts(project_id)
+        cloud.check_type()
+        with locked(project_id, unit, execute) as handle:
+            if handle is not None:
+                tool.inherit(handle)
+            include_raw = settings.include_raw and not common
+            notes: list[WarningInfo] = []
+            if first:
+                # What the project says of itself is read from the cloud, and checked.
+                document = check_incoming(
+                    project_id, "project.yaml", cloud_manifest(cloud, parts[0])
+                )
+                assert document is not None
+                include_raw = document["sync"]["include_raw"]
+                if document["sync"]["remote"] != remote:
+                    notes.append(
+                        WarningInfo(
+                            "SYNC_REMOTE_DIFFERS",
+                            "El proyecto tiene anotado otro remoto: en esta máquina, cámbialo "
+                            "con `mcc project set-sync` si aquel no existe.",
+                        )
+                    )
+            order = PullOrder(
+                unit,
+                parts,
+                remote,
+                include_raw,
+                execute,
+                settings.host_id,
+                _run_id(request_id),
+            )
+
+            def turn(path: str) -> AbstractContextManager[None]:
+                pieces = path.split("/")
+                if common and pieces[0] == "accounts" and len(pieces) > 2:
+                    return account_hold(pieces[1])
+                if not common and path.endswith(_WRITTEN):
+                    return project_hold(project_id)
+                return nullcontext()
+
+            def prepare() -> None:
+                identify_store(project_id)
+
+            def record(placed: list[str]) -> tuple[WarningInfo, ...]:
+                # Only in the history of a project that is here.
+                if common or (first and "project.yaml" not in placed):
+                    return ()
+                change = ProjectChange(
+                    "project.sync_pulled",
+                    project_id,
+                    "cloud",
+                    "local",
+                    Actor.AGENT,
+                    request_id,
+                    reason=f"{len(placed)} archivos",
+                )
+                return note_change(project_id, change)
+
+            notes += (
+                _common_notes(settings) if common else _pull_notes(settings, cloud, local, remote)
+            )
+            hooks = Hooks(turn, partial(check_incoming, project_id), prepare, record)
+            result = pull(order, cloud, local, hooks)
+        return replace(result, warnings=(*result.warnings, *notes))
+
+    return sync_app(status, push_command, pull_command)
 
 
 def _project_notes(
-    project_id: str, settings: SyncSettings, cloud: CloudBackend, local: LocalFiles
+    settings: SyncSettings, cloud: CloudBackend, local: LocalFiles
 ) -> list[WarningInfo]:
-    """What an order about one project does not carry to the other machines."""
+    """For `status`: whether a paid voice is on one side only, and the pause."""
     assert settings.remote is not None
     notes = []
     voices = look(
@@ -155,6 +254,34 @@ def _project_notes(
                 "COMMON_NOT_SYNCED",
                 "Hay voces pagadas que solo están en un lado: míralas con "
                 "`mcc sync status --common` antes de pedir una voz.",
+            )
+        )
+    if settings.paused:
+        notes.append(_PAUSE)
+    return notes
+
+
+def _run_id(request_id: str) -> str:
+    return f"{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}-{request_id}"
+
+
+def _common_notes(settings: SyncSettings) -> list[WarningInfo]:
+    return [_PAUSE] if settings.paused else []
+
+
+def _pull_notes(
+    settings: SyncSettings, cloud: CloudBackend, local: LocalFiles, remote: str
+) -> list[WarningInfo]:
+    """How many paid voices are still to be brought (E06-REQ-03.17), and the pause."""
+    notes = []
+    voices = look(VOICE_PARTS, COMMON, cloud=cloud, local=local, remote=remote, include_raw=False)
+    wanted = (Change.PULL, Change.DELETED_LOCAL)
+    if missing := sum(d.change in wanted for d in voices.comparison.differences):
+        notes.append(
+            WarningInfo(
+                "COMMON_NOT_SYNCED",
+                f"Faltan {missing} voces comunes por traer: pedir una voz podría pagarla otra "
+                "vez. Usa antes `mcc sync pull --common`.",
             )
         )
     if settings.paused:

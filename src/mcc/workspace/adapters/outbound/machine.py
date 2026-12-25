@@ -121,6 +121,20 @@ class TomlConfigFile:
 class HostIdFile:
     """`MCC_STATE_DIR/host-id`, written once."""
 
+    def peek(self, state_dir: str) -> str | None:
+        try:
+            found = (Path(state_dir) / HOST_ID_FILE).read_bytes()
+        except FileNotFoundError:
+            return None
+        except OSError as error:
+            raise CommandError(
+                CONFIG_INVALID,
+                "No se puede leer el identificador de esta máquina.",
+                "Revisa los permisos de `MCC_STATE_DIR`.",
+            ) from error
+        identifier = found.decode("utf-8", errors="replace").strip()
+        return identifier if HOST_ID_SHAPE.fullmatch(identifier) else None
+
     def get_or_create(self, state_dir: str) -> tuple[str, bool]:
         folder = Path(state_dir)
         target = folder / HOST_ID_FILE

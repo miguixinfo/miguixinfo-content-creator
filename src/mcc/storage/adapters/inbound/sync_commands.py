@@ -13,7 +13,8 @@ MAX_LIMIT = 1000
 
 def sync_app(
     status: Callable[[str, bool, str | None, int], CommandResult],
-    push: Callable[[str, bool, bool, str], CommandResult],
+    push: Callable[[str, bool, bool, bool, str], CommandResult],
+    pull: Callable[[str, bool, str | None, bool, str], CommandResult],
 ) -> typer.Typer:
     app = typer.Typer(rich_markup_mode=None, help="La copia de un proyecto en la nube.")
 
@@ -41,6 +42,9 @@ def sync_app(
     def push_command(
         context: typer.Context,
         project_id: Annotated[str, typer.Option("--project", help="Proyecto que se sube.")],
+        common: Annotated[
+            bool, typer.Option("--common", help="Sube `accounts/` y `shared/`.")
+        ] = False,
         execute: Annotated[
             bool, typer.Option("--execute", help="Copia; sin ella solo se ve el plan.")
         ] = False,
@@ -50,6 +54,24 @@ def sync_app(
         ] = False,
     ) -> CommandResult:
         """Sube lo que solo cambió aquí. Sin `--execute` enseña el plan y no copia."""
-        return push(project_id, execute, new_folder, context.obj)
+        return push(project_id, common, execute, new_folder, context.obj)
+
+    @app.command("pull")
+    def pull_command(
+        context: typer.Context,
+        project_id: Annotated[str, typer.Option("--project", help="Proyecto que se baja.")],
+        common: Annotated[
+            bool, typer.Option("--common", help="Baja `accounts/` y `shared/`.")
+        ] = False,
+        remote: Annotated[
+            str | None,
+            typer.Option("--remote", help="`<nombre>:<carpeta>`, para traerlo la primera vez."),
+        ] = None,
+        execute: Annotated[
+            bool, typer.Option("--execute", help="Copia; sin ella solo se ve el plan.")
+        ] = False,
+    ) -> CommandResult:
+        """Baja lo que solo cambió en la nube. Sin `--execute` enseña el plan y no copia."""
+        return pull(project_id, common, remote, execute, context.obj)
 
     return app
