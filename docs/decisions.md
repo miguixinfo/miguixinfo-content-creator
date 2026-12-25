@@ -1463,3 +1463,93 @@ con vídeo dentro, y cómo se ve el blanco a 203 nits en la pantalla del Mac.
   - `resolve` sale con 0 aunque queden otros conflictos, en `data.remaining_conflicts`.
   - No hay transacción entre archivos: un fallo a medias sale distinto de 0 con `data.resolved` y queda anotado. Sin
     comprobar contra un rclone real, como el resto de la historia 6.3.
+
+### SP-5 — rclone con cliente propio y Google Drive (2026-12-25)
+
+**Provisional: faltan los 3 GB desde el PC de Miguel y la lectura del día 8.** Lo que sigue está medido desde una sesión de
+nube, contra el Drive real, con archivos sintéticos en `mcc-spike-sp5`. Subidos unos 0,8 GB de los 5 del tope.
+
+**Entorno.** Linux x86_64; rclone 1.76.1 de los releases de GitHub, con el SHA-256 del zip comprobado contra `SHA256SUMS`
+(`76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31`). Remoto `mccdrive`, ámbito `drive.file`, cliente propio.
+La cuenta tiene 5 TB libres. Las opciones son las de `mcc`: `--retries=1 --drive-skip-gdocs --drive-skip-shortcuts`.
+
+**Ida y vuelta y huellas.**
+
+| Desde | Carga | Subir | Bajar | Bytes iguales | Con SHA-256 en `lsjson` |
+|---|---|---|---|---|---|
+| Nube | 1 de 200 MB (`copyto` / `cat`) | 7,4 s | 6,8 s | sí | 1 de 1 |
+| Nube | 60 de 5 MB (`copy`, 4 a la vez) | 15,0 s | 8,9 s | sí | 60 de 60 |
+| PC de Miguel (Fedora 44) | 1 de 2 GB y 200 de 5 MB | pendiente | pendiente | pendiente | pendiente |
+
+La clave es `Hashes.sha256`, como suponía `mcc`. El listado de los 61 archivos tardó 0,7 s.
+
+**Reemplazos, cortes y rarezas.**
+
+| Prueba | Resultado |
+|---|---|
+| `copyto --immutable --backup-dir`, carpeta sin crear | código 0; no crea nada en `_versions/` |
+| `--immutable` sobre un archivo distinto, con y sin `--backup-dir` | código 6; el archivo no cambia |
+| `--ignore-times --backup-dir` sobre un archivo | código 0; el anterior queda en `_versions/` con su nombre; no hay dos con el mismo nombre |
+| Alta matada con `SIGKILL` a la mitad (40 MB) | no se ve nada con el nombre final, ni 8 s después; repetirla funciona |
+| Reemplazo cortado con `SIGKILL` o `SIGTERM` | **el nombre final desaparece** mientras sube y tras el corte; el anterior está entero en `_versions/`; repetirlo funciona |
+| Dos altas simultáneas del mismo nombre, distinto contenido | **las dos dan código 0 y quedan dos archivos con el mismo nombre**, pese a `--immutable` |
+| Reemplazar un nombre repetido con `--backup-dir` | **uno va a `_versions/` y el otro se sobrescribe sin copia** |
+| Carpeta que no existe (`lsjson`, `cat`) y archivo que no existe (`cat`) | código 3 |
+| Nombre repetido en el listado | dos entradas con la misma ruta y distinto `ID` |
+| Acceso directo en el listado | sin las opciones, como un archivo más, con el tamaño y la huella del destino; con `--drive-skip-shortcuts`, no sale |
+| Documento de Google en el listado | sin las opciones, `doc.docx`, tamaño -1 y sin huella; con `--drive-skip-gdocs`, no sale |
+| Archivo creado por otra aplicación en la misma carpeta | **`drive.file` no lo muestra** |
+
+**Errores.**
+
+| Caso | Código | Mensaje | Origen |
+|---|---|---|---|
+| Permiso caducado o retirado | 1 | `couldn't fetch token: invalid_grant` | provocado con un token falso |
+| Token de acceso rechazado | 1 | `Error 401: Request had invalid authentication credentials` | provocado con un token falso |
+| Remoto sin token | 1 | `empty token found` | provocado |
+| Sin red | 1, tras 84 s | `connect: connection refused` | provocado con un proxy que no existe |
+| Sin espacio o límite diario (unos 750 GiB) | sin `--drive-stop-on-upload-limit` no hay código propio; con él, error fatal (7) | `quotaExceeded`, `storageQuotaExceeded` o `User rate limit exceeded.` | documentación y código de rclone 1.76.1, sin provocar |
+
+El código 1 no distingue permiso de red: hay que mirar el mensaje, como ya hace `mcc`.
+
+**`mcc sync` contra Drive.** Con un proyecto inventado y dos almacenes en la misma máquina: `status`, `push`, repetir `push` sin
+cambios, primera bajada, reemplazo con copia en `_versions/` y conflicto (código 5, sin tocar nada) funcionan. Tras matar
+`mcc` con `SIGKILL` en mitad de una subida de 60 MB no quedó rclone vivo ni archivo a medias, y repetir `push` subió solo lo que
+faltaba. Para esta prueba hubo que dejar pasar a rclone las variables del remoto, solo en el programa de prueba.
+
+**Desde la nube, `mcc` no ve el remoto (pendiente, para la historia 5 o un bug propio).** La credencial está solo en las variables
+`RCLONE_CONFIG_MCCDRIVE_TYPE`, `_SCOPE`, `_CLIENT_ID`, `_CLIENT_SECRET` y `_TOKEN` del entorno. rclone renueva el acceso con ellas
+sin escribir ningún archivo. Pero `RcloneTool` las descarta de su entorno:
+
+- `sync status` sale con `SYNC_REMOTE_INVALID`. Hay que dejar pasar solo esas cinco del remoto configurado, no cualquier
+  `RCLONE_*`.
+- `doctor --profile sync` da `rclone-config` por ausente aunque el remoto venga del entorno.
+
+Cualquier proceso de la sesión puede leer esas variables. Con `drive.file` alcanzan solo a lo que creó ese cliente.
+
+**Consecuencias.**
+
+- **AD-12 se mantiene:** `copyto` archivo a archivo, `--immutable` al añadir, `--ignore-times` al reemplazar y `--backup-dir`
+  siempre. Anotar el reemplazo antes de empezar es necesario: el hueco sin nombre final es real.
+- `--immutable` y `--backup-dir` **no** protegen entre dos máquinas que suben a la vez. Hace falta volver a listar después, y no
+  reemplazar nunca un nombre repetido, como ya hace `mcc`. No se ha probado `mcc` con dos `push` simultáneos.
+- **AD-10:** se propone al arquitecto la excepción ya supuesta: rclone lee su credencial de su archivo o de sus variables y `mcc`
+  no la usa ni la muestra.
+- Lo que Miguel suba a mano a la carpeta de Drive no aparecerá en `mcc` (OQ-8).
+- Historia 5: `--drive-stop-on-upload-limit`, para reconocer la cuota, y un límite de espera sin red menor que 84 s.
+
+**Caducidad: el permiso actual no pasará del día 8.** Se emitió el 2026-12-25 hacia las 22:10 (Madrid) con la aplicación en modo
+«Testing», y Google caduca esos permisos a los 7 días: hacia el 2027-01-01. La lectura prevista fallará con `invalid_grant`.
+Para que no caduque hay que publicar la aplicación («Publish app») y **volver a dar el permiso** en el PC y en la nube:
+
+1. Según la documentación de rclone 1.76.1, Google pide antes una página principal y una política de privacidad, y vale una web
+   gratuita de GitHub Pages. La ayuda de Google habla además de un dominio verificado. Sin probar.
+2. Según esa documentación, para uso personal (menos de 100 usuarios) no hace falta la verificación de Google; sale un aviso al dar
+   el permiso.
+3. Hay un modo «Personal» que tampoco pide verificación. Que no tenga vuelta atrás viene de notas sin comprobar: no usarlo sin
+   confirmarlo.
+
+Mientras no se publique, el permiso se renueva a mano cada semana. **La decisión es de Miguel.**
+
+**Pendiente.** Los 3 GB desde el PC, que el PC y la nube vean los mismos archivos, y la lectura del día 8. La carpeta
+`mcc-spike-sp5` la borra Miguel desde Drive cuando acabe la prueba.
