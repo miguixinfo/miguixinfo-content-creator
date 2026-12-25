@@ -229,25 +229,14 @@ def test_nothing_is_ever_deleted_and_other_directions_are_left(cloud: Cloud) -> 
     assert snapshot(cloud.store / "projects") == local
 
 
-@pytest.mark.parametrize(
-    "case", ["changed_both", "log", "deleted_changed", "spelling", "duplicate"]
-)
-def test_any_conflict_copies_nothing_at_all(cloud: Cloud, case: str) -> None:
+@pytest.mark.parametrize("case", ["log", "duplicate"])
+def test_a_conflict_in_the_logs_or_a_repeated_name_copies_nothing(cloud: Cloud, case: str) -> None:
     first_push(cloud)
     for number in range(10):
         cloud.local(f"new-{number}.md", "n")
-    if case == "changed_both":
-        cloud.local("notes.md", "mine")
-        cloud.remote("notes.md", "theirs")
-    elif case == "log":
+    if case == "log":
         cloud.local("spend/202612-h.jsonl", "mine\n")
         cloud.remote("spend/202612-h.jsonl", "theirs, longer\n")
-    elif case == "deleted_changed":
-        there(cloud, "notes.md").unlink()
-        cloud.local("notes.md", "mine")
-    elif case == "spelling":
-        cloud.remote("Extra.md", "x")
-        cloud.local("extra.md", "y")
     else:
         cloud.fake.configure(twice=["notes.md"])
     before = snapshot(cloud.fake.root), base(cloud)
@@ -260,6 +249,31 @@ def test_any_conflict_copies_nothing_at_all(cloud: Cloud, case: str) -> None:
         assert len(pending(document["data"])) >= 9
 
     assert (snapshot(cloud.fake.root), base(cloud)) == before
+
+
+@pytest.mark.parametrize("case", ["changed_both", "deleted_changed", "spelling"])
+def test_a_conflict_outside_the_videos_stays_and_the_rest_travels(cloud: Cloud, case: str) -> None:
+    """E06-REQ-04.2, which replaces E06-REQ-03.11."""
+    first_push(cloud)
+    cloud.local("new.md", "n")
+    if case == "changed_both":
+        cloud.local("notes.md", "mine")
+        cloud.remote("notes.md", "theirs")
+    elif case == "deleted_changed":
+        there(cloud, "notes.md").unlink()
+        cloud.local("notes.md", "mine")
+    else:
+        cloud.remote("Extra.md", "x")
+        cloud.local("extra.md", "y")
+    before = snapshot(cloud.fake.root)
+
+    exit_code, document = push(cloud)
+
+    assert (exit_code, document["error"]["code"]) == (5, "SYNC_CONFLICT")
+    assert document["data"]["conflicts"]
+    assert "new.md" in document["data"]["uploaded"]
+    after = snapshot(cloud.fake.root)
+    assert {path for path in before if before[path] and after[path] != before[path]} == set()
 
 
 def test_a_log_is_only_replaced_by_its_continuation(cloud: Cloud) -> None:

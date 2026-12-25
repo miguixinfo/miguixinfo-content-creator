@@ -28,16 +28,22 @@ from mcc.shared.api import (
     printable,
 )
 from mcc.storage.application.book import (
+    ALL_IN_CONFLICT,
     LINE_UNFINISHED,
     MANIFEST,
+    MANIFEST_WAITS,
+    PARTLY_IN_CONFLICT,
     SECRETS,
     WRITE_NOT_SYNCED,
     BaseFiles,
     Book,
+    freezes,
     held,
     not_writable,
     rank,
+    video_key,
     video_of,
+    waiting_manifests,
     withheld_manifests,
 )
 from mcc.storage.application.push import Staged
@@ -234,6 +240,7 @@ class _Run:
         # The permissions, caps, remote or accounts that this changes, by path.
         self.permissions: dict[str, list[str]] = {}
         self.locked_videos: set[str] = set()
+        self.waiting: dict[str, str] = {}
         comparison = looked.comparison
         self.withheld = sorted(e.path for e in comparison.excluded if e.reason in SECRETS)
         self.plan: list[Difference] = []
@@ -263,6 +270,11 @@ class _Run:
                 self.originals.append(path)
             else:
                 self.plan.append(difference)
+        # A video with a file in conflict waits whole (E06-REQ-04.3).
+        self.conflicting = [p for c in self.conflicts for p in (c["path"], *c["spellings"])]
+        aside = {video_key(p) for p in self.conflicting} - {None}
+        self.set_aside = [d.path for d in self.plan if video_key(d.path) in aside]
+        self.plan = [d for d in self.plan if video_key(d.path) not in aside]
         self.plan.sort(key=lambda d: (rank(d.path), d.path))
         self.book = Book(local, order.unit, order.remote)
 
@@ -270,11 +282,13 @@ class _Run:
         self._refuse()
         local_only = [p for p in self.withheld if p not in self.looked.remote_secrets]
         self.pending |= withheld_manifests([d.path for d in self.plan], local_only)
+        self.waiting = waiting_manifests([d.path for d in self.plan], self.conflicting)
+        self.pending |= self.waiting
         # A key in a file of the cloud: the same outcome as when it is found on arrival.
         self.pending |= dict.fromkeys(self.looked.remote_secrets, "secret_content")
         if not self.order.execute:
             self._preview()
-            return self._result()
+            return self._outcome()
         try:
             self.local.sweep(self.order.unit, "incoming")
             self._check_manifests()
@@ -296,11 +310,14 @@ class _Run:
         self._note()
         reasons = {_kind(reason) for reason in self.pending.values()}
         failure = next((found for reason, found in _FAILURES if reason in reasons), None)
+        # With conflicts the code is theirs (E06-REQ-04.1): a key is told as a warning.
+        if self.conflicts and (failure is None or failure.code == SYNC_SECRET_FOUND):
+            failure = PARTLY_IN_CONFLICT
         if self.order.first and MANIFEST not in self.downloaded:
             raise self._failed(_unfinished_first(failure))
         if failure:
             raise self._failed(failure)
-        return self._result()
+        return self._outcome()
 
     def _preview(self) -> None:
         """For a plan: the same is read into memory, and nothing is written."""
@@ -343,16 +360,18 @@ class _Run:
             and key.endswith(path_key(f"-{host}.jsonl"))
         )
 
-    def _refuse(self) -> None:
-        """Nothing at all is copied over a conflict or from a folder that has gone."""
+    def _outcome(self) -> CommandResult:
+        """The rest is copied, but conflicts are never a success (E06-REQ-04.1, 04.2)."""
         if self.conflicts:
-            raise self._blocked(
-                ErrorInfo(
-                    SYNC_CONFLICT,
-                    "Hay conflictos entre el proyecto y la nube: no se ha copiado nada.",
-                    "Míralos en `data.conflicts` o con `mcc sync status`.",
-                )
-            )
+            raise self._failed(PARTLY_IN_CONFLICT)
+        return self._result()
+
+    def _refuse(self) -> None:
+        """Nothing at all is copied over a conflict in what rules the project, over a name
+        that Drive repeats, or from a folder that has gone."""
+        whole = (Change.REMOTE_DUPLICATE.value, Reason.CONFLICT_COPY.value, "own_log")
+        if freezes(self.conflicting) or any(c["change"] in whole for c in self.conflicts):
+            raise self._blocked(ALL_IN_CONFLICT)
         if not self.looked.absent:
             return
         # A project has nothing to bring from a folder that is not there.
@@ -483,6 +502,7 @@ class _Run:
     def _data(self) -> dict[str, Any]:
         comparison = self.looked.comparison
         planned = {d.path for d in self.plan} | {c["path"] for c in self.conflicts}
+        planned |= set(self.set_aside)
         return {
             "configured": True,
             "unit": self.order.unit,
@@ -502,6 +522,7 @@ class _Run:
             "pending": [{"path": p, "reason": r} for p, r in sorted(self.pending.items())],
             "withheld": [shown_path(path) for path in self.withheld],
             "kept_originals": self.originals,
+            "set_aside": self.set_aside,
             "not_pulled": [
                 {"path": d.path, "change": d.change.value}
                 for d in comparison.differences
@@ -518,6 +539,16 @@ class _Run:
 
     def _warnings(self) -> tuple[WarningInfo, ...]:
         found = warnings(self.looked)
+        if self.waiting and self.pending.get(MANIFEST) == "held":
+            found.append(MANIFEST_WAITS)
+        if self.conflicts and "secret_content" in self.pending.values():
+            found.append(
+                WarningInfo(
+                    "SYNC_SECRET_FOUND",
+                    "Además de los conflictos, algún archivo contiene algo con forma de clave: "
+                    "no se ha copiado. Quita la clave y cámbiala en su servicio.",
+                )
+            )
         if self.permissions:
             found.append(
                 WarningInfo(
@@ -580,6 +611,9 @@ class _Run:
             if data[key]:
                 lines.append(f"{title}:")
                 lines += [f"  {printable(shown_path(i['path']))} ({i[field]})" for i in data[key]]
+        if data["set_aside"]:
+            lines.append("Esperan, su vídeo tiene un conflicto:")
+            lines += [f"  {printable(shown_path(path))}" for path in data["set_aside"]]
         if data["permission_changes"]:
             lines.append("Cambian permisos, topes, remoto o cuentas:")
             lines += [

@@ -1407,3 +1407,22 @@ con vídeo dentro, y cómo se ve el blanco a 203 nits en la pantalla del Mac.
   - **Para el spike 6.1:** `cat` de un archivo grande de Drive dentro del límite de una hora.
   - `push --common` sube `accounts/` y `shared/`; una voz borrada en la nube vuelve como `add`, y al bajar, una borrada aquí.
     Los avisos de `push` y `status` sobre lo común no cambian; el de `pull` cuenta las voces que faltan por traer.
+
+- 2026-12-25 — Historia 6.4, primera PR: los vídeos en conflicto quedan aparte y el resto se copia (pendiente de que el
+  arquitecto confirme lo añadido a contracts-outline.md). `mcc sync resolve` y sus rechazos van en la segunda.
+  - E06-REQ-04.2 sustituye a E06-REQ-03.11: ya no es «con un conflicto no se copia nada».
+  - Un conflicto en un archivo de un vídeo deja aparte ese vídeo entero (`data.set_aside`); lo demás se copia y la orden
+    sale con código 5, también sin `--execute`.
+  - **Lo congelan todo:** un conflicto en `project.yaml` (con base o sin ella), `events/` o `spend/`, `own_log`,
+    `conflict_copy` y un nombre repetido en Drive. **Para la PO:** E06-REQ-04.2 leído a la letra copiaría los vídeos
+    limpios con `project.yaml` en conflicto; se elige lo prudente porque lleva permisos y topes.
+  - **Para el arquitecto, que lo confirme:** mientras cualquier vídeo esté en conflicto, los manifiestos del proyecto
+    (`project.yaml`) también esperan (`held`, aviso `SYNC_MANIFEST_HELD`), en `push` y en `pull`. Sin esto, un
+    `project.yaml` reanudado viajaba sin el archivado del vídeo y otra máquina podía enviar un permiso retirado (INV-6).
+    También esperan sus cambios restrictivos (un tope menor); una pausa o una retirada llegan igual por `events/`.
+  - Un conflicto en otro archivo (una nota, `account.yaml`) solo deja ese archivo; no retiene `project.yaml`. Las reglas
+    de manifiestos retenidos por registros incompletos no cambian.
+  - **Abierto:** `account.yaml` viaja con `--common`, que no mira los conflictos de vídeo de ningún proyecto.
+  - Con conflictos, una clave encontrada en otro archivo no cambia el código 5 (E06-REQ-04.1): sale como aviso
+    `SYNC_SECRET_FOUND`.
+  - Hasta la segunda PR no hay orden para resolver: un conflicto se arregla a mano.
