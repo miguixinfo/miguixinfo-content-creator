@@ -2,19 +2,24 @@
 
 Every impediment is collected, never only the first, and any doubt is one. The history of the
 project is read with the manifests because a simultaneous write from two machines can lose a
-revocation or a pause. Entries are ordered by their instant only, never by file or line; at
-equal instants the entry that denies wins.
+revocation or a pause.
+
+Deny wins. What enables (a grant, a resume, an approval) overrides what denies (a revocation,
+a pause) only if it is later: within one machine by its exact instant, and between machines, or
+when the machine of either is unknown, by more than `CLOCK_SKEW`. A permission dated in the
+future counts for nothing yet; a denial dated in the future counts already.
 """
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
+from mcc.shared.domain.secrets import looks_secret
 from mcc.workspace.domain import permissions
 from mcc.workspace.domain.approval import Approver
-from mcc.workspace.domain.video import CLOCK_SKEW
+from mcc.workspace.domain.video import CLOCK_SKEW, STATUS_EVENTS, VideoStatus
 
 
 class Impediment(StrEnum):
@@ -22,6 +27,7 @@ class Impediment(StrEnum):
     PROJECT_PAUSED = "project_paused"
     PROJECT_ARCHIVED = "project_archived"
     PROJECT_UNREADABLE = "project_unreadable"
+    STORE_UNIDENTIFIED = "store_unidentified"
     HISTORY_UNREADABLE = "history_unreadable"
     HISTORY_FROM_THE_FUTURE = "history_from_the_future"
     ACCOUNT_NOT_LINKED = "account_not_linked"
@@ -53,8 +59,8 @@ class Impediment(StrEnum):
 @dataclass(frozen=True)
 class Blocker:
     code: Impediment
-    # What to look at, such as the file of the history that cannot be read.
-    detail: str | None = None
+    # Who, what and when, or the file to look at. Never a value written in a manifest.
+    detail: str
 
 
 @dataclass(frozen=True)
@@ -63,6 +69,54 @@ class HistoryEvent:
     type: str
     subject_id: str
     to_state: str
+    # None when it is not known, as for what only a manifest says.
+    host_id: str | None = None
+    actor: str | None = None
+    file: str | None = None
+
+
+@dataclass(frozen=True)
+class Moment:
+    at: datetime
+    host_id: str | None
+
+
+def shown_name(name: str) -> str:
+    """A file name is free text: one that looks like a secret is not repeated."""
+    return "(un archivo cuyo nombre no se repite)" if looks_secret(name) else name
+
+
+def described(event: HistoryEvent) -> str:
+    """Who, what and when."""
+    parts = [
+        event.type,
+        f"de {event.actor}" if event.actor else "sin autor conocido",
+        f"en {event.host_id}" if event.host_id else "en una máquina desconocida",
+        f"a las {event.at.isoformat()}",
+    ]
+    text = " ".join(parts)
+    if looks_secret(text):
+        text = f"{event.type} a las {event.at.isoformat()}"
+    return f"{text} ({shown_name(event.file)})" if event.file else text
+
+
+def overrides(enabling: Moment, denying: datetime, denying_host: str | None) -> bool:
+    """Whether what enables is surely later than what denies."""
+    same = enabling.host_id is not None and enabling.host_id == denying_host
+    return enabling.at - denying > (timedelta() if same else CLOCK_SKEW)
+
+
+def recorded_moment(
+    history: "History", type_: str, subject_id: str, at: str, to_state: str
+) -> Moment:
+    """The instant a manifest holds, with the machine that recorded that very change."""
+    instant = datetime.fromisoformat(at)
+    hosts = {
+        e.host_id
+        for e in history.events
+        if (e.type, e.subject_id, e.to_state, e.at) == (type_, subject_id, to_state, instant)
+    }
+    return Moment(instant, hosts.pop() if len(hosts) == 1 else None)
 
 
 @dataclass(frozen=True)
@@ -101,40 +155,100 @@ class SendPermission:
 
 def history_impediments(history: History, project_id: str, now: datetime) -> list[Blocker]:
     """INV-6.6 and the state of the project as any machine recorded it."""
-    found = [Blocker(Impediment.HISTORY_UNREADABLE, name) for name in history.unreadable]
-    if any(event.at > now + CLOCK_SKEW for event in history.events):
-        found.append(Blocker(Impediment.HISTORY_FROM_THE_FUTURE))
+    found = [
+        Blocker(Impediment.HISTORY_UNREADABLE, shown_name(name)) for name in history.unreadable
+    ]
+    found += [
+        Blocker(Impediment.HISTORY_FROM_THE_FUTURE, described(event))
+        for event in history.events
+        if event.at > now + CLOCK_SKEW
+    ]
     own = [e for e in history.events if e.subject_id == project_id]
     # Archiving has no way back. A pause stands unless a later entry resumes.
-    if any(e.type == "project.archived" for e in own):
-        found.append(Blocker(Impediment.PROJECT_ARCHIVED))
-    paused = [e.at for e in own if e.type == "project.paused"]
-    resumed = [e.at for e in own if e.type == "project.resumed"]
-    if paused and (not resumed or max(paused) >= max(resumed)):
-        found.append(Blocker(Impediment.PROJECT_PAUSED))
+    found += [
+        Blocker(Impediment.PROJECT_ARCHIVED, described(e))
+        for e in own
+        if e.type == "project.archived"
+    ]
+    resumed = [Moment(e.at, e.host_id) for e in own if e.type == "project.resumed" and e.at <= now]
+    found += [
+        Blocker(Impediment.PROJECT_PAUSED, described(pause))
+        for pause in own
+        if pause.type == "project.paused"
+        and not any(overrides(resume, pause.at, pause.host_id) for resume in resumed)
+    ]
     return found
 
 
-def revocations(project: Mapping[str, Any], history: History, account_id: str) -> list[datetime]:
+def revocations(
+    project: Mapping[str, Any], history: History, account_id: str
+) -> list[HistoryEvent]:
     """When a permission of the account was taken back, by the manifest or by any machine.
 
     An entry that a new grant replaced is not a revocation: both carry the same instant.
     """
     found = [
-        e.at
+        e
         for e in history.events
         if e.type == "authorization.revoked" and e.subject_id == account_id
     ]
+    # The history says which machine did it: the manifest adds only what it lacks.
+    recorded = {e.at for e in found}
     own = [e for e in project["authorizations"] if e["account_id"] == account_id]
     for number, entry in enumerate(own):
         revoked, after = entry["revoked_at"], own[number + 1 : number + 2]
-        if revoked is not None and not (after and after[0]["granted_at"] == revoked):
-            found.append(datetime.fromisoformat(revoked))
+        if revoked is None or (after and after[0]["granted_at"] == revoked):
+            continue
+        at = datetime.fromisoformat(revoked)
+        if at not in recorded:
+            found.append(
+                HistoryEvent(at, "authorization.revoked", account_id, "none", file="project.yaml")
+            )
     return found
 
 
-def is_voided(revoked: Sequence[datetime], approved_at: str) -> bool:
-    return any(at >= datetime.fromisoformat(approved_at) for at in revoked)
+def _voiding(moment: Moment, revoked: Sequence[HistoryEvent]) -> list[HistoryEvent]:
+    return [r for r in revoked if not overrides(moment, r.at, r.host_id)]
+
+
+def approval_revocations(
+    project: Mapping[str, Any],
+    history: History,
+    video_id: str,
+    approval: Mapping[str, Any],
+    accounts: Sequence[str],
+) -> list[HistoryEvent]:
+    """The revocations that void the approval: those of the accounts given, and those of the
+    account whose grant gave it, which also void it when that grant predates them."""
+    approved = recorded_moment(
+        history,
+        STATUS_EVENTS[VideoStatus.APPROVED],
+        video_id,
+        approval["approved_at"],
+        VideoStatus.APPROVED,
+    )
+    reference = approval.get("authorization")
+    found: list[HistoryEvent] = []
+    if reference is not None:
+        giver = reference["account_id"]
+        accounts = [*accounts, giver]
+        own = [e for e in project["authorizations"] if e["account_id"] == giver]
+        for entry in own[reference["number"] - 1 : reference["number"]]:
+            granted = _granted_moment(history, entry)
+            found += _voiding(granted, revocations(project, history, giver))
+    for account_id in dict.fromkeys(accounts):
+        found += _voiding(approved, revocations(project, history, account_id))
+    return list(dict.fromkeys(found))
+
+
+def _granted_moment(history: History, entry: Mapping[str, Any]) -> Moment:
+    return recorded_moment(
+        history,
+        "authorization.granted",
+        entry["account_id"],
+        entry["granted_at"],
+        permissions.described([entry]),
+    )
 
 
 def standing_impediments(
@@ -142,25 +256,32 @@ def standing_impediments(
     history: History,
     account_id: str,
     video_format: str | None,
+    now: datetime,
 ) -> list[Blocker]:
     """INV-6.4 and 6.5 for an approval that rests on a standing authorization."""
     covering = permissions.covering(project, account_id, video_format)
     if not covering or any(e["mode"] != permissions.Mode.STANDING for e in covering):
-        return [Blocker(Impediment.NO_STANDING_AUTHORIZATION)]
+        detail = f"project.yaml no tiene una autorización permanente de «{account_id}» vigente"
+        return [Blocker(Impediment.NO_STANDING_AUTHORIZATION, detail)]
     found = []
     revoked = revocations(project, history, account_id)
     for entry in covering:
-        if is_voided(revoked, entry["granted_at"]):
-            found.append(Blocker(Impediment.AUTHORIZATION_REVOKED))
-        granted = datetime.fromisoformat(entry["granted_at"])
-        if any(
-            e.type == "authorization.granted"
-            and e.subject_id == account_id
-            and e.at >= granted
-            and e.to_state != permissions.described([entry])
+        granted = _granted_moment(history, entry)
+        if granted.at > now:
+            detail = f"la autorización está fechada en el futuro: {entry['granted_at']}"
+            found.append(Blocker(Impediment.NO_STANDING_AUTHORIZATION, detail))
+        found += [
+            Blocker(Impediment.AUTHORIZATION_REVOKED, described(r))
+            for r in _voiding(granted, revoked)
+        ]
+        found += [
+            Blocker(Impediment.AUTHORIZATION_SUPERSEDED, described(e))
             for e in history.events
-        ):
-            found.append(Blocker(Impediment.AUTHORIZATION_SUPERSEDED))
+            if e.type == "authorization.granted"
+            and e.subject_id == account_id
+            and e.to_state != permissions.described([entry])
+            and not overrides(granted, e.at, e.host_id)
+        ]
     return found
 
 

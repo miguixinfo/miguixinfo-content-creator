@@ -126,6 +126,9 @@ class JsonPublications:
                     "Actualiza mcc en esta máquina.",
                     details={"path": path, "field": "schema_version"},
                 )
+            # `true` and `1.0` equal 1, and are not it.
+            if isinstance(document, dict) and type(version) is not int:
+                raise _invalid(path, "`schema_version` no es un número entero")
             PublicationModel.model_validate(document)
         except ValidationError as error:
             first = error.errors(include_url=False, include_input=False)[0]

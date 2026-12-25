@@ -1,6 +1,7 @@
 """A publication: one video for one account, and its states (AD-9, INV-7)."""
 
 import math
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
@@ -60,6 +61,30 @@ def may_have_gone_out(publication: Mapping[str, Any]) -> bool:
     )
 
 
+_ZWJ: Final = "\u200d"
+# What may stand between an emoji and the joiner: the emoji style and the skin tones.
+_EMOJI_MODIFIERS: Final = "\ufe0f" + "".join(map(chr, range(0x1F3FB, 0x1F400)))
+
+
+def _is_emoji(char: str) -> bool:
+    # U+2194, the head shaking sideways, is the one joined sign that is not a symbol "other".
+    return unicodedata.category(char) == "So" or char == "\u2194"
+
+
+def _is_visible(text: str) -> bool:
+    """No control, format or direction characters, except the joiner of an emoji sequence.
+    A space that does not break is written by any phone."""
+    for number, char in enumerate(text):
+        if char == _ZWJ:
+            before = text[:number].rstrip(_EMOJI_MODIFIERS)
+            after = text[number + 1 : number + 2]
+            if not (before and _is_emoji(before[-1]) and after and _is_emoji(after)):
+                return False
+        elif not (char.isprintable() or char in "\n\t\u00a0"):
+            return False
+    return True
+
+
 @dataclass(frozen=True)
 class Draft:
     """What a draft order says. A new draft replaces the whole text and options."""
@@ -78,7 +103,7 @@ class Draft:
             if len(text) > TEXT_LIMIT:
                 return field, f"pasa de {TEXT_LIMIT} caracteres"
             # Also refuses the halves of a pair, which UTF-8 cannot hold.
-            if not all(char.isprintable() or char in "\n\t" for char in text):
+            if not _is_visible(text):
                 return field, "tiene caracteres de control o que no se ven"
             if looks_secret(text):
                 return field, "parece contener una credencial"

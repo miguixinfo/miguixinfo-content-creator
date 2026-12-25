@@ -288,7 +288,10 @@ def test_a_revoked_authorization_stays_with_its_date(machine: Machine) -> None:
     assert datetime.fromisoformat(authorization["revoked_at"]).utcoffset() is not None
     assert authorization["source"] == "msg-1"
     assert publishing_approval("uno", "insta").required is True
-    assert machine.ok(*REVOKE)["data"]["changed"] is False
+    before = shown(machine)
+    # Repeating it records it again: the manifest stays, the history says it (story 5.3).
+    assert machine.ok(*REVOKE)["data"]["changed"] is True
+    assert shown(machine) == before
 
 
 def test_the_last_decision_replaces_the_one_in_force(machine: Machine) -> None:
@@ -311,7 +314,7 @@ def test_every_change_of_permissions_adds_one_event(machine: Machine) -> None:
     machine.ok(*BUDGET, *LIMITS)
     machine.ok(*BUDGET, "--daily", "0", "--monthly", "2.5", "--source", "msg-5")
     machine.ok(*REVOKE)
-    # Nothing new, no line.
+    # A revocation is always recorded, also with nothing in force; the rest, only if new.
     machine.ok(*REVOKE)
     machine.ok(*BUDGET, "--daily", "0", "--monthly", "2.5", "--source", "msg-5")
 
@@ -324,6 +327,7 @@ def test_every_change_of_permissions_adds_one_event(machine: Machine) -> None:
         ("budget.approved", "agent", "msg-2", "elevenlabs:credits", "none", "1000/15000"),
         ("budget.approved", "agent", "msg-5", "elevenlabs:credits", "1000/15000", "0/2.5"),
         ("authorization.revoked", "agent", "msg-3", "insta", "standing:*", "none"),
+        ("authorization.revoked", "agent", "msg-3", "insta", "none", "none"),
     ]
 
 
@@ -533,7 +537,7 @@ def test_an_authorization_covers_only_its_account(machine: Machine) -> None:
     assert publishing_approval("uno", "insta").required is False
     assert publishing_approval("uno", "tube").required is True
     revoke_tube = ("project", "authorize", "uno", "tube", "--revoke", "--source", "m")
-    assert machine.ok(*revoke_tube)["data"]["changed"] is False
+    assert machine.ok(*revoke_tube)["data"]["changed"] is True
     assert publishing_approval("uno", "insta").required is False
 
 

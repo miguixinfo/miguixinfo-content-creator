@@ -42,7 +42,7 @@ from mcc.workspace.application.videos import (
 from mcc.workspace.domain import approval as rules
 from mcc.workspace.domain import permissions
 from mcc.workspace.domain.project import STORE_FILE, SendBlock, send_block
-from mcc.workspace.domain.send_permission import History, is_voided, revocations
+from mcc.workspace.domain.send_permission import History, approval_revocations
 from mcc.workspace.domain.video import (
     RENDER_REGISTERED,
     STATUS_EVENTS,
@@ -289,7 +289,8 @@ class Approvals:
                 "approval": approval,
                 "decisions": [*video.get("decisions", []), entry],
             }
-            return Change(document, STATUS_EVENTS[status], video["status"], status, granted)
+            event = STATUS_EVENTS[status]
+            return Change(document, event, video["status"], status, granted, at=at)
 
         data, warnings, before = self.videos.change(order, video_id, decide)
         if order.dry_run:
@@ -307,9 +308,10 @@ class Approvals:
         if video["status"] != VideoStatus.APPROVED:
             return False
         history = self.history(reading.manifests.project(order.project_id).path(""))
-        return any(
-            is_voided(revocations(project, history, account_id), video["approval"]["approved_at"])
-            for account_id in project["accounts"]
+        return bool(
+            approval_revocations(
+                project, history, video["id"], video["approval"], project["accounts"]
+            )
         )
 
     def reject(self, order: Order, video_id: str, reason: str) -> CommandResult:

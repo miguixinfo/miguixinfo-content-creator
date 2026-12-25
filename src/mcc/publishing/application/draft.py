@@ -44,6 +44,7 @@ _STOPS: tuple[_Stop, ...] = (
         MANIFEST_INVALID,
         (
             Impediment.PROJECT_UNREADABLE,
+            Impediment.STORE_UNIDENTIFIED,
             Impediment.HISTORY_UNREADABLE,
             Impediment.HISTORY_FROM_THE_FUTURE,
             Impediment.ACCOUNT_UNREADABLE,

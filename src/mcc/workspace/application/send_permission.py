@@ -16,7 +16,7 @@ from mcc.workspace.application.projects import Manifests
 from mcc.workspace.application.videos import find, require_video_id
 from mcc.workspace.domain import approval as approvals
 from mcc.workspace.domain import send_permission as rules
-from mcc.workspace.domain.project import STORE_FILE, send_block
+from mcc.workspace.domain.project import STORE_FILE, SendBlock, send_block
 from mcc.workspace.domain.send_permission import Blocker, History, Impediment, SendPermission
 from mcc.workspace.domain.video import VideoStatus
 
@@ -68,14 +68,14 @@ class SendPermissions:
                 hashed = self.approvals.files.digest(first.folder, render["path"])
                 sha256, path = hashed.sha256, hashed.path
             except CommandError as error:
-                found.append(
-                    Blocker(_FILE_IMPEDIMENTS.get(error.code, Impediment.RENDER_UNREADABLE))
-                )
+                code = _FILE_IMPEDIMENTS.get(error.code, Impediment.RENDER_UNREADABLE)
+                found.append(Blocker(code, error.message))
         # What video_approval says, so that this answer is never the more permissive one.
         try:
             refusal = self.approvals.approval(project_id, video_id).reason
             if refusal is not None:
-                found.append(Blocker(Impediment(refusal.value)))
+                detail = f"`video_approval` responde {refusal.value}"
+                found.append(Blocker(Impediment(refusal.value), detail))
         except CommandError as error:
             found.append(Blocker(Impediment.VIDEO_UNREADABLE, error.message))
         # Read again: whatever changed while the file was hashed counts.
@@ -84,9 +84,10 @@ class SendPermissions:
         except CommandError as error:
             return SendPermission((Blocker(Impediment.PROJECT_UNREADABLE, error.message),))
         if now.version != first.version:
-            found.append(Blocker(Impediment.STATE_CHANGED))
+            detail = "algo cambió mientras se comprobaba: repite la orden"
+            found.append(Blocker(Impediment.STATE_CHANGED, detail))
         found += now.failures
-        found += self._judge(now, project_id, account_id)
+        found += self._judge(now, project_id, video_id, account_id)
 
         video = now.video
         verified = None
@@ -95,13 +96,16 @@ class SendPermissions:
             render = approvals.current_final(video["renders"])
             if approval is not None and render is not None and sha256 is not None:
                 if sha256 != approval["sha256"] or sha256 != render["sha256"]:
-                    found.append(Blocker(Impediment.RENDER_CHANGED))
+                    detail = f"{render['path']} no tiene la huella aprobada"
+                    found.append(Blocker(Impediment.RENDER_CHANGED, detail))
                 elif approval["render_id"] == render["render_id"]:
                     verified = render
             if render is None:
-                found.append(Blocker(Impediment.RENDER_MISSING))
+                detail = "el vídeo no tiene render final"
+                found.append(Blocker(Impediment.RENDER_MISSING, detail))
             elif control is None or not _passed(control, now.folder, render):
-                found.append(Blocker(Impediment.QUALITY_NOT_PASSED))
+                detail = f"no consta el control de calidad de {render['render_id']}"
+                found.append(Blocker(Impediment.QUALITY_NOT_PASSED, detail))
         found = list(dict.fromkeys(found))
         approval = None if video is None else video["approval"]
         return SendPermission(
@@ -116,11 +120,14 @@ class SendPermissions:
     def _read(self, project_id: str, video_id: str, account_id: str) -> _Reading:
         projects = self.approvals.videos.projects
         manifests, _ = projects.open_project(project_id, writes=False)
-        manifests.root().read(STORE_FILE)
+        identified = manifests.root().read(STORE_FILE) is not None
         store = manifests.project(project_id)
         snapshot = projects.snapshot(store, project_id)
         history = self.history(store.path(""))
         failures: list[Blocker] = []
+        if not identified:
+            detail = f"falta {STORE_FILE} en el almacén"
+            failures.append(Blocker(Impediment.STORE_UNIDENTIFIED, detail))
         video, folder, account, seen = None, "", None, None
         try:
             found, loaded = find(manifests, project_id, video_id, snapshot.document["kind"])
@@ -146,35 +153,38 @@ class SendPermissions:
             version,
         )
 
-    def _judge(self, reading: _Reading, project_id: str, account_id: str) -> list[Blocker]:
-        project, history = reading.project, reading.history
+    def _judge(
+        self, reading: _Reading, project_id: str, video_id: str, account_id: str
+    ) -> list[Blocker]:
+        project, history, now = reading.project, reading.history, self.now()
         found = []
         if block := send_block(project["status"], reading.manifests.paused()):
-            found.append(Blocker(Impediment(block.value)))
-        found += rules.history_impediments(history, project_id, self.now())
-        linked = account_id in project["accounts"]
-        if not linked:
-            found.append(Blocker(Impediment.ACCOUNT_NOT_LINKED))
+            where = "project.yaml"
+            if block == SendBlock.STORE_PAUSED:
+                where = "el archivo PAUSE del almacén"
+            found.append(Blocker(Impediment(block.value), f"{block.value} según {where}"))
+        found += rules.history_impediments(history, project_id, now)
+        if account_id not in project["accounts"]:
+            detail = f"project.yaml no asocia «{account_id}»"
+            found.append(Blocker(Impediment.ACCOUNT_NOT_LINKED, detail))
         if (account := reading.account) is not None:
-            if not account["publishing"]["enabled"]:
-                found.append(Blocker(Impediment.ACCOUNT_DISABLED))
-            if account["credential_status"] == "invalid":
-                found.append(Blocker(Impediment.CREDENTIAL_INVALID))
-            if not is_timezone(account["timezone"]):
-                found.append(Blocker(Impediment.TIMEZONE_INVALID))
-            # YouTube has its own rules, which arrive with story 9.
-            if account["platform"] != "instagram":
-                found.append(Blocker(Impediment.PLATFORM_UNSUPPORTED))
+            found += _account_impediments(account, account_id)
         video = reading.video
         if video is None:
             return found
         if approvals.may_be_published(video):
-            found.append(Blocker(Impediment.ALREADY_PUBLISHED))
+            detail = "`legacy.publication` del vídeo: salió, o pudo salir, antes"
+            found.append(Blocker(Impediment.ALREADY_PUBLISHED, detail))
         if video["status"] != VideoStatus.APPROVED:
-            found.append(Blocker(Impediment.NOT_APPROVED))
+            detail = f"el vídeo está en {video['status']}"
+            found.append(Blocker(Impediment.NOT_APPROVED, detail))
         approval = video["approval"]
         if approval is None:
-            return [*found, Blocker(Impediment.APPROVAL_MISSING)]
+            detail = "el vídeo no guarda ninguna aprobación"
+            return [*found, Blocker(Impediment.APPROVAL_MISSING, detail)]
+        by = f"aprobación de {approval['approved_by']} a las {approval['approved_at']}"
+        if datetime.fromisoformat(approval["approved_at"]) > now:
+            found.append(Blocker(Impediment.NOT_APPROVED, f"{by}, fechada en el futuro"))
         render = approvals.current_final(video["renders"])
         seen = (approval["render_id"], approval["sha256"])
         if (
@@ -182,18 +192,39 @@ class SendPermissions:
             or seen != (render["render_id"], render["sha256"])
             or not approvals.is_recorded(video)
         ):
-            found.append(Blocker(Impediment.APPROVAL_MISMATCH))
-        # The account whose word approved it: the target for Miguel's, else the grant's.
-        giver = account_id
+            detail = f"la {by} no es la del render final o no consta en `decisions`"
+            found.append(Blocker(Impediment.APPROVAL_MISMATCH, detail))
         if not rules.is_owner(approval):
-            reference = approval.get("authorization")
-            if reference is None:
-                return [*found, Blocker(Impediment.NO_STANDING_AUTHORIZATION)]
-            giver = reference["account_id"]
-            found += rules.standing_impediments(project, history, account_id, format_of(video))
-        if rules.is_voided(rules.revocations(project, history, giver), approval["approved_at"]):
-            found.append(Blocker(Impediment.APPROVAL_REVOKED))
+            if approval.get("authorization") is None:
+                detail = f"la {by} no dice qué autorización la dio"
+                return [*found, Blocker(Impediment.NO_STANDING_AUTHORIZATION, detail)]
+            found += rules.standing_impediments(project, history, account_id, format_of(video), now)
+        # The target account and, for a standing approval, the one whose grant gave it.
+        found += [
+            Blocker(Impediment.APPROVAL_REVOKED, f"{rules.described(r)}, contra la {by}")
+            for r in rules.approval_revocations(project, history, video_id, approval, [account_id])
+        ]
         return found
+
+
+def _account_impediments(account: Mapping[str, Any], account_id: str) -> list[Blocker]:
+    where = f"account.yaml de «{account_id}»"
+    checks = (
+        (
+            not account["publishing"]["enabled"],
+            Impediment.ACCOUNT_DISABLED,
+            "publishing.enabled",
+        ),
+        (
+            account["credential_status"] == "invalid",
+            Impediment.CREDENTIAL_INVALID,
+            "credential_status",
+        ),
+        (not is_timezone(account["timezone"]), Impediment.TIMEZONE_INVALID, "timezone"),
+        # YouTube has its own rules, which arrive with story 9.
+        (account["platform"] != "instagram", Impediment.PLATFORM_UNSUPPORTED, "platform"),
+    )
+    return [Blocker(code, f"{field} en {where}") for failed, code, field in checks if failed]
 
 
 def _passed(control: RenderControl, folder: str, render: Mapping[str, Any]) -> bool:

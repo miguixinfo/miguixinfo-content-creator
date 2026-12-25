@@ -142,6 +142,8 @@ class PermissionChange:
     subject_id: str
     before: str
     after: str
+    # The instant the manifest holds: the event says the same, so they can be told apart.
+    at: str
 
 
 def _in_force(entries: Sequence[Mapping[str, Any]], account_id: str) -> list[Mapping[str, Any]]:
@@ -188,7 +190,7 @@ def grant(
     document = dict(project) | {"authorizations": [*_revoked(entries, account_id, at), entry]}
     after = described([entry])
     return PermissionChange(
-        document, "authorization.granted", account_id, described(current), after
+        document, "authorization.granted", account_id, described(current), after, at
     )
 
 
@@ -199,7 +201,15 @@ def revoke(project: Mapping[str, Any], account_id: str, at: str) -> PermissionCh
         return None
     document = dict(project) | {"authorizations": _revoked(entries, account_id, at)}
     return PermissionChange(
-        document, "authorization.revoked", account_id, described(current), "none"
+        document, "authorization.revoked", account_id, described(current), "none", at
+    )
+
+
+def withdrawal(project: Mapping[str, Any], account_id: str, at: str) -> PermissionChange:
+    """What `--revoke` records. Also with nothing in force here: another machine or an earlier
+    approval may hold a permission, so the history must say that it was taken back."""
+    return revoke(project, account_id, at) or PermissionChange(
+        dict(project), "authorization.revoked", account_id, "none", "none", at
     )
 
 
@@ -239,6 +249,7 @@ def set_budget(
         f"{provider}:{unit}",
         before,
         f"{entry['daily']}/{entry['monthly']}",
+        at,
     )
 
 

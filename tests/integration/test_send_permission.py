@@ -294,7 +294,7 @@ def test_a_revocation_before_the_approval_or_of_another_account_voids_nothing(
     video_id, _ = ready(machine)
     record(
         machine,
-        line("authorization.revoked", "insta", later(-1, approved_at(machine))),
+        line("authorization.revoked", "insta", later(-301, approved_at(machine))),
         line("authorization.revoked", "otra", later(30)),
     )
 
@@ -388,7 +388,9 @@ def test_the_clock_that_judges_the_history_is_the_one_given(machine: Machine) ->
     past = datetime.now(UTC) - timedelta(days=1)
     record(machine, line("project.resumed", "uno", later()))
 
-    assert ask(video_id, now=lambda: past).codes == {I.HISTORY_FROM_THE_FUTURE}
+    answer = ask(video_id, now=lambda: past)
+
+    assert I.HISTORY_FROM_THE_FUTURE in answer.codes
 
 
 def test_a_pause_while_the_file_is_hashed_is_not_missed(
@@ -404,3 +406,164 @@ def test_a_pause_while_the_file_is_hashed_is_not_missed(
     monkeypatch.setattr(render_files.FileRenders, "digest", late)
 
     assert ask(video_id).codes >= {I.STATE_CHANGED, I.STORE_PAUSED}
+
+
+def approve_at(m: Machine, at: str) -> None:
+    """As if the machine that approved had this time on its clock."""
+    path = videos.manifest(m)
+    video = videos.read(path)
+    video["approval"]["approved_at"] = video["decisions"][-1]["at"] = at
+    path.write_text(json.dumps(video))
+
+
+def test_a_fast_clock_does_not_beat_a_pause(machine: Machine) -> None:
+    video_id, _ = ready(machine)
+    machine.ok("project", "pause", "uno")
+    project_file(machine, lambda p: p.update(status="active"))
+    record(machine, line("project.resumed", "uno", later(240)))
+
+    assert ask(video_id).codes == {I.PROJECT_PAUSED}
+
+
+def test_a_fast_clock_does_not_beat_a_revocation(machine: Machine) -> None:
+    video_id = standing(machine)
+    ahead = later(240)
+    project_file(machine, lambda p: p["authorizations"][-1].update(granted_at=ahead))
+    approve_at(machine, ahead)
+    path = videos.manifest(machine)
+    video = videos.read(path)
+    for entry in (video["approval"], video["decisions"][-1]):
+        entry["authorization"]["granted_at"] = ahead
+    path.write_text(json.dumps(video))
+    # Nothing is revoked: a permission of the future is simply not there yet.
+    assert ask(video_id).codes == {I.NOT_APPROVED, I.NO_STANDING_AUTHORIZATION}
+
+    record(machine, line("authorization.revoked", "insta", later(30)))
+
+    assert ask(video_id).codes >= {I.APPROVAL_REVOKED, I.AUTHORIZATION_REVOKED}
+
+
+REVOKE = ("project", "authorize", "uno", "insta", "--revoke", "--source", "msg-r")
+
+
+def test_revoking_with_nothing_in_force_is_recorded_and_voids(machine: Machine) -> None:
+    video_id, _ = ready(machine)
+    manifest = (machine.folder() / "project.yaml").read_bytes()
+
+    assert machine.ok(*REVOKE, "--dry-run")["data"]["changed"] is False
+    assert not [e for e in machine.events() if e["type"] == "authorization.revoked"]
+    assert machine.ok(*REVOKE)["data"]["changed"] is True
+
+    assert (machine.folder() / "project.yaml").read_bytes() == manifest
+    assert machine.events()[-1]["type"] == "authorization.revoked"
+    assert ask(video_id).codes == {I.APPROVAL_REVOKED}
+    # A stale manifest arrives with a grant given before the revocation.
+    stale: dict[str, Any] = {
+        "account_id": "insta",
+        "mode": "standing",
+        "scope": ["*"],
+        "source": "old",
+    }
+    stale |= {"granted_by": "owner", "granted_at": later(-3600), "revoked_at": None}
+    project_file(machine, lambda p: p.update(authorizations=[stale]))
+    assert ask(video_id).codes == {I.APPROVAL_REVOKED}
+    videos.put(machine, "review")
+    machine.ok(*approvals.approve(video_id, render_of(machine), by="standing"))
+    assert ask(video_id).codes >= {I.AUTHORIZATION_REVOKED}
+
+
+def test_a_revocation_that_cannot_be_recorded_fails(machine: Machine) -> None:
+    ready(machine)
+    _history_is_a_file(machine)
+
+    videos.refused(machine, 3, "CONTENT_ROOT_NOT_WRITABLE", *REVOKE)
+
+
+def render_of(m: Machine) -> str:
+    return str(videos.read(videos.manifest(m))["renders"][-1]["render_id"])
+
+
+@pytest.mark.parametrize("revoked", ["insta", "otra"], ids=["target", "giver"])
+def test_revoking_target_or_giver_voids_an_approval_through_another_account(
+    machine: Machine, revoked: str
+) -> None:
+    video_id, render_id = approvals.reviewed(machine)
+    for account_id in ("otra", "insta"):
+        permissions.account(machine, account_id)
+        permissions.enable(machine, account_id)
+        machine.ok("project", "add-account", "uno", account_id)
+    authorize = ("project", "authorize", "uno", "otra", "--mode", "standing", "--source", "g")
+    machine.ok(*authorize)
+    machine.ok(*approvals.approve(video_id, render_id, by="standing"))
+    authorize = ("project", "authorize", "uno", "insta", "--mode", "standing", "--source", "t")
+    machine.ok(*authorize)
+    assert ask(video_id).allowed
+
+    record(machine, line("authorization.revoked", revoked, later(30)))
+
+    assert I.APPROVAL_REVOKED in ask(video_id).codes
+
+
+def test_a_standing_authorization_does_not_approve_again_a_voided_video(
+    machine: Machine,
+) -> None:
+    video_id = standing(machine)
+    record(machine, line("authorization.revoked", "insta", later(-3600)))
+    approve_at(machine, later(-7200))
+    again = approvals.approve(video_id, render_of(machine), by="standing")
+
+    videos.refused(machine, 5, "INVALID_TRANSITION", *again)
+
+
+def test_on_one_machine_the_exact_order_holds(machine: Machine) -> None:
+    video_id, render_id = ready(machine)
+    machine.ok(*REVOKE)
+    events = machine.folder() / "events"
+    for file in events.iterdir():
+        # The revocation happened a few seconds before the approval that follows.
+        rows = [json.loads(row) for row in file.read_text().splitlines()]
+        for row in rows:
+            if row["type"] == "authorization.revoked":
+                row["at"] = later(-3)
+        file.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    approve_at(machine, later(-30))
+    assert ask(video_id).codes == {I.APPROVAL_REVOKED}
+
+    machine.ok(*approvals.approve(video_id, render_id, "--source", "msg-9"))
+
+    assert ask(video_id).allowed
+
+
+@pytest.mark.parametrize("case", ["paused", "superseded", "revoked", "future"])
+def test_an_impediment_says_who_what_and_when(machine: Machine, case: str) -> None:
+    video_id = standing(machine)
+    at = later(3600 if case == "future" else 30)
+    type_, subject, code = {
+        "paused": ("project.paused", "uno", I.PROJECT_PAUSED),
+        "superseded": ("authorization.granted", "insta", I.AUTHORIZATION_SUPERSEDED),
+        "revoked": ("authorization.revoked", "insta", I.AUTHORIZATION_REVOKED),
+        "future": ("project.resumed", "uno", I.HISTORY_FROM_THE_FUTURE),
+    }[case]
+    record(machine, line(type_, subject, at, "per_video:*"))
+
+    answer = ask(video_id)
+
+    assert all(blocker.detail for blocker in answer.impediments)
+    details = [b.detail for b in answer.impediments if b.code == code]
+    at = datetime.fromisoformat(at).isoformat()
+    for part in (type_, "owner", "mac", at, "events/20260101-mac.jsonl"):
+        assert part in details[0]
+
+
+@pytest.mark.parametrize("damage", ["missing", "broken"])
+def test_a_store_without_its_manifest_is_an_impediment(machine: Machine, damage: str) -> None:
+    video_id, _ = ready(machine)
+    (machine.store / "store.json").unlink()
+    if damage == "broken":
+        (machine.store / "store.json").write_text("{")
+
+    answer = ask(video_id)
+
+    expected = I.STORE_UNIDENTIFIED if damage == "missing" else I.PROJECT_UNREADABLE
+    assert expected in answer.codes
+    assert answer.path is None

@@ -921,27 +921,47 @@ largas y contenedores distintos (otra versión de Chrome puede dar otros fotogra
   Miguel confirmen** los códigos `PUBLICATION_INVALID` (3), `PUBLICATION_NOT_FOUND` (4, sin uso hasta la entrega
   (c)), `ALREADY_PUBLISHED` y `DUPLICATE_CONTENT` (5), y los campos `imported` y `source` de la publicación.
   - `mcc.workspace.api.send_permission` devuelve todos los impedimentos; ante la duda, uno más. No escribe.
-  - Orden entre máquinas: solo cuenta `at` (al segundo), nunca el archivo ni la línea. A igual instante gana lo que
-    niega: retirada sobre concesión y aprobación, pausa sobre reanudación. Un `project.archived` no tiene vuelta.
-    Una entrada del historial más de 5 minutos en el futuro invalida el permiso. No se corrigen relojes: una máquina
-    atrasada puede hacer que su pausa pierda contra una reanudación anterior de otra.
+  - **Ante la duda gana lo que niega.** Lo que habilita (concesión, reanudación, aprobación) solo vence a lo que
+    niega (retirada, pausa) si es posterior: dentro de una máquina (`host_id`), por el instante exacto; entre
+    máquinas, o si no consta la máquina de alguno, por más de 5 minutos (`CLOCK_SKEW`). A igual instante gana lo que
+    niega. La máquina de una aprobación o concesión es la del evento del historial con su mismo instante, y por eso
+    `video approve`, `authorize` y `add-account` anotan en el evento la misma hora que en el manifiesto. Lo que
+    habilita y está fechado en el futuro no cuenta mientras lo esté; lo que niega cuenta ya. Un `project.archived`
+    no tiene vuelta. Una entrada del historial más de 5 minutos en el futuro invalida el permiso.
+  - Consecuencias: una reanudación desde otra máquina en los 5 minutos siguientes a la pausa no vale (hay que pausar
+    y reanudar pasado ese margen); una concesión distinta hecha desde otra máquina menos de 5 minutos antes deja
+    la nueva como sustituida (hay que volver a conceder).
+  - **Abierto, para Miguel:** un reloj equivocado en más de 5 minutos todavía puede hacer que una habilitación
+    antigua parezca posterior a lo que niega; y una habilitación escrita con fecha futura empieza a valer cuando
+    llega esa hora, si es más de 5 minutos posterior a lo que niega. No se corrigen relojes.
   - Se lee todo archivo de `events/`, también las copias en conflicto. Uno vacío, sin salto de línea final o con una
     línea que no sea un evento niega el permiso hasta que se arregle a mano.
   - Una concesión posterior y distinta que conste en el historial y no en `project.yaml` también niega.
   - Las autorizaciones no caducan: no hay campo para ello, y una entrada con un campo desconocido invalida el
     manifiesto.
   - Retirar anula la aprobación por vídeo anterior. Para que Miguel pueda volver a aprobar, `video approve --by owner`
-    admite ahora un vídeo `approved` cuya aprobación esté anulada así; en lo demás no cambia. Límite: sin ninguna
-    autorización vigente, `authorize --revoke` no anota nada, así que no retira una aprobación por vídeo.
+    admite ahora un vídeo `approved` cuya aprobación esté anulada así; en lo demás no cambia. Anula la retirada de la
+    cuenta de destino y la de la cuenta cuya autorización dio la aprobación.
+  - `authorize --revoke` anota siempre `authorization.revoked`, aunque no haya nada vigente (`project.yaml` no
+    cambia y `data.changed` es `true` porque se ha escrito el evento). Repetirlo anota otro. Si no se puede anotar
+    y no había nada que cambiar en el manifiesto, falla (`CONTENT_ROOT_NOT_WRITABLE`).
+  - **Abierto, para Miguel:** `video approve --by owner` escrito después de una retirada vuelve a habilitar el vídeo
+    sin autorización nueva, como permite la historia.
   - «Calidad superada» es que `renders/vNNN.json` del render aprobado diga que es un final con perfil, con su
     identificador y su huella. No se vuelve a componer. **Pendiente de la PO, antes del relevo:** los vídeos
     importados y los de material real no tienen ese archivo y hoy no pueden salir (`quality_not_passed`).
   - `publish draft` exige un vídeo aprobado cuyo archivo sea el aprobado, y guarda `render_id` y `sha256`. Lo que
     solo impide enviar (pausa, cuenta apagada, calidad, autorización) no lo impide y sale en `data.blocks`.
     Redactar de nuevo sustituye texto y opciones. Admite texto vacío y por encima de los límites de Instagram, que se
-    comprueban al programar; rechaza más de 10.000 caracteres, caracteres de control y lo que parezca una credencial.
+    comprueban al programar; rechaza más de 10.000 caracteres, caracteres de control, de formato o de dirección y lo que parezca una credencial. El unificador U+200D solo dentro
+    de una secuencia de emojis; el espacio de no separación se admite.
   - `draft` ya rechaza el archivo que salió o pudo salir por la misma cuenta en cualquier proyecto
     (`DUPLICATE_CONTENT`). La confirmación para otra cuenta llega con `schedule`. No ve las publicaciones antiguas
     sin importar ni las copias en conflicto de `publications/`.
   - La publicación se escribe solo si el archivo sigue como se leyó (o sigue sin existir). El publicador debe subir
     bytes verificados contra `sha256`, nunca reabrir la ruta sin comprobarlos.
+  - Falta de `store.json` o archivo ilegible: impide el permiso.
+  - Pendiente, sin construir: redactar de nuevo una publicación `failed` conserva los intentos antiguos con su
+    `remote_handle` (lo decide la historia 5.4); una clave de credencial con caracteres homógrafos o de ancho
+    completo pasa el detector; en una máquina recién sincronizada se admite un `events/` vacío; las banderas de
+    subdivisión (secuencias de etiquetas) se rechazan en los textos.

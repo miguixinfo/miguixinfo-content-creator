@@ -123,7 +123,10 @@ def test_a_file_that_says_something_odd_is_not_understood(changes: dict[str, obj
 @pytest.mark.parametrize(
     ("content", "code"),
     [
-        ('{"caption": "a", "caption": "b"}', "MANIFEST_INVALID"),
+        # Complete, so that only the repeated key is wrong.
+        (json.dumps(publication())[:-1] + ', "caption": "b"}', "MANIFEST_INVALID"),
+        (json.dumps(publication(schema_version=True)), "MANIFEST_INVALID"),
+        (json.dumps(publication(schema_version=1.0)), "MANIFEST_INVALID"),
         ("[]", "MANIFEST_INVALID"),
         ('{"schema_version": 2}', "SCHEMA_TOO_NEW"),
     ],

@@ -68,13 +68,13 @@ def read_history(folder: str) -> History:
     for file in files:
         digest.update(f"{file.name}\0{file.content!r}\0".encode("utf-8", "backslashreplace"))
         try:
-            events += _events(file.content)
+            events += _events(f"{EVENTS}/{file.name}", file.content)
         except (ValueError, ValidationError, RecursionError, OverflowError):
             unreadable.append(f"{EVENTS}/{file.name}")
     return History(tuple(events), tuple(unreadable), digest.hexdigest())
 
 
-def _events(content: bytes | None) -> list[HistoryEvent]:
+def _events(name: str, content: bytes | None) -> list[HistoryEvent]:
     # Every line ends with its newline: one without it, or an empty file, was cut.
     if content is None or not content.endswith(b"\n"):
         raise ValueError("not whole")
@@ -82,5 +82,15 @@ def _events(content: bytes | None) -> list[HistoryEvent]:
     for line in content[:-1].decode("utf-8").split("\n"):
         model = EventModel.model_validate(from_json(line))
         at = datetime.fromisoformat(model.at)
-        found.append(HistoryEvent(at, model.type, model.subject_id, model.to_state))
+        found.append(
+            HistoryEvent(
+                at,
+                model.type,
+                model.subject_id,
+                model.to_state,
+                model.host_id,
+                model.actor,
+                name,
+            )
+        )
     return found
