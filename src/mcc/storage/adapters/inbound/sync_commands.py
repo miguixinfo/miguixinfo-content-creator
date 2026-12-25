@@ -6,6 +6,7 @@ from typing import Annotated
 import typer
 
 from mcc.shared.api import CommandResult
+from mcc.storage.domain.compare import Side
 
 DEFAULT_LIMIT = 200
 MAX_LIMIT = 1000
@@ -15,6 +16,9 @@ def sync_app(
     status: Callable[[str, bool, str | None, int], CommandResult],
     push: Callable[[str, bool, bool, bool, str], CommandResult],
     pull: Callable[[str, bool, str | None, bool, str], CommandResult],
+    resolve: Callable[
+        [str, bool, str, str | None, str | None, bool, str | None, str], CommandResult
+    ],
 ) -> typer.Typer:
     app = typer.Typer(rich_markup_mode=None, help="La copia de un proyecto en la nube.")
 
@@ -73,5 +77,30 @@ def sync_app(
     ) -> CommandResult:
         """Baja lo que solo cambió en la nube. Sin `--execute` enseña el plan y no copia."""
         return pull(project_id, common, remote, execute, context.obj)
+
+    @app.command("resolve")
+    def resolve_command(
+        context: typer.Context,
+        path: Annotated[str, typer.Argument(help="Archivo en conflicto o carpeta del vídeo.")],
+        project_id: Annotated[str, typer.Option("--project", help="Proyecto del conflicto.")],
+        common: Annotated[
+            bool, typer.Option("--common", help="Un conflicto de `accounts/` o `shared/`.")
+        ] = False,
+        keep: Annotated[
+            Side | None, typer.Option("--keep", help="La versión que queda en los dos lados.")
+        ] = None,
+        plan_id: Annotated[
+            str | None, typer.Option("--plan", help="`data.plan.plan_id` de lo que se ha visto.")
+        ] = None,
+        execute: Annotated[
+            bool, typer.Option("--execute", help="Aplica; sin ella solo se ven las versiones.")
+        ] = False,
+        source: Annotated[
+            str | None, typer.Option("--source", help="Mensaje de Miguel que lo autoriza.")
+        ] = None,
+    ) -> CommandResult:
+        """Enseña las dos versiones y, con `--keep` y `--execute`, deja la elegida."""
+        chosen = None if keep is None else keep.value
+        return resolve(project_id, common, path, chosen, plan_id, execute, source, context.obj)
 
     return app

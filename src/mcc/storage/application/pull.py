@@ -261,9 +261,9 @@ class _Run:
                 self._conflict(difference, change.value)
             elif change is not Change.PULL and not restored:
                 continue
-            elif _unexpected(path):
+            elif unexpected(path):
                 self._conflict(difference, "unexpected_file")
-            elif difference.local and self._own_log(path):
+            elif difference.local and own_log(path, order.host_id):
                 self._conflict(difference, "own_log")
             # An original that is here is never replaced (INV-4).
             elif difference.local and path_key(path).startswith("library/raw/"):
@@ -350,14 +350,6 @@ class _Run:
     def _conflict(self, difference: Difference, change: str) -> None:
         self.conflicts.append(
             {"path": difference.path, "change": change, "spellings": list(difference.spellings)}
-        )
-
-    def _own_log(self, path: str) -> bool:
-        key, host = path_key(path), self.order.host_id
-        return (
-            host is not None
-            and key.startswith(_OWN_LOGS)
-            and key.endswith(path_key(f"-{host}.jsonl"))
         )
 
     def _outcome(self) -> CommandResult:
@@ -651,7 +643,17 @@ class _Run:
         )
 
 
-def _unexpected(path: str) -> bool:
+def own_log(path: str, host_id: str | None) -> bool:
+    """Whether it is a log that this machine writes on its own: it is never replaced."""
+    key = path_key(path)
+    return (
+        host_id is not None
+        and key.startswith(_OWN_LOGS)
+        and key.endswith(path_key(f"-{host_id}.jsonl"))
+    )
+
+
+def unexpected(path: str) -> bool:
     """A file that `mcc` does not write where it matters: a log or a manifest misspelled."""
     key = path_key(path)
     if key.startswith(_OWN_LOGS):

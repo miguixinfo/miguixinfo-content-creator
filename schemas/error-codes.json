@@ -243,6 +243,9 @@
     },
     "SYNC_SECRET_FOUND": {
       "exit_code": 3
+    },
+    "RESOLVE_REFUSED": {
+      "exit_code": 5
     }
   }
 }
