@@ -6,6 +6,7 @@ from typing import Protocol
 from mcc.shared.api import (
     CONTENT_ROOT_NOT_WRITABLE,
     REVISION_CONFLICT,
+    SYNC_CONFLICT,
     CommandError,
     ErrorInfo,
 )
@@ -28,6 +29,21 @@ LINE_UNFINISHED = ErrorInfo(
     "Espera a que termine lo que los está escribiendo y repite la orden. Si sigue igual, una "
     "línea se quedó cortada: revisa ese archivo.",
     retryable=True,
+)
+
+
+_CONFLICT_HINT = "Míralos en `data.conflicts` o con `mcc sync status`."
+ALL_IN_CONFLICT = ErrorInfo(
+    SYNC_CONFLICT,
+    "Hay un conflicto en el proyecto, su historial o su gasto, o un nombre repetido en la nube: "
+    "no se ha copiado nada.",
+    _CONFLICT_HINT,
+)
+PARTLY_IN_CONFLICT = ErrorInfo(
+    SYNC_CONFLICT,
+    "Hay conflictos entre el proyecto y la nube: no se tocan, ni el resto de sus vídeos. "
+    "Lo demás sí se copia con `--execute`.",
+    _CONFLICT_HINT,
 )
 
 
@@ -120,6 +136,18 @@ def is_manifest(path: str) -> bool:
     if len(parts) == 3:
         return (parts[0], parts[2]) in (("videos", "video.json"), ("accounts", "account.yaml"))
     return len(parts) == 4 and (parts[0], parts[2]) == ("videos", "publications")
+
+
+def freezes(paths: Collection[str]) -> bool:
+    """Whether a conflict in one of them stops the whole copy: without the history, the spend
+    or the permissions of the project, nothing else can be trusted to travel."""
+    keys = {path_key(path) for path in paths}
+    return any(key == MANIFEST or f"{key}/".startswith(_LOGS) for key in keys)
+
+
+def video_key(path: str) -> str | None:
+    """The folder of the video that the path is in, as a Mac tells folders apart."""
+    return video_of(path_key(path))
 
 
 def held(path: str, pending: Mapping[str, str], withheld: Collection[str] = ()) -> bool:

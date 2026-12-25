@@ -25,13 +25,17 @@ from mcc.shared.api import (
     printable,
 )
 from mcc.storage.application.book import (
+    ALL_IN_CONFLICT,
     LINE_UNFINISHED,
+    PARTLY_IN_CONFLICT,
     SECRETS,
     WRITE_NOT_SYNCED,
     Book,
+    freezes,
     held,
     not_writable,
     rank,
+    video_key,
     withheld_manifests,
 )
 from mcc.storage.application.report import warnings
@@ -178,6 +182,11 @@ class _Run:
         self.altered = False
         self.withheld = sorted(e.path for e in looked.comparison.excluded if e.reason in SECRETS)
         self.plan: list[Difference] = []
+        self.conflicts = [d for d in looked.comparison.differences if d.change in _CONFLICTS]
+        # A video with a file in conflict waits whole (E06-REQ-04.3).
+        self.conflicting = [p for d in self.conflicts for p in (d.path, *d.spellings)]
+        aside = {video_key(p) for p in self.conflicting} - {None}
+        self.set_aside: list[str] = []
         for difference in looked.comparison.differences:
             # A paid voice is copied back also if it was deleted (E06-REQ-03.16).
             restored = (
@@ -190,6 +199,8 @@ class _Run:
             # An original in the cloud is never replaced (INV-4).
             if difference.remote and path_key(difference.path).startswith("library/raw/"):
                 self.kept.append(difference.path)
+            elif video_key(difference.path) in aside:
+                self.set_aside.append(difference.path)
             else:
                 self.plan.append(difference)
         self.plan.sort(key=lambda d: (rank(d.path), d.path))
@@ -206,7 +217,7 @@ class _Run:
                 self.pending[difference.path] = "unterminated_line"
         self.pending |= withheld_manifests([d.path for d in self.plan], self.withheld)
         if not self.order.execute:
-            return self._result()
+            return self._outcome()
         try:
             self.local.sweep(self.order.unit)
             self._record_equal()
@@ -225,19 +236,21 @@ class _Run:
         for reasons, failure in _FAILURES:
             if set(reasons) & set(self.pending.values()):
                 raise self._failed(failure)
+        return self._outcome()
+
+    def _outcome(self) -> CommandResult:
+        """The rest is copied, but conflicts are never a success (E06-REQ-04.1, 04.2)."""
+        if self.conflicts:
+            raise self._failed(PARTLY_IN_CONFLICT)
         return self._result()
 
     def _refuse(self) -> None:
-        """Nothing at all is copied over a conflict or into a folder that has gone."""
-        differences = self.looked.comparison.differences
-        if any(d.change in _CONFLICTS for d in differences):
-            raise self._blocked(
-                ErrorInfo(
-                    SYNC_CONFLICT,
-                    "Hay conflictos entre el proyecto y la nube: no se ha copiado nada.",
-                    "Míralos en `data.conflicts` o con `mcc sync status`.",
-                )
-            )
+        """Nothing at all is copied over a conflict in what rules the project, over a name
+        that Drive repeats, or into a folder that has gone."""
+        if freezes(self.conflicting) or any(
+            d.change is Change.REMOTE_DUPLICATE for d in self.conflicts
+        ):
+            raise self._blocked(ALL_IN_CONFLICT)
         if not self.looked.absent:
             return
         if self.book.gone(self.order.parts, self.looked):
@@ -422,6 +435,7 @@ class _Run:
             ],
             "withheld": [shown_path(path) for path in self.withheld],
             "kept_originals": self.kept,
+            "set_aside": self.set_aside,
             "not_pushed": others,
             "conflicts": conflicts,
             "excluded": [{"path": e.path, "reason": e.reason.value} for e in comparison.excluded],
@@ -489,6 +503,9 @@ class _Run:
                     kept = item.get("kept_in")
                     where = f", guardado en {printable(shown_path(kept))}" if kept else ""
                     lines.append(f"  {printable(shown_path(item['path']))} ({item[field]}{where})")
+        if data["set_aside"]:
+            lines.append("Esperan, su vídeo tiene un conflicto:")
+            lines += [f"  {printable(shown_path(path))}" for path in data["set_aside"]]
         if data["withheld"]:
             lines.append("No viajan, parecen llevar una clave:")
             lines += [f"  {printable(path)}" for path in data["withheld"]]
@@ -509,12 +526,13 @@ class _Run:
     def _failed(self, error: ErrorInfo) -> CommandError:
         data = self._data()
         data["warnings"] = [{"code": w.code, "message": w.message} for w in self._warnings()]
+        paths = [item["path"] for item in (*data["pending"], *data["conflicts"])]
         return CommandError(
             error.code,
             error.message,
             error.hint,
             retryable=error.retryable,
-            details={"paths": [item["path"] for item in data["pending"]][:20]},
+            details={"paths": paths[:20]},
             data=data,
             text=self._text(),
         )

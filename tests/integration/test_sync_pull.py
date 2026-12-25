@@ -212,22 +212,14 @@ def test_an_invalid_manifest_of_the_cloud_copies_nothing(cloud: Cloud, case: str
     assert snapshot(cloud.store / "projects") == before
 
 
-@pytest.mark.parametrize("case", ["both", "log", "deleted", "spelling", "own_log", "copy"])
-def test_any_conflict_copies_nothing(cloud: Cloud, case: str) -> None:
+@pytest.mark.parametrize("case", ["log", "own_log", "copy"])
+def test_a_conflict_in_the_logs_copies_nothing(cloud: Cloud, case: str) -> None:
     synced(cloud)
     for number in range(3):
         cloud.remote(f"new-{number}.md", "new")
-    if case == "both":
-        cloud.local("notes.md", "mine")
-        there(cloud, "notes.md").write_bytes(b"theirs")
-    elif case == "log":
+    if case == "log":
         cloud.local("spend/202612-x.jsonl", "mine\n")
         cloud.remote("spend/202612-x.jsonl", "theirs\nlonger\n")
-    elif case == "deleted":
-        here(cloud, "notes.md").unlink()
-        there(cloud, "notes.md").write_bytes(b"theirs")
-    elif case == "spelling":
-        cloud.remote("Notes.md", "one")
     elif case == "own_log":
         (event,) = here(cloud, "events").iterdir()
         line = event.read_bytes()
@@ -243,6 +235,31 @@ def test_any_conflict_copies_nothing(cloud: Cloud, case: str) -> None:
 
     after = snapshot(cloud.store)
     assert after == before, set(after.items()) ^ set(before.items())
+
+
+@pytest.mark.parametrize("case", ["both", "deleted", "spelling"])
+def test_a_conflict_outside_the_videos_stays_and_the_rest_arrives(cloud: Cloud, case: str) -> None:
+    """E06-REQ-04.2, which replaces E06-REQ-03.11."""
+    synced(cloud)
+    cloud.remote("new.md", "new")
+    if case == "both":
+        cloud.local("notes.md", "mine")
+        there(cloud, "notes.md").write_bytes(b"theirs")
+    elif case == "deleted":
+        here(cloud, "notes.md").unlink()
+        there(cloud, "notes.md").write_bytes(b"theirs")
+    else:
+        cloud.remote("Notes.md", "one")
+    before = project_files(cloud.store)
+
+    data = failed(cloud, "SYNC_CONFLICT")
+
+    assert data["conflicts"] and data["downloaded"] == ["new.md"]
+    after = project_files(cloud.store)
+    # The history gains the note of what arrived.
+    assert {p: after[p] for p in before if not p.startswith("events/")} == {
+        p: digest for p, digest in before.items() if not p.startswith("events/")
+    }
 
 
 def test_a_repeated_name_of_drive_is_a_conflict(cloud: Cloud) -> None:

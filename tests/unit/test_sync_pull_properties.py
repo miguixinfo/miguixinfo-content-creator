@@ -220,7 +220,13 @@ def test_conflicts_never_lose_or_repeat_a_line(
             except CommandError as error:
                 assert error.code in ("SYNC_CONFLICT", "REVISION_CONFLICT")
                 conflicts += error.code == "SYNC_CONFLICT"
-                assert machine.files() == before
+                after = machine.files()
+                if error.code != "SYNC_CONFLICT":
+                    assert after == before
+                else:
+                    assert error.data is not None
+                    for item in error.data["conflicts"]:
+                        assert after.get(item["path"]) == before.get(item["path"])
         for place in machines:
             files = place.files()
             for name, content in files.items():
