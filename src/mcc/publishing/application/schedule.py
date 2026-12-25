@@ -17,6 +17,7 @@ from mcc.publishing.application.checks import (
     identity_twin,
     permission_stop,
     same_file_elsewhere,
+    unidentified_send,
 )
 from mcc.publishing.application.draft import Codec, Order, Stop, require_video_manifests
 from mcc.publishing.domain.publication import (
@@ -245,6 +246,14 @@ class Scheduling:
                 "Una de las dos es una copia: retira o corrige la que sobre.",
                 details={"publication_id": publication["publication_id"]},
             )
+        if (unknown := unidentified_send(publication, others)) is not None:
+            raise CommandError(
+                DUPLICATE_CONTENT,
+                "No consta qué archivo tiene un envío de esta cuenta: podría ser este.",
+                "Recupera el archivo o su huella y repite la importación, o que Miguel lo "
+                "confirme en `owner_confirmation` de esa publicación.",
+                details={"publication_id": unknown["publication_id"]},
+            )
         duplicate, unconfirmed = same_file_elsewhere(project_id, publication, others, source)
         if duplicate is not None:
             raise CommandError(
@@ -310,7 +319,11 @@ class Unscheduling:
 
 def _require_approved_render(permission: SendPermission, publication: Mapping[str, Any]) -> None:
     approved = (permission.render_id, permission.sha256)
-    if approved != (publication["render_id"], publication["sha256"]):
+    # An imported draft of a file that is gone names none: it matches nothing.
+    if publication["sha256"] is None or approved != (
+        publication["render_id"],
+        publication["sha256"],
+    ):
         raise CommandError(
             RENDER_CHANGED,
             "La publicación es de otro render que el aprobado.",

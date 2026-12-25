@@ -75,7 +75,7 @@ class Files:
         before = self.render(*ids)
         self._require(before, publication)
         try:
-            media: MediaFacts | None = _facts(self.probe(before.path))
+            media: MediaFacts | None = measured(self.probe(before.path))
         except VideoUnreadable:
             media = None
         self._require(self.render(*ids), publication)
@@ -94,7 +94,7 @@ class Files:
             )
 
 
-def _facts(probe: Probe) -> MediaFacts:
+def measured(probe: Probe) -> MediaFacts:
     video = probe.video
     return MediaFacts(
         probe.size_bytes,
@@ -131,6 +131,26 @@ def identity_twin(
     )
 
 
+def unidentified_send(
+    publication: Mapping[str, Any], others: Sequence[Stored]
+) -> Mapping[str, Any] | None:
+    """A send of the account whose file is unknown: any file could be that one (INV-7).
+
+    Only Miguel clears it, with `owner_confirmation` on that publication.
+    """
+    return next(
+        (
+            other
+            for _, other in others
+            if other["account_id"] == publication["account_id"]
+            and may_have_gone_out(other)
+            and other["sha256"] is None
+            and not other.get("owner_confirmation")
+        ),
+        None,
+    )
+
+
 def same_file_elsewhere(
     project_id: str,
     publication: Mapping[str, Any],
@@ -147,7 +167,8 @@ def same_file_elsewhere(
     scheduled = publication["status"] == Status.SCHEDULED
     duplicate = unconfirmed = None
     for where, other in others:
-        if other["sha256"] != publication["sha256"]:
+        # Two that name no file are not of the same one.
+        if other["sha256"] is None or other["sha256"] != publication["sha256"]:
             continue
         gone = may_have_gone_out(other)
         if not gone and _is_itself(project_id, publication, where, other):

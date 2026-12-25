@@ -62,8 +62,10 @@ class PublicationModel(_Model):
     video_id: Text
     account_id: Text
     status: Literal["draft", "scheduled", "publishing", "published", "failed", "measured"]
-    render_id: Text
-    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    # Null only where the old system no longer has the file: in an imported send, or in the
+    # draft the import wrote for a pending one.
+    render_id: Text | None
+    sha256: str | None = Field(pattern=r"^[0-9a-f]{64}$")
     caption: str | None
     title: str | None
     privacy: Literal["public", "unlisted", "private"] | None
@@ -79,6 +81,12 @@ class PublicationModel(_Model):
     published_at: Instant | None
     # Brought from the old system, already sent: only then may text and times be unknown.
     imported: bool
+    # Imported and only the day of `published_at` is known: its time of day means nothing.
+    time_unknown: bool = False
+    # What the import last wrote on a pending one; if it no longer matches, `mcc` changed it.
+    legacy_digest: str | None = None
+    # Written by hand: the message where Miguel accepts that the file of this send is unknown.
+    owner_confirmation: Text | None = None
 
     @model_validator(mode="after")
     def complete_for_its_status(self) -> "PublicationModel":
@@ -87,6 +95,10 @@ class PublicationModel(_Model):
             if not sent:
                 raise ValueError("una publicación importada ya se envió")
             return self
+        unsendable = self.status == "draft" and self.legacy_digest is not None
+        unsendable = unsendable and self.render_id is None and self.sha256 is None
+        if not unsendable and (self.render_id is None or self.sha256 is None):
+            raise ValueError("falta `render_id` o `sha256`")
         if self.caption is None:
             raise ValueError("falta `caption`")
         if self.status != "draft" and self.scheduled_at is None:

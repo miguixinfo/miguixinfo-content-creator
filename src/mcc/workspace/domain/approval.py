@@ -3,6 +3,7 @@
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 from pathlib import PurePosixPath
 from typing import Any, Final
@@ -123,6 +124,79 @@ def may_be_published(video: Mapping[str, Any]) -> bool:
     """
     legacy = video.get("legacy")
     return legacy is not None and legacy.get("publication") not in ("none", "queued")
+
+
+def legacy_account(project_id: str) -> str:
+    """The account that the videos adopted from the old system came from."""
+    return f"instagram-{project_id}"
+
+
+_STATUSES: Final = ("draft", "scheduled", "publishing", "published", "failed", "measured")
+_OUTCOMES: Final = ("pending", "published", "rejected", "unknown")
+
+
+def is_readable_publication(found: object) -> bool:
+    """Whether every field that decides if it went out has the type it must have."""
+    if not isinstance(found, dict) or found.get("schema_version") != 1:
+        return False
+    texts = ("sha256", "post_id", "url", "published_at")
+    if found.get("status") not in _STATUSES or not all(
+        n in found and isinstance(found[n], str | None) for n in texts
+    ):
+        return False
+    attempts = found.get("attempts")
+    return isinstance(attempts, list) and all(
+        isinstance(a, dict)
+        and a.get("outcome") in _OUTCOMES
+        and isinstance(a.get("host_id"), str)
+        and _is_instant(a.get("started_at"))
+        and (a.get("commit_started_at") is None or _is_instant(a.get("commit_started_at")))
+        for a in attempts
+    )
+
+
+def _is_instant(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        return datetime.fromisoformat(value).tzinfo is not None
+    except ValueError:
+        return False
+
+
+def decided_by_publication(
+    publication: Mapping[str, Any] | None,
+    account_id: str,
+    origin: str,
+    approved: str | None,
+    rejected_since: bool = False,
+) -> bool | None:
+    """INV-7.7: whether the video went out, or may have, as the publication of the account it
+    came from says; None if it says nothing and `may_be_published` still rules (INV-7.8).
+
+    A send of that account always counts. To overrule the old note the publication must be of
+    the approved file (`approved`): another account then relies on its own register and the
+    repeated-file check, and after a network that said no, `rejected_since` says that the
+    refusal is later than what the note tells.
+    """
+    if publication is None:
+        return None
+    sent = (
+        publication.get("status") not in ("draft", "scheduled", "failed")
+        or any(publication.get(n) is not None for n in ("post_id", "url", "published_at"))
+        or any(
+            a.get("outcome") != "rejected"
+            and (a.get("outcome") != "pending" or a.get("commit_started_at") is not None)
+            for a in publication.get("attempts") or []
+        )
+    )
+    if sent and account_id == origin:
+        return True
+    if approved is None or publication.get("sha256") != approved:
+        return None
+    if account_id != origin:
+        return False if sent else None
+    return False if publication.get("status") == "failed" and rejected_since else None
 
 
 # The fields of an approval and those of the decision that recorded it.

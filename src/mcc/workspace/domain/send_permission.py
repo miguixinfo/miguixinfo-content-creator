@@ -18,6 +18,7 @@ from typing import Any
 
 from mcc.shared.domain.secrets import looks_secret
 from mcc.workspace.domain import permissions
+from mcc.workspace.domain.adoption import PUBLICATION_RECORDED
 from mcc.workspace.domain.approval import Approver
 from mcc.workspace.domain.video import CLOCK_SKEW, STATUS_EVENTS, VideoStatus
 
@@ -44,6 +45,8 @@ class Impediment(StrEnum):
     # A revocation that is as recent as the approval of the video, or more.
     APPROVAL_REVOKED = "approval_revoked"
     ALREADY_PUBLISHED = "already_published"
+    # The publication that says whether an imported video went out cannot be read.
+    PUBLICATION_UNREADABLE = "publication_unreadable"
     RENDER_MISSING = "render_missing"
     RENDER_OUTSIDE = "render_outside"
     RENDER_UNREADABLE = "render_unreadable"
@@ -292,3 +295,26 @@ def standing_impediments(
 
 def is_owner(approval: Mapping[str, Any]) -> bool:
     return bool(approval["approved_by"] == Approver.OWNER)
+
+
+def rejected_after_note(
+    publication: Mapping[str, Any], video: Mapping[str, Any], history: History
+) -> bool:
+    """Whether the last refusal of the network is surely later than the old note of the video:
+    a later day than the one it was published, and after every time the note was written."""
+    refused = [
+        (datetime.fromisoformat(a["commit_started_at"] or a["started_at"]), a["host_id"])
+        for a in publication["attempts"]
+        if a["outcome"] == "rejected"
+    ]
+    if not refused:
+        return False
+    at, host_id = max(refused, key=lambda item: item[0])
+    day = video["legacy"].get("published_on")
+    if day is not None and at.date().isoformat() <= str(day):
+        return False
+    return all(
+        overrides(Moment(at, host_id), e.at, e.host_id)
+        for e in history.events
+        if (e.type, e.subject_id) == (PUBLICATION_RECORDED, video["id"])
+    )

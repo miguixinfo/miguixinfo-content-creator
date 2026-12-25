@@ -117,6 +117,7 @@ class LegacyFolder:
             hasher = hashlib.sha256()
             size = 0
             try:
+                modified = os.fstat(handle).st_mtime
                 while piece := os.read(handle, _CHUNK):
                     hasher.update(piece)
                     size += len(piece)
@@ -124,7 +125,7 @@ class LegacyFolder:
                 raise Unreadable("unreadable") from error
         # The path as resolved, so that the copy does not follow the link again.
         relative = self._inside(path).relative_to(self._root).as_posix()
-        return FoundFile(relative, size, hasher.hexdigest())
+        return FoundFile(relative, size, hasher.hexdigest(), modified)
 
     def _inside(self, path: str) -> Path:
         try:

@@ -108,8 +108,8 @@ def test_another_niche_is_left_out_and_the_result_is_that_of_the_legacy(
     expected, _ = comparar(cards, "gancho", "vistas", "instagram", "short")
     keys = ("value", "median", "count", "min", "max")
     assert [tuple(r[k] for k in keys) for r in data["groups"][0]["options"]] == expected
-    # The card of the other niche is there, with no measurement.
-    assert data["unmeasured"] == 1
+    # The card of the other niche is there, with no measurement, and so is the spare video.
+    assert data["unmeasured"] == 2
 
 
 def test_a_broken_stored_line_stops_the_append(box: Sandbox, source: Path) -> None:

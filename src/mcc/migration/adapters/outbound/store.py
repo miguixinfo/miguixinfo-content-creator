@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from mcc.brain.api import AdoptedCard, CardSeed, adopt_card, general_brain, imported_cards
+from mcc.publishing.api import Adopted, Legacy, adopt_publication, broken_limits, recorded_files
 from mcc.workspace.adoption_api import (
     AddedFile,
     AdoptedMeasurements,
@@ -83,6 +84,29 @@ class WorkspaceStore:
             request_id=request_id,
             dry_run=dry_run,
         )
+
+
+class PublicationRegister:
+    """`publications/`, through the facade of `mcc.publishing`."""
+
+    def adopt(
+        self,
+        project_id: str,
+        video_id: str,
+        account_id: str,
+        seed: Legacy,
+        request_id: str,
+        dry_run: bool,
+    ) -> Adopted:
+        return adopt_publication(
+            project_id, video_id, account_id, seed, request_id=request_id, dry_run=dry_run
+        )
+
+    def recorded(self, account_id: str) -> tuple[tuple[str, str, str], ...]:
+        return recorded_files(account_id)
+
+    def limits(self, path: str, caption: str) -> tuple[tuple[str, ...] | None, float | None]:
+        return broken_limits(path, caption)
 
 
 class RepositoryBrain:

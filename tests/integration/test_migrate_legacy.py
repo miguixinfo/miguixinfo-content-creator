@@ -116,7 +116,8 @@ def test_three_cards_become_a_project_an_account_and_three_videos(
     assert {card: v["outcome"] for card, v in videos(data).items()} == dict.fromkeys(
         old.CARDS, "imported"
     )
-    assert data["files_without_card"] == ["diario/reserva-faro.mp4"]
+    assert data["files_without_card"] == []
+    assert [r["source"] for r in data["reserve"]] == ["diario/reserva-faro.mp4"]
 
 
 def test_the_imported_account_is_in_the_cloud_and_off(machine: Machine, source: Path) -> None:
@@ -210,6 +211,10 @@ def test_the_history_is_written_by_the_migration(machine: Machine, source: Path)
     assert sorted(e["type"] for e in events) == [
         "authorization.granted",
         "budget.approved",
+        "publication.imported",
+        "publication.imported",
+        "publication.imported",
+        "video.imported",
         "video.imported",
         "video.imported",
         "video.imported",
@@ -456,7 +461,10 @@ def test_a_broken_card_is_reported_and_the_others_come_in(machine: Machine, sour
         "reason": "invalid_json",
     }
     assert found[old.PUBLISHED]["outcome"] == found[old.MISSING]["outcome"] == "imported"
-    assert [w["code"] for w in result["warnings"]] == ["RECORD_EXCLUDED"]
+    assert [w["code"] for w in result["warnings"]] == [
+        "RECORD_EXCLUDED",
+        *["PUBLICATION_INCOMPLETE"] * 3,
+    ]
     assert not manifest(machine, old.QUEUED).exists()
 
 
@@ -587,7 +595,7 @@ def test_a_dry_run_writes_nothing_and_reports_everything(
     assert stats(source) == before
     assert [videos(data)[c]["status"] for c in old.CARDS] == ["approved", "approved", "archived"]
     assert data["authorization"]["outcome"] == "created"
-    assert len(data["plan"]["creates"]) == 8
+    assert len(data["plan"]["creates"]) == 13
     assert "store.json" in data["plan"]["creates"]
 
 
@@ -730,7 +738,10 @@ def test_no_credential_reaches_the_store_the_history_the_logs_or_the_report(
 
     for text in (printed.out, printed.err, everything(machine.store), everything(machine.state)):
         assert SECRET not in text and META_TOKEN not in text and "a1" * 20 not in text
-    assert '"2000"' not in everything(machine.store)
+    # The id of a post is copied into its publication (E05-REQ-01.1); a container is not.
+    assert '"1000"' not in everything(machine.store)
+    holders = [p for p in machine.store.rglob("*.json") if '"2000"' in p.read_text("utf-8")]
+    assert [p.parent.name for p in holders] == ["publications"]
 
 
 @pytest.mark.parametrize(

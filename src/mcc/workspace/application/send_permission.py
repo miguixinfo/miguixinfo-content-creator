@@ -1,5 +1,6 @@
 """Gathers what `domain.send_permission` judges. It reads and never writes."""
 
+import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -72,8 +73,9 @@ class SendPermissions:
                 found.append(Blocker(code, error.message))
         # What video_approval says, so that this answer is never the more permissive one.
         try:
-            refusal = self.approvals.approval(project_id, video_id).reason
-            if refusal is not None:
+            # What was published is judged in `_judge`, which may know better (INV-7.7).
+            answer = self.approvals.approval(project_id, video_id, published_judged_apart=True)
+            if (refusal := answer.reason) is not None:
                 detail = f"`video_approval` responde {refusal.value}"
                 found.append(Blocker(Impediment(refusal.value), detail))
         except CommandError as error:
@@ -175,7 +177,19 @@ class SendPermissions:
         video = reading.video
         if video is None:
             return found
-        if approvals.may_be_published(video):
+        gone = None
+        if video.get("legacy") is not None:
+            origin = approvals.legacy_account(project_id)
+            try:
+                record = _publication(reading, project_id, origin)
+            except (CommandError, ValueError, RecursionError):
+                detail = f"publications/{origin}.json no se puede leer"
+                found.append(Blocker(Impediment.PUBLICATION_UNREADABLE, detail))
+                record = None
+            approved = None if video["approval"] is None else video["approval"]["sha256"]
+            later = record is not None and rules.rejected_after_note(record, video, history)
+            gone = approvals.decided_by_publication(record, account_id, origin, approved, later)
+        if approvals.may_be_published(video) if gone is None else gone:
             detail = "`legacy.publication` del vídeo: salió, o pudo salir, antes"
             found.append(Blocker(Impediment.ALREADY_PUBLISHED, detail))
         if video["status"] != VideoStatus.APPROVED:
@@ -208,6 +222,33 @@ class SendPermissions:
             for r in rules.approval_revocations(project, history, video_id, approval, [account_id])
         ]
         return found
+
+
+def _publication(reading: "_Reading", project_id: str, account_id: str) -> Mapping[str, Any] | None:
+    """The publication of the video for that account; None if there is none.
+
+    Read strictly: what is there and cannot be understood raises, it is never taken for none.
+    """
+    name = reading.folder.rstrip("/").rsplit("/", 1)[-1]
+    content = reading.manifests.publication(project_id, name, account_id)
+    if content is None:
+        return None
+    found = json.loads(content, object_pairs_hook=_unrepeated)
+    if (
+        not approvals.is_readable_publication(found)
+        or found.get("account_id") != account_id
+        or reading.video is None
+        or found.get("video_id") != reading.video["id"]
+    ):
+        raise ValueError("no es la publicación de ese vídeo en esa cuenta")
+    document: Document = found
+    return document
+
+
+def _unrepeated(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    if len({key for key, _ in pairs}) != len(pairs):
+        raise ValueError("clave repetida")
+    return dict(pairs)
 
 
 def _account_impediments(account: Mapping[str, Any], account_id: str) -> list[Blocker]:

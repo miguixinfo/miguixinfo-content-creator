@@ -302,7 +302,15 @@ def test_an_import_without_failures_says_none(machine: Machine, source: Path) ->
     result = machine.ok(*base.command(source))
 
     assert result["data"]["failures"] == 0
-    assert result["warnings"] == []
+    # Only what the source leaves unsaid about its publications.
+    assert [(w["code"], w["message"]) for w in result["warnings"]] == [
+        ("PUBLICATION_INCOMPLETE", message)
+        for message in (
+            "cerebro/videos/2026-03-03-un-faro.json: missing_text, unknown_published_time.",
+            "cerebro/videos/2026-03-04-dos-faros.json: expired, limit:container, missing_text.",
+            "diario/reserva-faro.mp4: limit:container, missing_text.",
+        )
+    ]
 
 
 # How a line of the register finds its card.

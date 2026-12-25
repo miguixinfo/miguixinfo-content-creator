@@ -17,6 +17,8 @@ class FoundFile:
     path: str
     size_bytes: int
     sha256: str
+    # Seconds since the epoch of its last change.
+    modified: float = 0.0
 
 
 class LegacySource(Protocol):

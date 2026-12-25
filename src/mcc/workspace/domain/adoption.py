@@ -104,6 +104,8 @@ class VideoSeed:
     grant: GrantSeed | None
     # Nothing has been produced: it comes in as an idea, with no file and nothing approved.
     idea: bool = False
+    # The spare video of the old routine.
+    reserve: bool = False
 
 
 @dataclass(frozen=True)
@@ -168,6 +170,9 @@ class StoredVideo:
     status: str
     # The legacy record it was adopted from; None for one made here.
     source: str | None
+    # (render_id, sha256) of every render, and that of the approval in force.
+    renders: tuple[tuple[str, str], ...] = ()
+    approved: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True)

@@ -13,6 +13,7 @@ from mcc.publishing.application.checks import (
     identity_twin,
     permission_stop,
     same_file_elsewhere,
+    unidentified_send,
 )
 from mcc.publishing.application.draft import Codec, Stop
 from mcc.publishing.domain.publication import Status, may_have_gone_out, unfit_text
@@ -42,6 +43,7 @@ _RENDER = "publication_render_not_approved"
 _FILE = "publication_file"
 _DUPLICATE = "duplicate_content"
 _UNCONFIRMED = "source_required"
+_UNIDENTIFIED = "unidentified_publication"
 _IDENTITY = "duplicate_identity"
 _ORPHAN = "video_manifest_missing"
 _NOT_SCHEDULED = "not_scheduled"
@@ -134,6 +136,10 @@ class Preflight:
             found.append((_RENDER, "no está ligada al render aprobado y comprobado"))
         violations: list[Violation] = []
         try:
+            if publication["render_id"] is None:
+                raise CommandError(
+                    PUBLICATION_INVALID, "no dice qué archivo se envió", "Nada que enviar."
+                )
             violations = self.files.violations(project_id, publication, permission.ai_generated)
         except CommandError as error:
             # A missing tool says nothing of the publication.
@@ -149,6 +155,9 @@ class Preflight:
         found += [(_ORPHAN, path) for path in stored.orphans]
         if identity_twin(project_id, publication, others):
             found.append((_IDENTITY, f"otra publicación es {publication['publication_id']}"))
+        if (unknown := unidentified_send(publication, others)) is not None:
+            detail = f"no consta qué archivo envió {unknown['publication_id']}"
+            found.append((_UNIDENTIFIED, detail))
         duplicate, unconfirmed = same_file_elsewhere(
             project_id, publication, others, publication["source"]
         )
@@ -168,7 +177,7 @@ def _stop(codes: frozenset[str]) -> Stop:
     others = (
         Stop(ALREADY_PUBLISHED, (_SENT,)),
         Stop(PUBLICATION_NOT_FOUND, (_MISSING,)),
-        Stop(DUPLICATE_CONTENT, (_DUPLICATE, _UNCONFIRMED)),
+        Stop(DUPLICATE_CONTENT, (_DUPLICATE, _UNCONFIRMED, _UNIDENTIFIED)),
         Stop(RENDER_CHANGED, (_RENDER, _FILE)),
         Stop(PUBLICATION_INVALID, (_TEXT,)),
         # What only stops sending.
