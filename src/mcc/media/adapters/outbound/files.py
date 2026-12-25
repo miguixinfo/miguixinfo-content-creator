@@ -6,17 +6,25 @@ opened. Argument lists, a time limit, a minimal environment and bounded answers.
 
 import json
 import os
+import selectors
 import shutil
 import subprocess
+import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Final
 
 from mcc.media.adapters.outbound.ffmpeg import TIMEOUT_S, parse_loudness
 from mcc.media.domain.audio import Loudness
+from mcc.media.domain.clip import ClipFacts, read_clip
+from mcc.media.domain.completeness import completeness
 from mcc.media.domain.video import AudioStream, Probe, VideoStream
 from mcc.shared.api import TOOL_MISSING, CommandError
 
 _ANSWER_LIMIT: Final = 1024 * 1024
+_CHUNK: Final = 64 * 1024
+# To read the headers of one clip, even from a slow disk; `TIMEOUT_S` is for what decodes.
+INSPECT_TIMEOUT_S: float = 30.0
 _INPUT: Final = ("-protocol_whitelist", "file", "-f", "mov")
 _ENTRIES: Final = (
     "format=duration:"
@@ -24,11 +32,20 @@ _ENTRIES: Final = (
     "nb_read_packets,channels,sample_rate,duration,sample_aspect_ratio:"
     "stream_side_data=rotation:stream_tags=rotate"
 )
+# A clip of a camera is told by its content, never by its name. No list or playlist is among
+# these, so that ffprobe opens nothing but what it is given.
+_CAMERA_INPUT: Final = (
+    "-protocol_whitelist", "file", "-format_whitelist", "mov,matroska,webm,avi,mpegts",
+)  # fmt: skip
 _BITEXACT: Final = ("-fflags", "+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact")
 
 
 class VideoUnreadable(Exception):
     """A file that cannot be probed, measured or rewritten. Never what ffmpeg said."""
+
+
+class VideoTimeout(VideoUnreadable):
+    """The tool did not end in time."""
 
 
 class FileTools:
@@ -54,6 +71,30 @@ class FileTools:
                 _seconds(audios[0]) if audios else None,
             )
         except (ValueError, KeyError, TypeError, OSError) as error:
+            raise VideoUnreadable("no se entiende lo que dice ffprobe") from error
+
+    def inspect(self, descriptor: int) -> ClipFacts:
+        """The headers of a file already open: it is not opened again by its name, and it
+        is not read whole, as a clip may be of many gigabytes."""
+        said = self._run(
+            "ffprobe",
+            ["-v", "error", *_CAMERA_INPUT, "-show_format", "-show_streams", "-of", "json",
+             f"file:/dev/fd/{descriptor}"],
+            pass_fds=(descriptor,),
+            timeout_s=INSPECT_TIMEOUT_S,
+        )[0]  # fmt: skip
+
+        def read(offset: int, length: int) -> bytes:
+            return os.pread(descriptor, length, offset)
+
+        try:
+            found = json.loads(said)
+            facts = read_clip(found)
+            form = str(found["format"].get("format_name", ""))
+            return replace(
+                facts, completeness=completeness(form, read, os.fstat(descriptor).st_size)
+            )
+        except (ValueError, KeyError, TypeError, AttributeError, OSError) as error:
             raise VideoUnreadable("no se entiende lo que dice ffprobe") from error
 
     def file_loudness(self, path: str) -> Loudness:
@@ -82,7 +123,13 @@ class FileTools:
              "-movflags", "+faststart", "-f", "mp4", f"file:{target}"],
         )  # fmt: skip
 
-    def _run(self, tool: str, arguments: list[str]) -> tuple[bytes, bytes]:
+    def _run(
+        self,
+        tool: str,
+        arguments: list[str],
+        pass_fds: tuple[int, ...] = (),
+        timeout_s: float = TIMEOUT_S,
+    ) -> tuple[bytes, bytes]:
         executable = shutil.which(tool)
         if executable is None:
             raise CommandError(
@@ -92,20 +139,51 @@ class FileTools:
                 details={"missing": [tool]},
             )
         try:
-            done = subprocess.run(
+            with subprocess.Popen(
                 [str(Path(executable).absolute()), *arguments],
                 stdin=subprocess.DEVNULL,
-                capture_output=True,
-                timeout=TIMEOUT_S,
-                check=False,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                pass_fds=pass_fds,
                 env={"PATH": os.environ.get("PATH", os.defpath), "LC_ALL": "C"},
-            )
-        except (OSError, subprocess.TimeoutExpired):
+            ) as process:
+                try:
+                    answered = _answer(process, tool, time.monotonic() + timeout_s)
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+        except subprocess.TimeoutExpired:
+            raise VideoTimeout(f"{tool} no ha terminado a tiempo") from None
+        except OSError:
             raise VideoUnreadable(f"{tool} no ha terminado") from None
-        if done.returncode != 0 or len(done.stdout) > _ANSWER_LIMIT:
+        if process.returncode != 0:
             raise VideoUnreadable(f"{tool} no puede con el archivo")
-        # Only the end of what ffmpeg logs is of use: its summaries.
-        return done.stdout, done.stderr[-_ANSWER_LIMIT:]
+        return answered
+
+
+def _answer(process: subprocess.Popen[bytes], tool: str, deadline: float) -> tuple[bytes, bytes]:
+    """What it writes, read as it comes: one that says too much is stopped there."""
+    said, logged = bytearray(), bytearray()
+    with selectors.DefaultSelector() as selector:
+        for pipe, kept in ((process.stdout, said), (process.stderr, logged)):
+            assert pipe is not None
+            selector.register(pipe, selectors.EVENT_READ, kept)
+        while selector.get_map():
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise subprocess.TimeoutExpired(tool, 0)
+            for key, _ in selector.select(left):
+                chunk = os.read(key.fd, _CHUNK)
+                if not chunk:
+                    selector.unregister(key.fileobj)
+                    continue
+                key.data.extend(chunk)
+                if key.data is said and len(said) > _ANSWER_LIMIT:
+                    raise VideoUnreadable(f"{tool} dice demasiado del archivo")
+                # Only the end of what ffmpeg logs is of use: its summaries.
+                del logged[:-_ANSWER_LIMIT]
+    process.wait(timeout=max(0.0, deadline - time.monotonic()))
+    return bytes(said), bytes(logged)
 
 
 def _seconds(said: dict[str, Any]) -> float | None:

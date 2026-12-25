@@ -58,7 +58,12 @@ from mcc.workspace.application.guard import check_work_dirs, work_dir_not_usable
 from mcc.workspace.application.index import VideoIndex
 from mcc.workspace.application.measurements import Measurements, ProjectVideos
 from mcc.workspace.application.permissions import Order, Permissions
-from mcc.workspace.application.profiles import Profiles, ProjectProfile, SyncSettings
+from mcc.workspace.application.profiles import (
+    FootageSite,
+    Profiles,
+    ProjectProfile,
+    SyncSettings,
+)
 from mcc.workspace.application.projects import Projects
 from mcc.workspace.application.send_permission import RenderControl, SendPermissions
 from mcc.workspace.application.status import ProjectChange, ProjectStatus, SendStatus
@@ -205,6 +210,13 @@ def sync_settings(project_id: str) -> SyncSettings:
 def project_profile(project_id: str) -> ProjectProfile:
     """The niche and accounts of a project, read only."""
     return Profiles(_projects()).profile(project_id)
+
+
+def footage_site(project_id: str) -> FootageSite:
+    """What E07 asks of a project before it looks at real footage, read only."""
+    return Profiles(_projects()).footage_site(
+        project_id, lambda folder, store: share_a_tree(Path(folder), Path(store))
+    )
 
 
 def project_turn(

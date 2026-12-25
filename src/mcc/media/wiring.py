@@ -6,6 +6,7 @@ from mcc.media.application.health import FiltersCheck
 from mcc.media.application.level import level
 from mcc.media.application.master import master
 from mcc.media.domain.audio import Levelled, Loudness, wav_bytes
+from mcc.media.domain.clip import ClipFacts
 from mcc.media.domain.video import Mastered, Probe
 from mcc.shared.api import CommandError, HealthCheck, InstallHint, ProcessRunner, ToolCheck
 
@@ -37,6 +38,10 @@ class VideoTool:
 
     def probe(self, path: str) -> Probe:
         return self._files.probe(path)
+
+    def inspect(self, descriptor: int) -> ClipFacts:
+        """What a clip of a camera is, from a file open to read (E07)."""
+        return self._files.inspect(descriptor)
 
     def loudness(self, path: str) -> Loudness:
         return self._files.file_loudness(path)

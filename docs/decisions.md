@@ -441,6 +441,34 @@ posteriores están en
 
     Los puntos 1 y 2 se siguen en `bug-imported-videos-stuck.md`.
 
+- 2026-12-25 — Historia 7.5 (ingesta de clips), primera parte: inspección, capítulos, exclusiones, esquema del
+  inventario y plan sin copiar (pendiente de que el arquitecto confirme lo añadido a contracts-outline.md):
+  - La orden aún no tiene `--execute`, `--reference` ni `media verify`: sin ellas solo lee. Los repetidos por
+    contenido (01.7) se sabrán al copiar, que es cuando se lee cada clip entero: el plan no calcula huellas.
+  - INV-4: cada carpeta y archivo del origen se abre con `O_RDONLY | O_NOFOLLOW`, por su nombre dentro de la
+    carpeta ya abierta. `ffprobe` recibe ese descriptor (`file:/dev/fd/N`), no la ruta. Leer puede mover la fecha de
+    acceso; nada más cambia. La carpeta que se indica sí puede ser un enlace; nada de dentro.
+  - El formato lo dice el contenido (`-format_whitelist mov,matroska,webm,avi,mpegts`), sin listas ni *playlists*.
+    Los acompañantes se apartan por el nombre (`.LRV`, `.THM`, `.WAV`, fotos, `.360`, `.icloud`, ocultos), porque un
+    `.LRV` es un vídeo para quien lo lee.
+  - Capítulos: solo `.MP4` con los nombres de GoPro. Falta uno si hay un hueco desde el primero (`01`, o `GOPR`);
+    un capítulo ilegible también deja hueco. Con datos técnicos distintos son clips aparte, sin aviso.
+  - `rotation` son los grados que dice `ffprobe` en la matriz de visualización, de 0 a 359; la etiqueta antigua
+    `rotate` gira al revés y se convierte. `device` es `GoPro`, o marca y modelo; ninguna otra etiqueta se lee.
+  - Cada campo de `ffprobe` se valida: si uno no se entiende o no es finito, el archivo sale como `unreadable`. Ningún
+    archivo corta el plan: cualquier fallo al inspeccionarlo es solo suyo. `ffprobe` tiene 30 s por archivo (`timeout`)
+    y se detiene en cuanto su respuesta pasa de 1 MiB.
+  - `completeness` sale de los tamaños que declara el contenedor, sin decodificar: cajas de primer nivel en MP4/MOV
+    (con `moov` y `mdat`), trozos `RIFF` en AVI y el tamaño del segmento en MKV/WebM. MPEG-TS no declara tamaño y
+    queda `unverified`, como lo que no lo dice. Un `truncated` se lista con el aviso `CLIP_TRUNCATED`. No comprueba el
+    contenido; un MP4 fragmentado cortado justo entre dos cajas pasaría por completo.
+  - Una pista de datos que no sea `gpmd`, `camm` ni `tmcd` (`rtmd`, `djmd`, `dbgi`, `mebx`...) da
+    `has_location: "unknown"`. No está comprobado cuáles llevan GPS. Las pistas de subtítulos no se examinan.
+  - Notas para la segunda parte (sin construir): apuntar dispositivo, inodo, tamaño, `mtime` y `ctime` al abrir y
+    compararlos tras leer; reabrir por descriptores de carpeta con `O_NOFOLLOW`, nunca por la ruta unida; llevar el
+    descriptor al principio (`lseek` a 0) antes de calcular la huella, porque `ffprobe` puede haber movido su posición
+    a través de `/dev/fd`; renombrar sin pisar, porque en un disco de Mac pueden chocar nombres que solo difieren en
+    mayúsculas o en NFC/NFD.
 - 2026-12-25 — Historia 6.2, primera PR: reglas puras, esquema de la base y `mcc project set-sync` (pendiente de que el
   arquitecto confirme lo añadido a contracts-outline.md). `mcc sync status` llega con la segunda.
   - La carpeta del remoto no admite partes llamadas `projects`, `accounts`, `shared` ni `_versions`: con ellas, la carpeta de un

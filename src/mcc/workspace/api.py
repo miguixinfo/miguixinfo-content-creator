@@ -9,7 +9,12 @@ from mcc.workspace.application.accounts import require_account_identifier
 from mcc.workspace.application.approvals import NewRender
 from mcc.workspace.application.documents import TextStore
 from mcc.workspace.application.measurements import MeasuredVideo, MetricsFile, ProjectVideos
-from mcc.workspace.application.profiles import LinkedAccount, ProjectProfile, SyncSettings
+from mcc.workspace.application.profiles import (
+    FootageSite,
+    LinkedAccount,
+    ProjectProfile,
+    SyncSettings,
+)
 from mcc.workspace.application.projects import Written, sync_warnings
 from mcc.workspace.application.send_permission import RenderControl
 from mcc.workspace.application.status import ProjectChange, SendStatus
@@ -40,6 +45,7 @@ from mcc.workspace.wiring import (
     can_send,
     credentials_mode,
     every_publication,
+    footage_site,
     new_identifier,
     note_change,
     project_ids,
@@ -72,6 +78,7 @@ __all__ = [
     "ApprovalRefusal",
     "Blocker",
     "DuplicateKey",
+    "FootageSite",
     "HashedRender",
     "Impediment",
     "LineFile",
@@ -106,6 +113,7 @@ __all__ = [
     "can_send",
     "credentials_mode",
     "every_publication",
+    "footage_site",
     "is_credential_ref",
     "is_service_name",
     "new_identifier",
