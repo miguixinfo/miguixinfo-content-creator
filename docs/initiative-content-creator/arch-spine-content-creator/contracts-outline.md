@@ -735,8 +735,31 @@ una unidad propia con el identificador reservado `_common`. Las versiones reempl
 
 ## Material real (E07)
 
-**`library/ingest/<batch>.json`**: `batch_id`, `assets[]` (`asset_id`, `storage` (`copied` o `referenced`),
-`volume`, `path`, `sha256`, `size_bytes`, `device`, `chapter_group`, `recorded_at`, `probe`).
+**`library/ingest/<batch>.json`** (`schemas/ingest.schema.json`): `schema_version`, `revision`, `batch_id`,
+`assets[]` y `skipped[]`. No admite otros campos.
+
+| Campo de `assets[]` | Significado |
+|---|---|
+| `asset_id` | `ast_` y un ULID; identifica el clip |
+| `storage`, `volume` | `copied` o `referenced`; nombre del volumen, o `null` |
+| `files[]` | Uno por capítulo, en orden: `path` (relativa a la carpeta de origen), `sha256`, `size_bytes`, `start_s` (dentro del clip), `duration_s` |
+| `sha256` | La del archivo; con varios, el SHA-256 de sus huellas, una por línea y en orden |
+| `size_bytes`, `duration_s` | Sumas de `files[]` |
+| `recorded_at`, `clock` | Lo que dice el clip, con `clock: claimed`; o `null` |
+| `device` | Marca y modelo, o `null` |
+| `has_location` | `true` con coordenadas o telemetría, `"unknown"` con una pista de datos de tipo desconocido, o `false`; nunca el valor |
+| `completeness` | `complete`, `truncated` o `unverified` (no se puede saber sin leerlo entero) |
+| `probe` | Del primer capítulo: `start_s` y `tracks[]` (`index`, `kind`, `codec`, `tag`, `profile`, `width`, `height`, `pix_fmt`, `bits`, `color_range`, `color_space`, `color_transfer`, `color_primaries`, `rate_nominal`, `rate_average`, `rotation`, `channels`, `sample_rate`, `duration_s`) |
+| `warnings[]` | `CHAPTER_MISSING` |
+
+`skipped[]`: `path` y `reason` (`audio_sidecar`, `hidden`, `link`, `low_res_copy`, `no_video`, `not_a_file`,
+`not_downloaded`, `photo`, `thumbnail`, `timeout`, `too_deep`, `unreadable`, `unsupported_name`, `video_360`). Con `unsupported_name` el nombre no es UTF-8 y `path` va escapada: `\\` es una
+barra invertida y `\xNN` un byte del nombre; las demás rutas van tal cual.
+
+`mcc media ingest <carpeta> --project <p> [--batch <tanda>]` devuelve el plan sin escribir nada: `batch_id`,
+`changed`, `clips[]` (los campos de `assets[]` que se saben sin copiar: sin `asset_id`, `storage`, `volume` ni
+huellas), `skipped[]` y `total_bytes`. La copia (`--execute`), `--reference` y `mcc media verify` llegan con la
+segunda parte de la historia 7.5.
 
 **Análisis**: `scores.json` (`window_s`, `items[]` con `start_s`, `sharpness`, `exposure`, `shake`, `speech`,
 `audio_energy`), `shots.json`, `transcript.json` (palabras con tiempo), `beats.json`.

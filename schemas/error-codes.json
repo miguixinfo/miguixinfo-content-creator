@@ -127,6 +127,12 @@
     "SOURCE_OVERLAPS_STORE": {
       "exit_code": 3
     },
+    "SOURCE_FOLDER_INVALID": {
+      "exit_code": 3
+    },
+    "LOCAL_ONLY": {
+      "exit_code": 7
+    },
     "CARD_INVALID": {
       "exit_code": 3
     },

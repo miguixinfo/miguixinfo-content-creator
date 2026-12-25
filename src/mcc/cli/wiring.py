@@ -16,6 +16,7 @@ from mcc.cli.adapters.outbound.skill_folders import SkillFolders
 from mcc.cli.application.doctor import run_doctor
 from mcc.cli.application.skills import SkillLinksCheck, lint_skills
 from mcc.cli.application.version import report_version
+from mcc.editing import wiring as editing
 from mcc.integrations import wiring as integrations
 from mcc.media import wiring as media
 from mcc.migration import wiring as migration
@@ -58,6 +59,7 @@ def create_app() -> typer.Typer:
             "brain": brain.brain_commands(project_root),
             "budget": integrations.budget_commands(),
             "config": workspace.config_commands(),
+            "media": editing.media_commands(),
             "index": workspace.index_commands(),
             "migrate": migration.migrate_commands(project_root),
             "project": workspace.project_commands(),
@@ -84,6 +86,7 @@ def _module_documents() -> tuple[SchemaDocument, ...]:
         *voice.contract_documents(),
         *studio.contract_documents(),
         *publishing.contract_documents(),
+        *editing.contract_documents(),
     )
 
 

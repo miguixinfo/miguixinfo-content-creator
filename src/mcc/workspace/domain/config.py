@@ -11,6 +11,7 @@ APPLICATION: Final = "mcc"
 
 CONTENT_ROOT: Final = "content_root"
 HOST_ID: Final = "host_id"
+HOST_ROLE: Final = "host_role"
 STATE_DIR: Final = "state_dir"
 WORK_DIRS: Final = (STATE_DIR, "cache_dir", "scratch_dir")
 # Each key is also the name in config.toml and, with dashes, the command line option.
