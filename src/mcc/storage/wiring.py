@@ -1,7 +1,8 @@
 """Builds the storage adapters. Only `cli` calls this."""
 
-from collections.abc import Callable, Mapping
-from contextlib import AbstractContextManager, nullcontext
+import json
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime
 from functools import partial
@@ -51,6 +52,7 @@ from mcc.workspace.api import (
     note_change,
     project_hold,
     project_ids,
+    store_lock,
     sync_settings,
 )
 
@@ -80,7 +82,11 @@ def _offset(cursor: str | None) -> int:
     return int(cursor)
 
 
-def sync_commands(env: Mapping[str, str]) -> typer.Typer:
+def sync_commands(
+    env: Mapping[str, str], publication: Callable[[str, bytes], object]
+) -> typer.Typer:
+    """`publication` raises if a content is not a valid publication document."""
+
     def status(project_id: str, common: bool, cursor: str | None, limit: int) -> CommandResult:
         offset = _offset(cursor)
         settings = sync_settings(project_id)
@@ -201,12 +207,15 @@ def sync_commands(env: Mapping[str, str]) -> typer.Typer:
                 execute,
                 settings.host_id,
                 _run_id(request_id),
+                first,
             )
 
             def turn(path: str) -> AbstractContextManager[None]:
                 pieces = path.split("/")
                 if common and pieces[0] == "accounts" and len(pieces) > 2:
                     return account_hold(pieces[1])
+                if not common and (video := _video_id(local, project_id, pieces)):
+                    return _video_turn(project_id, video)
                 if not common and path.endswith(_WRITTEN):
                     return project_hold(project_id)
                 return nullcontext()
@@ -232,7 +241,7 @@ def sync_commands(env: Mapping[str, str]) -> typer.Typer:
             notes += (
                 _common_notes(settings) if common else _pull_notes(settings, cloud, local, remote)
             )
-            hooks = Hooks(turn, partial(check_incoming, project_id), prepare, record)
+            hooks = Hooks(turn, partial(check_incoming, project_id), prepare, record, publication)
             result = pull(order, cloud, local, hooks)
         return replace(result, warnings=(*result.warnings, *notes))
 
@@ -259,6 +268,29 @@ def _project_notes(
     if settings.paused:
         notes.append(_PAUSE)
     return notes
+
+
+def _video_id(local: LocalFiles, project_id: str, pieces: list[str]) -> str | None:
+    """The identifier of the video whose folder that path of the project is inside of. None
+    without a manifest here that says it: then no order can be working on the video."""
+    if len(pieces) < 3 or pieces[0] != "videos":
+        return None
+    try:
+        content = b"".join(local.read(("projects", project_id, *pieces[:2], "video.json")))
+        found = json.loads(content)["id"]
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        return None
+    return found if isinstance(found, str) else None
+
+
+@contextmanager
+def _video_turn(project_id: str, video_id: str) -> Iterator[None]:
+    """The turn that `voice` holds on a video, and then that of the project, in its order."""
+    with (
+        store_lock(project_id, f"video/{video_id}", timeout=_PUSH_TURN_S),
+        project_hold(project_id),
+    ):
+        yield
 
 
 def _run_id(request_id: str) -> str:

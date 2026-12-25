@@ -37,6 +37,11 @@ from mcc.workspace.api import (
 )
 
 
+def check_publication(path: str, content: bytes) -> None:
+    """Raises unless `content` is a valid publication document."""
+    JsonPublications().parse(path, content)
+
+
 def publish_commands(control: RenderControl) -> typer.Typer:
     """`control` proves that a render passed its quality control."""
 

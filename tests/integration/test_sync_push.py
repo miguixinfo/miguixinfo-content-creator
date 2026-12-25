@@ -286,8 +286,8 @@ def test_an_unfinished_line_waits_and_holds_the_manifest(cloud: Cloud) -> None:
 
     exit_code, document = push(cloud, "--new-folder")
 
-    assert exit_code == 0
-    assert "SYNC_LINE_PENDING" in codes(document)
+    assert (exit_code, document["error"]["code"]) == (5, "REVISION_CONFLICT")
+    assert "SYNC_LINE_PENDING" in [w["code"] for w in document["data"]["warnings"]]
     assert pending(document["data"]) == {
         "spend/202612-h.jsonl": "unterminated_line",
         f"{VIDEO}/metrics.jsonl": "unterminated_line",

@@ -753,9 +753,12 @@ nube; sin `--execute` da el plan y no escribe nada. `--remote` solo se admite si
 (`ALREADY_EXISTS`, 3) y no va con `--common`. `data`: como en `push`, con `downloaded` en lugar de `uploaded`, `not_pulled`
 en lugar de `not_pushed`, `kept` (por archivo reemplazado, dónde quedó la versión anterior:
 `_versions/<ejecución>/<ruta en el almacén>`) y sin `versions`. `conflicts[].change` puede ser además `own_log` o
-`conflict_copy`. Los motivos de `pending` son `not_attempted`, `held`, `withheld_reference`, `unterminated_line`,
-`changed_local`, `changed_remote`, `secret_content`, `verify_failed`, `name_clash` y `linked_path`. Fallos: los de `push`
-más `MANIFEST_INVALID` y `SCHEMA_TOO_NEW` (3). `push` admite también `--common`.
+`conflict_copy` o `unexpected_file`. Los motivos de `pending` son `not_attempted`, `held`, `withheld_reference`,
+`unterminated_line`, `changed_local`, `changed_remote`, `secret_content`, `verify_failed`, `invalid_publication`,
+`locked`, `name_clash` y `linked_path`. `permission_changes` lista `path` y `fields` de lo que cambia permisos, topes,
+remoto o cuentas, con el aviso `SYNC_PERMISSIONS_CHANGE`. Fallos: los de `push` más `MANIFEST_INVALID` y
+`SCHEMA_TOO_NEW` (3) y `WRITE_LOCKED` (5). Un registro sin fin de línea es `REVISION_CONFLICT` (5), también en `push`.
+`push` admite también `--common`.
 
 El remoto por proyecto es `<remote>/projects/<project_id>`. Las carpetas `accounts/` y `shared/` se sincronizan como
 una unidad propia con el identificador reservado `_common`. Las versiones reemplazadas van a

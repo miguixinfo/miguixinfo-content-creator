@@ -1384,8 +1384,26 @@ con vídeo dentro, y cómo se ve el blanco a 203 nits en la pantalla del Mac.
   - El índice no se toca: se pone al día solo por los sellos de los manifiestos.
   - `push` y `pull` de una unidad comparten bloqueo en cada máquina. Para un manifiesto o registro del proyecto, `pull`
     toma el turno del proyecto; para una cuenta, el de la cuenta. Las voces se añaden con `add_whole`.
-  - **Límites:** no se toma el turno `video/<id>` de guion y voz; lo cubre volver a mirar el archivo antes del renombrado.
-    Entre esa última mirada y el renombrado, un programa ajeno a `mcc` aún podría escribir. Con renders en curso, historia 5.
+  - Para lo que hay en la carpeta de un vídeo, `pull` toma el turno `video/<id>` de guion y voz y después el del
+    proyecto. Si no lo consigue en 5 s, salta ese vídeo y su `video.json` (`locked`, `WRITE_LOCKED`).
+  - **Ventana que queda:** la copia en `_versions/` se compara con la huella del plan, se asegura en disco y se vuelve a
+    mirar el archivo justo antes del renombrado. Entre esa mirada y el renombrado, lo que escriba sin tomar esos turnos
+    (un programa ajeno, una persona, o una orden de `mcc` que no los toma, como las de render y control de calidad) se
+    pierde sin copia. Con renders en curso, historia 5.
+  - Ningún manifiesto (proyecto, cuenta, vídeo o publicación) viaja, en `push` ni en `pull`, mientras un registro de
+    `events/` o `spend/` esté pendiente, fallido, retenido o incompleto (INV-6.5). Un registro sin fin de línea hace que
+    la orden no salga con 0. Una primera bajada que no pone `project.yaml` es un fallo.
+  - `pull` no pone, y trata como conflicto (`unexpected_file`), un archivo de `events/` o `spend/` que no sea un registro
+    de `mcc`, ni un manifiesto mal escrito (`Video.json`). Las publicaciones se validan con su parser estricto. Una
+    entrada de voz vacía no entra en la caché. Una clave en la nube da el mismo resultado venga o no su hash.
+  - Una reserva de gasto solo la liquida o libera la máquina que la abrió, en su archivo; otra línea de cierre es un
+    problema del libro y no se concede nada. Queda fuera una línea de cierre en un archivo con el nombre de esta máquina
+    que aquí no existiera (cambio de mes): cae en el riesgo del punto siguiente.
+  - `pull` avisa con `SYNC_PERMISSIONS_CHANGE` y lista en `data.permission_changes` (rutas y campos, sin valores) lo que
+    cambia o cambiaría de autorizaciones, aprobaciones, topes, `sync.remote`, `publishing.enabled` y cuentas.
+  - **Abierto, para que Miguel lo acepte:** la carpeta de Drive es de confianza para permisos y topes: quien pueda
+    escribir en ella puede concederse una aprobación o subir un tope. El control previsto son las aprobaciones firmadas
+    del panel (E10).
   - **Para el spike 6.1:** `cat` de un archivo grande de Drive dentro del límite de una hora.
   - `push --common` sube `accounts/` y `shared/`; una voz borrada en la nube vuelve como `add`, y al bajar, una borrada aquí.
     Los avisos de `push` y `status` sobre lo común no cambian; el de `pull` cuenta las voces que faltan por traer.

@@ -339,9 +339,9 @@ def test_an_unfinished_line_is_left_for_later(cloud: Cloud) -> None:
 
     exit_code, document = pull(cloud)
 
-    assert exit_code == 0
+    assert (exit_code, document["error"]["code"]) == (5, "REVISION_CONFLICT")
     assert pending(document["data"]) == {"spend/202612-x.jsonl": "unterminated_line"}
-    assert "SYNC_LINE_PENDING" in codes(document)
+    assert "SYNC_LINE_PENDING" in [w["code"] for w in document["data"]["warnings"]]
     assert not here(cloud, "spend/202612-x.jsonl").exists()
 
 

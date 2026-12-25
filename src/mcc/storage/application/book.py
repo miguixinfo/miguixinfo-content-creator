@@ -3,10 +3,15 @@
 from collections.abc import Collection, Mapping
 from typing import Protocol
 
-from mcc.shared.api import CONTENT_ROOT_NOT_WRITABLE, CommandError
+from mcc.shared.api import (
+    CONTENT_ROOT_NOT_WRITABLE,
+    REVISION_CONFLICT,
+    CommandError,
+    ErrorInfo,
+)
 from mcc.storage.application.status import Looked, Part
 from mcc.storage.domain.compare import Base
-from mcc.storage.domain.exclusions import Reason
+from mcc.storage.domain.exclusions import Reason, path_key
 
 # The same code of a warning as for the manifests.
 WRITE_NOT_SYNCED = "WRITE_NOT_SYNCED"
@@ -15,6 +20,15 @@ _LOGS = ("events/", "spend/")
 SECRETS = (Reason.SECRET_CONTENT, Reason.SECRET_NAME)
 # The `video.json` of a video with a file left out: it does not hold the rest of the project.
 WITHHELD = "withheld_reference"
+
+
+LINE_UNFINISHED = ErrorInfo(
+    REVISION_CONFLICT,
+    "Hay registros que no acaban en fin de línea: la copia no está completa.",
+    "Espera a que termine lo que los está escribiendo y repite la orden. Si sigue igual, una "
+    "línea se quedó cortada: revisa ese archivo.",
+    retryable=True,
+)
 
 
 class BaseFiles(Protocol):
@@ -98,8 +112,23 @@ def video_of(path: str) -> str | None:
     return "/".join(parts[:2]) if len(parts) > 2 and parts[0] == "videos" else None
 
 
-def held(path: str, pending: Mapping[str, str]) -> bool:
-    """A manifest does not travel without what it speaks of (E06-REQ-03.4, 03.5)."""
+def is_manifest(path: str) -> bool:
+    """A project, account, video or publication document."""
+    parts = path.split("/")
+    if path == MANIFEST:
+        return True
+    if len(parts) == 3:
+        return (parts[0], parts[2]) in (("videos", "video.json"), ("accounts", "account.yaml"))
+    return len(parts) == 4 and (parts[0], parts[2]) == ("videos", "publications")
+
+
+def held(path: str, pending: Mapping[str, str], withheld: Collection[str] = ()) -> bool:
+    """A manifest does not travel without what it speaks of (E06-REQ-03.4, 03.5), nor while
+    any log of history or spend is missing: a withdrawal arrives before (INV-6.5)."""
+    if is_manifest(path) and any(
+        path_key(other).startswith(_LOGS) for other in (*pending, *withheld)
+    ):
+        return True
     if path == MANIFEST:
         return any(reason != WITHHELD for reason in pending.values())
     video = video_of(path)

@@ -25,6 +25,7 @@ from mcc.shared.api import (
     printable,
 )
 from mcc.storage.application.book import (
+    LINE_UNFINISHED,
     SECRETS,
     WRITE_NOT_SYNCED,
     Book,
@@ -74,6 +75,10 @@ _FAILURES = (
             "Espera a que termine lo que lo está escribiendo y repite la orden.",
             retryable=True,
         ),
+    ),
+    (
+        ("unterminated_line",),
+        LINE_UNFINISHED,
     ),
     (
         ("secret_content",),
@@ -269,7 +274,7 @@ class _Run:
             path = difference.path
             if path in self.pending:
                 continue
-            if held(path, self.pending):
+            if held(path, self.pending, self.withheld):
                 self.pending[path] = "held"
                 continue
             reason = self._upload(difference)

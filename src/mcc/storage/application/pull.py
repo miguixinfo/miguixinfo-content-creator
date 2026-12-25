@@ -7,17 +7,20 @@ of the plan. Nothing is deleted, no original and no log of this machine is repla
 cloud is only read. Where there is a doubt, nothing is copied.
 """
 
+import re
 from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any, Protocol
 
 from mcc.shared.api import (
+    MANIFEST_INVALID,
     REVISION_CONFLICT,
     SYNC_CONFLICT,
     SYNC_REMOTE_ABSENT,
     SYNC_SECRET_FOUND,
     SYNC_VERIFY_FAILED,
+    WRITE_LOCKED,
     CommandError,
     CommandResult,
     ErrorInfo,
@@ -25,6 +28,7 @@ from mcc.shared.api import (
     printable,
 )
 from mcc.storage.application.book import (
+    LINE_UNFINISHED,
     MANIFEST,
     SECRETS,
     WRITE_NOT_SYNCED,
@@ -33,10 +37,12 @@ from mcc.storage.application.book import (
     held,
     not_writable,
     rank,
+    video_of,
     withheld_manifests,
 )
 from mcc.storage.application.push import Staged
 from mcc.storage.application.report import warnings
+from mcc.storage.application.sensitive import changed_fields, is_watched
 from mcc.storage.application.status import (
     CloudBackend,
     LocalFiles,
@@ -51,6 +57,18 @@ from mcc.storage.domain.exclusions import VOICE_CACHE, Reason, path_key, shown_p
 
 # The files whose schema is checked before anything is copied (E06-REQ-03.9).
 _MANIFESTS = ("project.yaml", "video.json", "account.yaml")
+_PUBLICATION = re.compile(r"videos/[^/]+/publications/[^/]+\.json")
+# How a manifest is spelled, matched against the key of a path: `Video.json` is one too.
+_SHAPES = (
+    re.compile(r"project\.yaml"),
+    re.compile(r"videos/[^/]+/video\.json"),
+    _PUBLICATION,
+    re.compile(r"accounts/[^/]+/account\.yaml"),
+)
+# What `mcc` writes in `events/` and `spend/`; anything else there is not a log of its.
+_LOG_FILE = re.compile(r"(events|spend)/[0-9]{6}([0-9]{2})?-[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.jsonl")
+_DOCUMENT_LIMIT = 2 * 1024 * 1024
+_LOG_LIMIT = 64 * 1024 * 1024
 # The logs that each machine writes on its own, named `<date>-<host_id>.jsonl`.
 _OWN_LOGS = ("events/", "spend/")
 _FAILURES = (
@@ -69,6 +87,27 @@ _FAILURES = (
             "Lo que ha llegado de la nube no es lo que ella dice tener. No se da por bueno.",
             "Repite la orden; si sigue igual, mira el archivo en Drive.",
         ),
+    ),
+    (
+        "invalid_publication",
+        ErrorInfo(
+            MANIFEST_INVALID,
+            "Alguna publicación de la nube no es válida: no se ha bajado.",
+            "Corrige el archivo en Drive; aquí no se ha cambiado.",
+        ),
+    ),
+    (
+        "locked",
+        ErrorInfo(
+            WRITE_LOCKED,
+            "Otra orden de esta máquina está trabajando con un vídeo: no se ha tocado.",
+            "Espera a que termine y repite la orden.",
+            retryable=True,
+        ),
+    ),
+    (
+        "unterminated_line",
+        LINE_UNFINISHED,
     ),
     (
         "changed",
@@ -145,6 +184,8 @@ class PullOrder:
     host_id: str | None
     # `<yyyymmddThhmmssZ>-<request_id>`, the folder of `_versions/` for this run.
     run_id: str
+    # A project that is brought for the first time: it has to end with its `project.yaml`.
+    first: bool = False
 
 
 @dataclass(frozen=True)
@@ -159,6 +200,8 @@ class Hooks:
     prepare: Callable[[], None]
     # What was placed, to be noted in the history.
     record: Callable[[list[str]], tuple[WarningInfo, ...]]
+    # Raises if that content is not a valid publication document.
+    publication: Callable[[str, bytes], object] = lambda path, content: None
 
 
 def pull(order: PullOrder, cloud: CloudBackend, local: Inbox, hooks: Hooks) -> CommandResult:
@@ -188,6 +231,9 @@ class _Run:
         self.staged: dict[str, Staged] = {}
         self.history: tuple[WarningInfo, ...] = ()
         self.synced = True
+        # The permissions, caps, remote or accounts that this changes, by path.
+        self.permissions: dict[str, list[str]] = {}
+        self.locked_videos: set[str] = set()
         comparison = looked.comparison
         self.withheld = sorted(e.path for e in comparison.excluded if e.reason in SECRETS)
         self.plan: list[Difference] = []
@@ -208,6 +254,8 @@ class _Run:
                 self._conflict(difference, change.value)
             elif change is not Change.PULL and not restored:
                 continue
+            elif _unexpected(path):
+                self._conflict(difference, "unexpected_file")
             elif difference.local and self._own_log(path):
                 self._conflict(difference, "own_log")
             # An original that is here is never replaced (INV-4).
@@ -220,8 +268,12 @@ class _Run:
 
     def run(self) -> CommandResult:
         self._refuse()
-        self.pending |= withheld_manifests([d.path for d in self.plan], self.withheld)
+        local_only = [p for p in self.withheld if p not in self.looked.remote_secrets]
+        self.pending |= withheld_manifests([d.path for d in self.plan], local_only)
+        # A key in a file of the cloud: the same outcome as when it is found on arrival.
+        self.pending |= dict.fromkeys(self.looked.remote_secrets, "secret_content")
         if not self.order.execute:
+            self._preview()
             return self._result()
         try:
             self.local.sweep(self.order.unit, "incoming")
@@ -243,10 +295,40 @@ class _Run:
                 self.local.discard(staged.source)
         self._note()
         reasons = {_kind(reason) for reason in self.pending.values()}
-        for reason, failure in _FAILURES:
-            if reason in reasons:
-                raise self._failed(failure)
+        failure = next((found for reason, found in _FAILURES if reason in reasons), None)
+        if self.order.first and MANIFEST not in self.downloaded:
+            raise self._failed(_unfinished_first(failure))
+        if failure:
+            raise self._failed(failure)
         return self._result()
+
+    def _preview(self) -> None:
+        """For a plan: the same is read into memory, and nothing is written."""
+        for difference in self.plan:
+            path = difference.path
+            if path in self.pending or not is_watched(path):
+                continue
+            part, name = locate(self.order.parts, path)
+            after = bytearray()
+            for chunk in self.cloud.download(part.folder, name):
+                after += chunk
+                if len(after) > _LOG_LIMIT:
+                    break
+            self._note_permissions(path, self._permissions_of(difference, bytes(after)))
+
+    def _permissions_of(self, difference: Difference, after: bytes) -> list[str]:
+        path, before = difference.path, None
+        if difference.local is not None:
+            part, name = locate(self.order.parts, path)
+            try:
+                before = b"".join(self.local.read((*part.local, *name.split("/"))))
+            except FileNotFoundError:
+                before = None
+        return changed_fields(path, before, after, self.hooks.check, self.order.host_id)
+
+    def _note_permissions(self, path: str, fields: list[str]) -> None:
+        if fields:
+            self.permissions[path] = fields
 
     def _conflict(self, difference: Difference, change: str) -> None:
         self.conflicts.append(
@@ -294,14 +376,17 @@ class _Run:
                     self.pending[path] = staged
                     continue
                 self.staged[path] = staged
-                self.hooks.check(path, self.local.content(staged.source, 2 * 1024 * 1024))
+                self.hooks.check(path, self.local.content(staged.source, _DOCUMENT_LIMIT))
 
     def _copy(self) -> None:
         for difference in self.plan:
             path = difference.path
             if path in self.pending:
                 continue
-            if held(path, self.pending):
+            if video_of(path) in self.locked_videos:
+                self.pending[path] = "locked"
+                continue
+            if held(path, self.pending, self.withheld):
                 self.pending[path] = "held"
                 continue
             staged = self.staged.pop(path, None) or self._download(difference)
@@ -309,7 +394,15 @@ class _Run:
                 self.pending[path] = staged
                 continue
             try:
-                if reason := self._place(difference, staged):
+                fields = []
+                if is_watched(path):
+                    limit = _LOG_LIMIT if path.endswith(".jsonl") else _DOCUMENT_LIMIT
+                    content = self.local.content(staged.source, limit)
+                    fields = self._permissions_of(difference, content)
+                reason = self._place(difference, staged)
+                if path in self.downloaded:
+                    self._note_permissions(path, fields)
+                if reason:
                     self.pending[path] = reason
             finally:
                 self.local.discard(staged.source)
@@ -327,8 +420,18 @@ class _Run:
             reason = "verify_failed" if now == expected else "changed_remote"
         elif staged.secret:
             reason = "secret_content"
+            self.withheld.append(path)
+        # A voice is never replaced, so an empty one would stay for good.
+        elif path_key(path).startswith(VOICE_CACHE) and not staged.state.size_bytes:
+            reason = "verify_failed"
         elif path.endswith(".jsonl") and not self.local.complete_lines(staged.source):
             reason = "unterminated_line"
+        elif _PUBLICATION.fullmatch(path):
+            try:
+                content = self.local.content(staged.source, _DOCUMENT_LIMIT)
+                self.hooks.publication(path, content)
+            except CommandError:
+                reason = "invalid_publication"
         if reason is None:
             return staged
         self.local.discard(staged.source)
@@ -348,8 +451,15 @@ class _Run:
             and not self.local.continues(staged.source, expected)
         ):
             return "changed_remote"
-        with self.hooks.turn(path):
-            placed = self.local.place(staged.source, parts, expected, kept)
+        try:
+            with self.hooks.turn(path):
+                placed = self.local.place(staged.source, parts, expected, kept)
+        except CommandError as error:
+            if error.code != WRITE_LOCKED:
+                raise
+            if folder := video_of(path):
+                self.locked_videos.add(folder)
+            return "locked"
         if placed.refusal:
             return placed.refusal
         self.downloaded.append(path)
@@ -400,10 +510,23 @@ class _Run:
             "conflicts": self.conflicts,
             "excluded": [{"path": e.path, "reason": e.reason.value} for e in comparison.excluded],
             "kept": self.kept_in,
+            "permission_changes": [
+                {"path": shown_path(path), "fields": fields}
+                for path, fields in sorted(self.permissions.items())
+            ],
         }
 
     def _warnings(self) -> tuple[WarningInfo, ...]:
         found = warnings(self.looked)
+        if self.permissions:
+            found.append(
+                WarningInfo(
+                    "SYNC_PERMISSIONS_CHANGE",
+                    "La nube cambia permisos, topes, remoto o cuentas: revisa "
+                    "`data.permission_changes`. Quien pueda escribir en la carpeta de Drive "
+                    "puede cambiarlos.",
+                )
+            )
         if "unterminated_line" in self.pending.values():
             found.append(
                 WarningInfo(
@@ -457,6 +580,12 @@ class _Run:
             if data[key]:
                 lines.append(f"{title}:")
                 lines += [f"  {printable(shown_path(i['path']))} ({i[field]})" for i in data[key]]
+        if data["permission_changes"]:
+            lines.append("Cambian permisos, topes, remoto o cuentas:")
+            lines += [
+                f"  {printable(c['path'])} ({', '.join(c['fields'])})"
+                for c in data["permission_changes"]
+            ]
         if self.kept_in:
             lines.append(f"Las versiones anteriores están en `_versions/{self.order.run_id}`.")
         return "\n".join(lines)
@@ -486,6 +615,28 @@ class _Run:
             data=data,
             text=self._text(),
         )
+
+
+def _unexpected(path: str) -> bool:
+    """A file that `mcc` does not write where it matters: a log or a manifest misspelled."""
+    key = path_key(path)
+    if key.startswith(_OWN_LOGS):
+        return _LOG_FILE.fullmatch(path) is None
+    return any(shape.fullmatch(key) and not shape.fullmatch(path) for shape in _SHAPES)
+
+
+def _unfinished_first(failure: ErrorInfo | None) -> ErrorInfo:
+    cause = failure or ErrorInfo(
+        REVISION_CONFLICT, "Algún archivo no ha llegado.", "", retryable=True
+    )
+    return ErrorInfo(
+        cause.code,
+        "La primera bajada no ha terminado: falta `project.yaml`, así que el proyecto no "
+        f"existe aquí todavía. {cause.message}",
+        "Repite la misma orden con `--remote` cuando esté resuelto; lo ya bajado no se pierde. "
+        f"{cause.hint}".strip(),
+        cause.retryable,
+    )
 
 
 def _kind(reason: str) -> str:

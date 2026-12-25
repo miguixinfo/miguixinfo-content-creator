@@ -186,6 +186,51 @@ def test_no_line_of_two_machines_is_ever_lost_or_repeated(
         assert sorted(lines) == sorted(written)
 
 
+@pytest.mark.parametrize("seed", range(8))
+def test_conflicts_never_lose_or_repeat_a_line(
+    tmp_path: Path, cloud: FolderCloud, seed: int
+) -> None:
+    """Both machines also append to a shared file and edit the same manifest."""
+    chance = random.Random(seed)
+    machines = [Machine(tmp_path / name, name, cloud) for name in ("one", "two")]
+    # By machine, the lines it wrote in logs; only it writes them.
+    written: dict[str, list[tuple[str, bytes]]] = {m.host: [] for m in machines}
+    shared = "metrics/account.jsonl"
+    conflicts = 0
+
+    for step in range(80):
+        machine = chance.choice(machines)
+        action = chance.choice(["spend", "events", "shared", "project.yaml", "push", "pull"])
+        line = f"{machine.host}-{step}\n".encode()
+        if action in ("spend", "events", "shared"):
+            name = shared if action == "shared" else f"{action}/202612-{machine.host}.jsonl"
+            old = machine.path(name).read_bytes() if machine.path(name).exists() else b""
+            machine.write(name, old + line)
+            if action != "shared":
+                written[machine.host].append((name, line))
+        elif action == "project.yaml":
+            machine.write(action, line)
+        else:
+            before = machine.files()
+            try:
+                if action == "push":
+                    machine.push()
+                elif (cloud.root / "projects").is_dir():
+                    machine.pull()
+            except CommandError as error:
+                assert error.code in ("SYNC_CONFLICT", "REVISION_CONFLICT")
+                conflicts += error.code == "SYNC_CONFLICT"
+                assert machine.files() == before
+        for place in machines:
+            files = place.files()
+            for name, content in files.items():
+                lines = content.splitlines()
+                assert len(set(lines)) == len(lines), (place.host, name)
+            for name, mine in written[place.host]:
+                assert files[name].splitlines().count(mine.strip()) == 1, (place.host, name)
+    assert conflicts
+
+
 def test_every_byte_that_was_here_stays_in_place_or_in_versions(tmp_path: Path) -> None:
     """500 combinations of here, the cloud and the base, with a fixed seed."""
     chance = random.Random(20261225)
