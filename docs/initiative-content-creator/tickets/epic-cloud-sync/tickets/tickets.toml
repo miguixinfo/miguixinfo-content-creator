@@ -79,3 +79,19 @@ hitl = true
 risk = "medium"
 references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-10, AD-12, AD-13, AD-20)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
 refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "Cada proyecto dice qué vídeos ya publicados puede quitar Miguel de Drive"
+description = "Dos semanas después de publicarse un vídeo, `mcc sync cleanup` recomienda quitar su copia de Drive y dice cuánto libera, sin borrar nada. Quitarla es una segunda parte: solo con la lista que confirma Miguel, a la papelera y tras aprobar él el cambio de regla."
+verify = "Con un vídeo publicado hace 14 días e idéntico en los dos lados, `mcc sync cleanup` lo recomienda con su tamaño y no cambia nada; con la confirmación de Miguel, sale de Drive y la copia local sigue igual."
+covers = ["E06-REQ-10", "E06-REQ-11"]
+okrs = []
+invariants = ["INV-2", "INV-4", "INV-11", "INV-12", "INV-13"]
+context = ["docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md", "docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+after = [4]
+hitl = true
+risk = "high"
+references = ["architecture — docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md (AD-12, AD-20)", "contracts — docs/initiative-content-creator/arch-spine-content-creator/contracts-outline.md"]
+refine = true

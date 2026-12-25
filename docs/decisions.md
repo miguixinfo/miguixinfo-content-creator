@@ -497,6 +497,19 @@ posteriores están en
   - Las exclusiones por nombre no miran mayúsculas. Una ruta cuyo nombre parece una clave se excluye y se muestra como
     `[oculto]`.
 
+- 2026-12-25 — Limpieza de Drive, historia 6.6 (E06-REQ-10 y E06-REQ-11). Miguel pide: «no tengo un límite de espacio, desde la
+  herramienta podremos ir eliminando los que vayan quedando atrás con el tiempo en drive para liberar espacio, de hecho, dile al
+  desarrollador que añada esa feature, que en la herramienta, los diferentes proyectos tengan recomendaciones de borrados tras 2
+  semanas de haberse subido un vídeo (borrado en drive)».
+  - **Lectura adoptada por la PO, que Miguel puede corregir:** dos semanas después de publicarse un vídeo en su red, cada proyecto
+    recomienda quitar su copia de Drive. Es una recomendación: nada se borra solo y la copia local no se toca.
+  - La historia va en dos partes. La A solo recomienda y se puede construir ya. La B quita de Drive y espera a Miguel.
+  - **Abierto, para Miguel:** si «subido» es publicado o subido a Drive; si acepta cambiar AD-12 («Nunca se borra») y completar
+    INV-12; si le basta la papelera de 30 días; si los originales de sus grabaciones entran alguna vez; y si se limpia solo desde
+    sus ordenadores. Las preguntas están en la épica E06 y el texto propuesto, en la historia.
+  - **Para el spike 6.1:** comprobar que rclone lleva a la papelera con `drive.file` y si lo que hay en ella ocupa espacio. Hoy su
+    prueba prohíbe `delete`; hay que ampliarla con un archivo sintético.
+
 ## Resultados de spikes
 
 Cada spike añade aquí su fecha, lo que se probó, el resultado y la decisión que sale de él.

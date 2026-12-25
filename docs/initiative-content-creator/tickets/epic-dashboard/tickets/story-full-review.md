@@ -137,6 +137,8 @@ Verify: Miguel trae un vídeo, lo recorta, pide un cambio y lo aprueba sin abrir
   programa del mismo usuario también podría; por eso decidir pide firma.
 - Dependencia que no figura en `after`: la historia 8.7. El mapa de la iniciativa no declara que E10 necesite E08. Si `mcc calendar` no existe aún,
   03.31 se deja fuera con su nota y se añade después.
+- Limpieza de Drive (historia 6.6): «Por decidir» suma una tarjeta por proyecto con cuántos vídeos se recomienda quitar de Drive y cuánto ocupan. Se
+  abre como lista con casillas, y la confirmación nombra el proyecto y la cuenta. Sin la parte B de esa historia, solo se mira.
 - La medida de OKR-6 se anota al cerrar: pasa la banda buena si Miguel completa los seis pasos. La excelente pide una semana de uso y no bloquea.
 - Assumption: 10 minutos para un permiso y 24 horas para una petición de firma. Son valores de trabajo.
 - Códigos nuevos: ninguno. Evento: `owner.request_discarded`.

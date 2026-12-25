@@ -58,6 +58,10 @@ Los requisitos son literales del PRD.
 - **E06-REQ-08 — Proyecto ocupado:** MIENTRAS se escribe un render del proyecto, `mcc` debe rechazar su sincronización.
 - **E06-REQ-09 — Límite de la nube:** SI la nube rechaza una copia por espacio o cuota, ENTONCES `mcc` debe detenerse y
   listar lo pendiente.
+- **E06-REQ-10 — Recomendar limpieza:** CUANDO se consulta la limpieza de la nube, `mcc` debe listar los vídeos
+  publicados hace 14 días o más cuya copia en la nube es idéntica a la local.
+- **E06-REQ-11 — Limpiar con confirmación:** CUANDO Miguel confirma una lista de vídeos recomendados, `mcc` debe llevar
+  su copia de la nube a la papelera sin tocar la local.
 
 ## Story Coverage Matrix
 
@@ -68,12 +72,14 @@ Los requisitos son literales del PRD.
 | **S3** | Un proyecto pasa de una máquina a otra sin cambiar un byte | E06-REQ-03, E06-REQ-06 | INV-2, INV-4, INV-11, INV-12, INV-13 | — |
 | **S4** | Dos cambios a la vez no se pisan | E06-REQ-04 | INV-4, INV-11, INV-12, INV-13 | — |
 | **S5** | Una copia cortada sigue donde estaba | E06-REQ-07, E06-REQ-08, E06-REQ-09 | INV-2, INV-11, INV-12, INV-13 | — |
+| **S6** | Cada proyecto dice qué vídeos ya publicados puede quitar Miguel de Drive | E06-REQ-10, E06-REQ-11 | INV-2, INV-4, INV-11, INV-12, INV-13 | — |
 
 ## Done when
 
 - Un proyecto subido desde una máquina se baja en otra con los mismos hashes.
 - Un archivo cambiado en los dos extremos queda como conflicto, con ambas versiones conservadas.
 - Un proyecto sin nube configurada hace todo lo demás sin pedirla.
+- Un proyecto recomienda qué vídeos ya publicados quitar de Drive, y no quita ninguno sin la confirmación de Miguel.
 
 ## Boundaries
 
@@ -101,3 +107,14 @@ Los requisitos son literales del PRD.
 - Assumption: rclone lee su propia credencial y `mcc` nunca la ve. Es una excepción a AD-10 que el arquitecto confirma tras la historia 1.
 - Assumption: las historias añaden órdenes u opciones que contracts-outline.md no nombra: `project set-sync`, `--common`, `pull --remote` y `resolve --plan`. El arquitecto las confirma.
 - Assumption: la historia 5 pasa a `hitl: true` y va después de la 4: Miguel hace en su Mac el primer viaje real, y no conviene hacerlo sin saber resolver un conflicto.
+- Decision: 2026-12-25. Miguel pide recomendaciones de borrado en Drive. Entran como historia 6 y requisitos E06-REQ-10 y E06-REQ-11, añadidos también al PRD. E06-REQ-11 no se construye hasta que Miguel apruebe el cambio de AD-12 e INV-12 que propone la historia.
+
+### Preguntas para Miguel
+
+Sobre la historia 6. La primera parte, recomendar sin borrar, no espera a ninguna.
+
+1. ¿«Subido» es publicado en su red o subido a Drive? Valor de trabajo: publicado en su red, y dos semanas desde la última cuenta en la que salió.
+2. ¿Acepta cambiar la regla para que la herramienta pueda quitar archivos de Drive, solo con la lista exacta que él confirme cada vez? Hoy AD-12 dice «Nunca se borra». Valor de trabajo: no se quita nada.
+3. ¿Le basta la papelera de Drive, de donde se puede recuperar durante 30 días, o quiere borrado definitivo? Lo que está en la papelera seguiría ocupando espacio hasta vaciarla; falta comprobarlo. Valor de trabajo: papelera.
+4. ¿Se debe recomendar alguna vez quitar de Drive los originales de sus grabaciones? Valor de trabajo: nunca.
+5. ¿Le parece bien que solo se pueda limpiar desde uno de sus ordenadores, para que la copia que queda sea la suya? Valor de trabajo: sí.
