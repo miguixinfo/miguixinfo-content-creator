@@ -56,6 +56,7 @@ STOPS: tuple[Stop, ...] = (
             Impediment.HISTORY_FROM_THE_FUTURE,
             Impediment.ACCOUNT_UNREADABLE,
             Impediment.VIDEO_UNREADABLE,
+            Impediment.PUBLICATION_UNREADABLE,
         ),
     ),
     Stop(ACCOUNT_NOT_FOUND, (Impediment.ACCOUNT_NOT_FOUND,)),

@@ -50,12 +50,14 @@ class Adopting:
             return Adopted(outcome, None, None)
         status = document["status"]
         identifier = None if previous is None and order.dry_run else document["publication_id"]
+        identified = document["sha256"] is not None or bool(document.get("owner_confirmation"))
+        unwritten = Adopted(outcome, status, identifier, identified=identified)
         if document == previous:
-            return Adopted(outcome, status, identifier)
+            return unwritten
         data = self.codec.dump(name, document)
         if order.dry_run:
             store.check(name)
-            return Adopted(outcome, status, identifier)
+            return unwritten
         written = store.write(name, data, content)
         warnings: tuple[WarningInfo, ...] = ()
         if written.changed:
@@ -68,4 +70,6 @@ class Adopting:
                 order.request_id,
             )
             warnings = self.note(order.project_id, change)
-        return Adopted(outcome, status, identifier, written.changed, written.synced, not warnings)
+        return Adopted(
+            outcome, status, identifier, written.changed, written.synced, not warnings, identified
+        )

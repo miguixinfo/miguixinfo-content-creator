@@ -180,8 +180,15 @@ class SendPermissions:
         gone = None
         if video.get("legacy") is not None:
             origin = approvals.legacy_account(project_id)
-            record = _publication(reading, project_id, origin)
-            gone = approvals.decided_by_publication(record, account_id, origin)
+            try:
+                record = _publication(reading, project_id, origin)
+            except (CommandError, ValueError, RecursionError):
+                detail = f"publications/{origin}.json no se puede leer"
+                found.append(Blocker(Impediment.PUBLICATION_UNREADABLE, detail))
+                record = None
+            approved = None if video["approval"] is None else video["approval"]["sha256"]
+            later = record is not None and rules.rejected_after_note(record, video, history)
+            gone = approvals.decided_by_publication(record, account_id, origin, approved, later)
         if approvals.may_be_published(video) if gone is None else gone:
             detail = "`legacy.publication` del vídeo: salió, o pudo salir, antes"
             found.append(Blocker(Impediment.ALREADY_PUBLISHED, detail))
@@ -218,21 +225,30 @@ class SendPermissions:
 
 
 def _publication(reading: "_Reading", project_id: str, account_id: str) -> Mapping[str, Any] | None:
-    """The publication of the video for that account; None if there is none to be read."""
+    """The publication of the video for that account; None if there is none.
+
+    Read strictly: what is there and cannot be understood raises, it is never taken for none.
+    """
     name = reading.folder.rstrip("/").rsplit("/", 1)[-1]
-    try:
-        content = reading.manifests.publication(project_id, name, account_id)
-    except CommandError:
-        return None
+    content = reading.manifests.publication(project_id, name, account_id)
     if content is None:
         return None
-    try:
-        found = json.loads(content)
-    except (ValueError, RecursionError):
-        return None
-    if not isinstance(found, dict) or found.get("account_id") != account_id:
-        return None
-    return found if reading.video and found.get("video_id") == reading.video["id"] else None
+    found = json.loads(content, object_pairs_hook=_unrepeated)
+    if (
+        not approvals.is_readable_publication(found)
+        or found.get("account_id") != account_id
+        or reading.video is None
+        or found.get("video_id") != reading.video["id"]
+    ):
+        raise ValueError("no es la publicación de ese vídeo en esa cuenta")
+    document: Document = found
+    return document
+
+
+def _unrepeated(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    if len({key for key, _ in pairs}) != len(pairs):
+        raise ValueError("clave repetida")
+    return dict(pairs)
 
 
 def _account_impediments(account: Mapping[str, Any], account_id: str) -> list[Blocker]:

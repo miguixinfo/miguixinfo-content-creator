@@ -94,8 +94,7 @@ def test_a_publication_after_the_import_is_written_down(machine: Machine, source
         "2026-03-04",
     )
     assert document["status"] == "approved"
-    recorded = [e for e in machine.events(PROJECT) if e["type"] == "video.publication_recorded"]
-    event = recorded[-1]
+    event = machine.events(PROJECT)[-1]
     assert (event["type"], event["from"], event["to"], event["actor"]) == (
         "video.publication_recorded",
         "queued",
@@ -303,7 +302,15 @@ def test_an_import_without_failures_says_none(machine: Machine, source: Path) ->
     result = machine.ok(*base.command(source))
 
     assert result["data"]["failures"] == 0
-    assert set(codes(result)) == {"PUBLICATION_INCOMPLETE"}
+    # Only what the source leaves unsaid about its publications.
+    assert [(w["code"], w["message"]) for w in result["warnings"]] == [
+        ("PUBLICATION_INCOMPLETE", message)
+        for message in (
+            "cerebro/videos/2026-03-03-un-faro.json: missing_text, unknown_published_time.",
+            "cerebro/videos/2026-03-04-dos-faros.json: expired, limit:container, missing_text.",
+            "diario/reserva-faro.mp4: limit:container, missing_text.",
+        )
+    ]
 
 
 # How a line of the register finds its card.

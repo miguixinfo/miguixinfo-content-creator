@@ -131,6 +131,26 @@ def identity_twin(
     )
 
 
+def unidentified_send(
+    publication: Mapping[str, Any], others: Sequence[Stored]
+) -> Mapping[str, Any] | None:
+    """A send of the account whose file is unknown: any file could be that one (INV-7).
+
+    Only Miguel clears it, with `owner_confirmation` on that publication.
+    """
+    return next(
+        (
+            other
+            for _, other in others
+            if other["account_id"] == publication["account_id"]
+            and may_have_gone_out(other)
+            and other["sha256"] is None
+            and not other.get("owner_confirmation")
+        ),
+        None,
+    )
+
+
 def same_file_elsewhere(
     project_id: str,
     publication: Mapping[str, Any],

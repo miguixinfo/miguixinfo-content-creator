@@ -65,6 +65,8 @@ class Adopted:
     changed: bool = False
     synced: bool = True
     history_recorded: bool = True
+    # A send that names its file, or that Miguel confirmed without it.
+    identified: bool = True
 
 
 def merge(
@@ -183,8 +185,12 @@ def _sent(base: Mapping[str, Any], seed: Legacy) -> dict[str, Any]:
 def _after_send(document: dict[str, Any], seed: Legacy) -> tuple[str, dict[str, Any]]:
     """Only what was unknown is filled in; a send is never taken back."""
     status = Status(document["status"])
+    # The file of a send that had none, once the source has it again.
+    file = {}
+    if document["imported"] and document["sha256"] is None and seed.sha256 is not None:
+        file = {"sha256": seed.sha256, "render_id": seed.render_id}
     if seed.state == SENDING and status == Status.PUBLISHING:
-        return "unchanged", document
+        return ("updated", document | file) if file else ("unchanged", document)
     if seed.state == ABSENT and not document["imported"]:
         return "unchanged", document
     if seed.state != PUBLISHED or (
@@ -195,7 +201,7 @@ def _after_send(document: dict[str, Any], seed: Legacy) -> tuple[str, dict[str, 
         name: getattr(seed, name)
         for name in ("post_id", "url", "published_at", "caption")
         if document[name] is None and getattr(seed, name) is not None
-    }
+    } | file
     if status == Status.PUBLISHING:
         wanted = document | facts | {"status": Status.PUBLISHED.value, "imported": True}
         wanted["attempts"] = [

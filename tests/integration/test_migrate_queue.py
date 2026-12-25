@@ -403,8 +403,9 @@ def test_the_old_note_is_overruled_only_by_a_send_on_record(machine: Machine, so
     draft = publication(machine, WINTER)
     origin = f"instagram-{PROJECT}"
 
-    assert decided_by_publication(draft, "otra", origin) is None
-    assert decided_by_publication(publication(machine, FIRST), "otra", origin) is False
+    assert decided_by_publication(draft, "otra", origin, draft["sha256"]) is None
+    done = publication(machine, FIRST)
+    assert decided_by_publication(done, "otra", origin, done["sha256"]) is False
 
 
 def test_judging_by_the_register_skips_no_other_check_of_the_approval(
@@ -421,9 +422,9 @@ def test_judging_by_the_register_skips_no_other_check_of_the_approval(
     attempt = {
         "attempt_id": "a1",
         "host_id": "h1",
-        "started_at": "2026-03-01T13:10:00+01:00",
+        "started_at": "2026-03-05T13:10:00+01:00",
         "remote_handle": None,
-        "commit_started_at": "2026-03-01T13:10:00+01:00",
+        "commit_started_at": "2026-03-05T13:10:00+01:00",
         "outcome": "rejected",
         "error": "no",
     }
@@ -858,9 +859,9 @@ def test_the_register_decides_over_the_old_note(machine: Machine, source: Path) 
     attempt = {
         "attempt_id": "a1",
         "host_id": "h1",
-        "started_at": "2026-03-01T13:10:00+01:00",
+        "started_at": "2026-03-02T13:10:00+01:00",
         "remote_handle": None,
-        "commit_started_at": "2026-03-01T13:10:00+01:00",
+        "commit_started_at": "2026-03-02T13:10:00+01:00",
         "outcome": "rejected",
         "error": "no",
     }

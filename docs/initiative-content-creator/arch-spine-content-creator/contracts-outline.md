@@ -216,7 +216,8 @@ Importación del sistema antiguo (historia 2.9, `mcc.migration`; desaparece tras
   `limit:<regla>`, `not_measured`, `not_approved`, `not_authorized`, `duplicate_file`, `no_video_file`,
   `video_changed`, `queued_video_missing`, `conflicting_queue_entries`, `unknown_account`, `missing_post_id`,
   `conflicting_post_ids`, `missing_published_time`, `unknown_published_time`, `unknown_register_state`,
-  `no_fingerprint`, `extra_fingerprint`, `broken_fingerprint`, `text_unknown` o un código de error. Aviso nuevo:
+  `no_fingerprint`, `extra_fingerprint`, `broken_fingerprint`, `text_unknown`, `register_missing` o un código de error.
+  `schedule` y `preflight` pueden responder además `unidentified_publication` y `publication_unreadable`. Aviso nuevo:
   `PUBLICATION_INCOMPLETE`. Eventos: `publication.imported` y `publication.import_refreshed`.
 - `video.json: legacy` de un vídeo importado: `source`, `publication`, `url`, `format`, `hook`, `video` (ruta del MP4
   en la carpeta antigua) y, a veces, `published_on` y `refreshes` (revisiones que solo anotaron lo publicado).
@@ -660,6 +661,7 @@ Códigos: `BUDGET_REQUIRED` (6; `details.quote_id`, `estimated`, `provider`, `un
 | `imported` | Traída del sistema antiguo, ya enviada: solo entonces `caption` y las horas pueden faltar |
 | `time_unknown` | Opcional; de `published_at` solo consta el día (historia 5.7) |
 | `legacy_digest` | Opcional; lo último que la importación escribió en una pendiente: si no coincide, la cambió `mcc` |
+| `owner_confirmation` | Opcional; referencia al mensaje de Miguel que acepta un envío sin huella. Se escribe a mano (historia 5.7) |
 | `attempts[]` | `attempt_id`, `host_id`, `started_at`, `remote_handle`, `commit_started_at`, `outcome` (`pending`, `published`, `rejected`, `unknown`), `error` |
 | `post_id`, `url`, `published_at` | Tras publicar |
 

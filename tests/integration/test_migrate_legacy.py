@@ -461,8 +461,10 @@ def test_a_broken_card_is_reported_and_the_others_come_in(machine: Machine, sour
         "reason": "invalid_json",
     }
     assert found[old.PUBLISHED]["outcome"] == found[old.MISSING]["outcome"] == "imported"
-    codes = [w["code"] for w in result["warnings"]]
-    assert [c for c in codes if c != "PUBLICATION_INCOMPLETE"] == ["RECORD_EXCLUDED"]
+    assert [w["code"] for w in result["warnings"]] == [
+        "RECORD_EXCLUDED",
+        *["PUBLICATION_INCOMPLETE"] * 3,
+    ]
     assert not manifest(machine, old.QUEUED).exists()
 
 
@@ -738,6 +740,8 @@ def test_no_credential_reaches_the_store_the_history_the_logs_or_the_report(
         assert SECRET not in text and META_TOKEN not in text and "a1" * 20 not in text
     # The id of a post is copied into its publication (E05-REQ-01.1); a container is not.
     assert '"1000"' not in everything(machine.store)
+    holders = [p for p in machine.store.rglob("*.json") if '"2000"' in p.read_text("utf-8")]
+    assert [p.parent.name for p in holders] == ["publications"]
 
 
 @pytest.mark.parametrize(

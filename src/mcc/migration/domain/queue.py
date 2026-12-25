@@ -39,7 +39,7 @@ def instant(written: str | None) -> datetime | None:
     except ValueError:
         return None
     if moment.tzinfo is not None:
-        return moment
+        return moment.astimezone(zone)
     local = moment.replace(tzinfo=zone)
     # March skips an hour: a time in it never happened.
     there = datetime.fromtimestamp(local.timestamp(), zone)

@@ -59,6 +59,8 @@ class Imported:
     entries: list[dict[str, Any]] = field(default_factory=list)
     results: list[Adopted] = field(default_factory=list)
     creates: list[str] = field(default_factory=list)
+    # (project, video, sha256) of what it wrote as sent or scheduled.
+    taken: list[tuple[str, str, str]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -77,6 +79,8 @@ class ImportPublications:
         recorded: Sequence[tuple[str, str, str]],
         # Whether the standing authorization of the account is in force in `mcc`.
         authorized: bool,
+        # Without the register nothing says that a pending one did not go out.
+        register_missing: bool,
         request_id: str,
         dry_run: bool,
     ) -> Imported:
@@ -89,11 +93,20 @@ class ImportPublications:
         for video in videos:
             entries = [e for e in queued if e.card == video.stem]
             records = [p for p in published if p.number in video.trace.records]
+            mixed: list[str] = []
             if any(e.foreign for e in entries) or any(r.foreign for r in records):
-                done.entries.append(_entry(video, "excluded", ["unknown_account"]))
-                continue
+                mixed = ["unknown_account"]
+                entries = [e for e in entries if not e.foreign]
+                records = [r for r in records if not r.foreign]
+                # A send of this account is recorded whatever else the lines say.
+                gone = video.trace.publication in ("published", "sent_unknown")
+                if not (gone and (records or any(e.published for e in entries))):
+                    done.entries.append(_entry(video, "excluded", mixed))
+                    continue
+                video = replace(video, trace=_own(video.trace, entries, records))
             if video.trace.publication in ("published", "sent_unknown"):
                 seed, reasons = self._sent(source, video, entries, records, now)
+                reasons += mixed
                 order = 0
             else:
                 seed, reasons = self._pending(source, video, entries, now)
@@ -101,6 +114,9 @@ class ImportPublications:
                 if seed.state == "scheduled" and not authorized:
                     seed = replace(seed, state="draft", scheduled_at=None)
                     reasons = [*reasons, "not_authorized"]
+                if seed.state == "scheduled" and register_missing:
+                    seed = replace(seed, state="draft", scheduled_at=None)
+                    reasons = [*reasons, "register_missing"]
             key = (order, seed.scheduled_at or "9", video.source)
             planned.append((key, video, seed, reasons))
         for _, video, seed, reasons in sorted(planned, key=lambda item: item[0]):
@@ -113,6 +129,7 @@ class ImportPublications:
                 reasons = [*reasons, "duplicate_file"]
             if seed.state != "draft" and seed.sha256 is not None:
                 taken.add((project_id, video_id or video.folder, seed.sha256))
+                done.taken.append((project_id, video_id or video.folder, seed.sha256))
             try:
                 if video_id is None:
                     result = _planned(seed)
@@ -124,6 +141,9 @@ class ImportPublications:
                 done.entries.append(_entry(video, "failed", [*reasons, error.code]))
                 continue
             done.results.append(result)
+            # It names its file, or Miguel said that it does not matter.
+            if result.identified:
+                reasons = [r for r in reasons if r != "no_fingerprint"]
             if result.outcome == "absent":
                 if not reasons:
                     continue
@@ -227,6 +247,22 @@ class ImportPublications:
         return seed, reasons
 
 
+def _own(
+    trace: legacy.Trace,
+    entries: Sequence[legacy.QueueEntry],
+    records: Sequence[legacy.Publication],
+) -> legacy.Trace:
+    """The trace without what the lines of another account say."""
+    out = any(e.published for e in entries) or any(r.state == "publicado" for r in records)
+    links = [*(e.url for e in entries), *(r.url for r in records)]
+    return replace(
+        trace,
+        publication="published" if out else "sent_unknown",
+        url=next((link for link in links if link), None),
+        records=tuple(r.number for r in records),
+    )
+
+
 def _render_of(video: Video, sha256: str | None) -> str | None:
     renders = () if video.stored is None else video.stored.renders
     return next((render for render, found in reversed(renders) if found == sha256), None)
@@ -258,7 +294,8 @@ def _planned(seed: Legacy) -> Adopted:
     states = {"published": "published", "sending": "publishing"}
     if seed.state == "absent":
         return Adopted("absent", None, None)
-    return Adopted("created", states.get(seed.state, seed.state), None)
+    state = states.get(seed.state, seed.state)
+    return Adopted("created", state, None, identified=seed.sha256 is not None)
 
 
 def _entry(video: Video, outcome: str, reasons: Sequence[str]) -> dict[str, Any]:

@@ -85,6 +85,8 @@ class PublicationModel(_Model):
     time_unknown: bool = False
     # What the import last wrote on a pending one; if it no longer matches, `mcc` changed it.
     legacy_digest: str | None = None
+    # Written by hand: the message where Miguel accepts that the file of this send is unknown.
+    owner_confirmation: Text | None = None
 
     @model_validator(mode="after")
     def complete_for_its_status(self) -> "PublicationModel":

@@ -1025,11 +1025,20 @@ largas y contenedores distintos (otra versión de Chrome puede dar otros fotogra
     solo ese borrador de la importación los admite; `schedule` y `preflight` lo rechazan y la importación no está lista.
     Si la entrada no tiene un vídeo en el almacén (sin ficha, o con una que no se puede leer o nombrar), no hay dónde
     escribirla: se nombra (`no_video_card` o `without_publication`) y `data.ready` es `false`.
-  - INV-7.7: en la cuenta de origen, la publicación manda sobre `legacy.publication` solo si consta un envío o un
-    rechazo de la red; en otra cuenta, solo si consta un envío con su huella. `send_permission` sigue comprobando todo
-    lo demás de la aprobación.
+  - INV-7.7: en la cuenta de origen, un envío anotado manda siempre. Para pasar por encima de `legacy.publication` la
+    publicación ha de ser del archivo aprobado: en otra cuenta, con un envío; en la de origen, en `failed` y con un
+    rechazo de un día posterior al publicado y posterior a la última anotación de la nota. `send_permission` sigue
+    comprobando todo lo demás de la aprobación.
   - La orden sigue escribiendo salvo con `--dry-run`, como la historia 2.9.
   - **Abierto:** los recuentos de `--dry-run` sobre la carpeta real no se han sacado; hacen falta para la PR y para
-    confirmar el formato. Un publicado sin huella ni archivo (`no_fingerprint`) no puede detectarse como repetido por
-    su contenido y no impide el relevo: decide Miguel si debe impedirlo. Los vídeos importados siguen sin control de
-    calidad anotado (historia 5.3) y no pueden enviarse.
+    confirmar el formato. Los vídeos importados siguen sin control de calidad anotado (historia 5.3) y no
+    pueden enviarse.
+  - **Tras la revisión: cualquier duda sobre si algo ya salió impide enviarlo.** Las huellas del registro se comparan
+    también con los renders del almacén; las publicaciones de lo enviado se escriben antes que la nota del vídeo; sin
+    registro de publicados nada queda `scheduled` ni la importación está lista (lo que `mcc` cambió a mano se conserva);
+    una publicación de origen que no se puede leer es el impedimento `publication_unreadable`.
+  - **Decisión de la PO: un publicado sin huella ni archivo bloquea la cuenta hasta que Miguel confirme.** La
+    importación no está lista y `schedule` y `preflight` responden `unidentified_publication`. Se resuelve recuperando
+    el archivo o su `huella` y reimportando, o con `owner_confirmation` (referencia al mensaje de Miguel), escrito a
+    mano en esa publicación. **Pendiente de que el arquitecto confirme el campo.** No cubre una línea del registro sin
+    huella que tampoco encuentra su vídeo: esa solo deja la importación como no lista.

@@ -25,6 +25,7 @@ from mcc.migration.domain import knowledge, legacy
 from mcc.migration.domain import queue as queueing
 from mcc.shared.api import (
     LEGACY_SOURCE_INVALID,
+    PROJECT_NOT_FOUND,
     SOURCE_OVERLAPS_STORE,
     CommandError,
     CommandResult,
@@ -53,7 +54,15 @@ IMPORT_INCOMPLETE = "IMPORT_INCOMPLETE"
 MEASUREMENT_CHANGED = "MEASUREMENT_CHANGED"
 # Reasons of a publication that leave something of the source behind: no handover yet.
 NOT_HANDED_OVER = frozenset(
-    {"extra_fingerprint", "broken_fingerprint", "no_video_file", "video_changed"}
+    {
+        "extra_fingerprint",
+        "broken_fingerprint",
+        "no_video_file",
+        "video_changed",
+        "no_fingerprint",
+        "unknown_account",
+        "register_missing",
+    }
 )
 
 
@@ -133,6 +142,7 @@ class ImportLegacy:
             replace(p, number=number, foreign=legacy.of_another_account(raw, *account))
             for number, raw, p in _register(source, legacy.PUBLISHED, legacy.publication, excluded)
         ]
+        register_missing = source.data(legacy.PUBLISHED) is None
         card_names = source.names(legacy.CARDS, ".json")
         cards = _cards(source, card_names, excluded)
         found_knowledge = cards_of_brain.read(source)
@@ -152,7 +162,21 @@ class ImportLegacy:
                         routine.source,
                     ),
                 )
-        prepared = [_prepare(source, routine, c, queue, published, grant) for c in cards]
+        # What the store already holds: the register may name a file that the source lost.
+        held = self._stored(routine.project_id)
+        renders = {path: _prints(video) for path, video in _by_source(held).items()}
+        prepared = [
+            _prepare(
+                source,
+                routine,
+                c,
+                queue,
+                published,
+                grant,
+                renders.get(f"{legacy.CARDS}/{c.stem}.json", frozenset()),
+            )
+            for c in cards
+        ]
         known = {c.stem for c in cards} | {
             PurePosixPath(e["source"]).stem for e in excluded if "#" not in e["source"]
         }
@@ -183,6 +207,25 @@ class ImportLegacy:
         recorded = self.publications.recorded(routine.account_id)
         project = self.store.project(seed, request_id, dry_run)
         videos, adopted, failed = [], [], []
+        files = _Files(source)
+        publishing = ImportPublications(self.publications, self.now)
+        authorized = project.authorization in ("created", "existing")
+        # What went out is written before any note of a video: an import that stops between
+        # the two must not leave a note that an older publication could overrule.
+        gone = self._gone(files, held, routine.project_id, prepared, queue, published)
+        first = publishing.run(
+            source,
+            routine.project_id,
+            routine.account_id,
+            gone,
+            queue,
+            published,
+            recorded,
+            authorized,
+            register_missing,
+            request_id,
+            dry_run,
+        )
         # Cards that did not come in, but whose video may be here from an earlier import.
         stems = {e.card for e in queue} | {
             PurePosixPath(e["source"]).stem for e in excluded if "#" not in e["source"]
@@ -201,8 +244,11 @@ class ImportLegacy:
             seed, cards, project.niche or seed.niche, videos + failed, request_id, dry_run
         )
         matched = {number for item in prepared for number in item.records}
+        matched |= {number for video in gone for number in video.trace.records}
         for stem in sorted(stems):
-            trace = legacy.trace(stem, None, queue, published, _Files(source).prints(stem, queue))
+            prints = files.prints(stem, queue)
+            prints |= renders.get(f"{legacy.CARDS}/{stem}.json", frozenset())
+            trace = legacy.trace(stem, None, queue, published, prints)
             matched.update(trace.records)
             if trace.publication not in ("published", "sent_unknown"):
                 continue
@@ -223,8 +269,7 @@ class ImportLegacy:
             report["publication"] = trace.publication
             report |= _previous(found, trace.publication)
         excluded += failed
-        files = _Files(source)
-        stored = self._stored(routine.project_id, dry_run)
+        stored = _by_source(self._stored(routine.project_id))
         known_videos = self._known(
             files, stored, routine.project_id, prepared, videos, queue, published, matched
         )
@@ -244,28 +289,35 @@ class ImportLegacy:
         adopted += reserves.adopted
         excluded += reserves.excluded
         if not dry_run:
-            stored = self._stored(routine.project_id, dry_run)
+            stored = _by_source(self._stored(routine.project_id))
         known_videos = [
             replace(v, stored=stored.get(v.source, v.stored))
             for v in [*known_videos, *reserves.videos]
         ]
-        sent = ImportPublications(self.publications, self.now).run(
+        done = {e["source"] for e in first.entries}
+        sent = publishing.run(
             source,
             routine.project_id,
             routine.account_id,
-            known_videos,
+            [v for v in known_videos if v.source not in done],
             queue,
             published,
-            recorded,
-            project.authorization in ("created", "existing"),
+            [*recorded, *first.taken],
+            authorized,
+            register_missing,
             request_id,
             dry_run,
         )
+        sent = Imported(
+            sorted([*first.entries, *sent.entries], key=lambda e: e["source"]),
+            [*first.results, *sent.results],
+            [*first.creates, *sent.creates],
+        )
         states = {i.entry["source"]: i.trace.publication for i in prepared}
         for stem in stems:
-            prints = files.prints(stem, queue)
-            trace = legacy.trace(stem, None, queue, published, prints)
-            states[f"{legacy.CARDS}/{stem}.json"] = trace.publication
+            path = f"{legacy.CARDS}/{stem}.json"
+            prints = files.prints(stem, queue) | renders.get(path, frozenset())
+            states[path] = legacy.trace(stem, None, queue, published, prints).publication
         # A spare video that could not come in still has to go out from somewhere.
         states |= {e["source"]: "queued" for e in [*reserves.entries, *reserves.excluded]}
         states |= {v.source: v.trace.publication for v in known_videos}
@@ -310,18 +362,49 @@ class ImportLegacy:
         )
         reported = _report(source.root, project, seed, videos, adopted, findings, placed, dry_run)
         missing = complete(states, sent.entries)
-        return _with_publications(reported, sent, reserves, missing, excluded, dry_run)
+        reported = _with_publications(reported, sent, reserves, missing, excluded, dry_run)
+        return _without_register(reported) if register_missing else reported
 
-    def _stored(self, project_id: str, dry_run: bool) -> dict[str, StoredVideo]:
-        """The videos of the project that came from the source, by where they came from."""
+    def _stored(self, project_id: str) -> tuple[StoredVideo, ...]:
         try:
-            found = self.store.videos(project_id, writes=False)
-        except CommandError:
-            # The dry run of a project that is not there yet.
-            if not dry_run:
+            return self.store.videos(project_id, writes=False)
+        except CommandError as error:
+            # The first import, or its dry run.
+            if error.code != PROJECT_NOT_FOUND:
                 raise
-            return {}
-        return {v.source: v for v in sorted(found, key=lambda v: v.folder) if v.source}
+            return ()
+
+    def _gone(
+        self,
+        files: "_Files",
+        held: Sequence[StoredVideo],
+        project_id: str,
+        prepared: Sequence[_Prepared],
+        queue: Sequence[legacy.QueueEntry],
+        published: Sequence[legacy.Publication],
+    ) -> list[Video]:
+        """Every video of the store that went out, or may have.
+
+        Those made in `mcc` too: the register may name the very file of one of them.
+        """
+        items = {i.entry["source"]: i for i in prepared}
+        sources = _by_source(held)
+        found = []
+        for there in held:
+            folder = f"projects/{project_id}/videos/{there.folder}"
+            path, stem, day = folder, "", None
+            if there.source and sources[there.source] == there:
+                path, stem = there.source, PurePosixPath(there.source).stem
+            prints = files.prints(stem, queue) if stem else frozenset()
+            if (item := items.get(path)) is not None:
+                trace, day = item.trace, item.seed.legacy.get("published_on")
+            else:
+                trace = legacy.trace(stem, None, queue, published, prints | _prints(there))
+            if trace.publication not in ("published", "sent_unknown"):
+                continue
+            mp4, _ = _locate(files, trace) if stem else (None, None)
+            found.append(Video(stem, path, there, there.status, folder, day, trace, mp4))
+        return found
 
     def _known(
         self,
@@ -348,7 +431,9 @@ class ImportLegacy:
             trace = (
                 item.trace
                 if item is not None
-                else legacy.trace(stem, None, queue, published, files.prints(stem, queue))
+                else legacy.trace(
+                    stem, None, queue, published, files.prints(stem, queue) | _prints(there)
+                )
             )
             if trace.publication in ("published", "sent_unknown"):
                 matched.update(trace.records)
@@ -398,7 +483,8 @@ class ImportLegacy:
             if mp4 is None:
                 done.excluded.append(_excluded(path, problem or "mp4_not_found"))
                 continue
-            trace = legacy.trace(stem, None, queue, published, frozenset({mp4.sha256}))
+            prints = _prints(stored.get(path)) | {mp4.sha256}
+            trace = legacy.trace(stem, None, queue, published, prints)
             matched.update(trace.records)
             state = "queued" if trace.publication == "none" else trace.publication
             trace = replace(trace, publication=state)
@@ -633,6 +719,25 @@ def _with_publications(
     return CommandResult(data=data, text="\n".join(lines), warnings=tuple(warnings))
 
 
+def _by_source(videos: Sequence[StoredVideo]) -> dict[str, StoredVideo]:
+    """Those that came from the source, by where they came from."""
+    return {v.source: v for v in sorted(videos, key=lambda v: v.folder) if v.source}
+
+
+def _prints(video: StoredVideo | None) -> frozenset[str]:
+    """The fingerprints of every render the store holds of it."""
+    return frozenset() if video is None else frozenset(sha256 for _, sha256 in video.renders)
+
+
+def _without_register(report: CommandResult) -> CommandResult:
+    message = f"{legacy.PUBLISHED}: no está; nada se programa y no está listo para el relevo."
+    return CommandResult(
+        data=dict(report.data) | {"ready": False},
+        text=f"{report.text}\n{message}",
+        warnings=(*report.warnings, WarningInfo(PUBLICATION_INCOMPLETE, message)),
+    )
+
+
 def _slugs(card_names: Sequence[str], queue: Sequence[legacy.QueueEntry]) -> tuple[str, ...]:
     """The slugs of every video the source knows, whether it comes in or not."""
     stems = {name.removesuffix(".json") for name in card_names} | {e.card for e in queue}
@@ -753,9 +858,11 @@ def _prepare(
     queue: Sequence[legacy.QueueEntry],
     published: Sequence[legacy.Publication],
     grant: GrantSeed | None,
+    renders: frozenset[str],
 ) -> _Prepared:
     files = _Files(source)
-    trace = legacy.trace(card.stem, card.url, queue, published, files.prints(card.stem, queue))
+    prints = files.prints(card.stem, queue) | renders
+    trace = legacy.trace(card.stem, card.url, queue, published, prints)
     found, reason = _locate(files, trace)
     path = f"{legacy.CARDS}/{card.stem}.json"
     dropped = list(card.dropped)
