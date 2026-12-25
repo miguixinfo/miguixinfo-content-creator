@@ -3,6 +3,7 @@
 import pytest
 
 from mcc.storage.api import Reason, holds_secret, path_exclusion, scans_content, shown_path
+from mcc.storage.domain.exclusions import SecretScan
 
 # In two pieces, so that no scanner takes it for a real one.
 KEY = "sk_" + "a1b2c3d4e5f6a7b8c9d0e1f2"
@@ -54,21 +55,31 @@ def test_originals_take_part_only_when_asked() -> None:
 
 
 @pytest.mark.parametrize(
-    ("path", "size", "expected"),
+    ("path", "expected"),
     [
-        ("videos/a/script.json", 10, True),
-        ("a.JSONL", 10, True),
-        ("project.yaml", 10, True),
-        ("a.md", 8 * 1024 * 1024, True),
-        ("a.md", 8 * 1024 * 1024 + 1, False),
-        ("a.js", 1, True),
-        ("a.txt", 1, True),
-        ("a.mp4", 1, False),
-        ("shared/voice-cache/a.json", 10, False),
+        ("videos/a/script.json", True),
+        ("a.JSONL", True),
+        ("project.yaml", True),
+        ("a.yml", True),
+        ("a.md", True),
+        ("a.js", True),
+        ("a.txt", True),
+        ("a.mp4", False),
+        ("shared/voice-cache/a.json", False),
     ],
 )
-def test_which_content_is_read_for_a_key(path: str, size: int, expected: bool) -> None:
-    assert scans_content(path, size) is expected
+def test_which_content_is_read_for_a_key(path: str, expected: bool) -> None:
+    assert scans_content(path) is expected
+
+
+@pytest.mark.parametrize("before", [0, 1024 * 1024 - 9, 3 * 1024 * 1024 + 5, 9 * 1024 * 1024])
+def test_a_long_text_is_searched_in_pieces(before: int) -> None:
+    text = (b"word " * (before // 5 + 1))[:before] + f" {KEY} ".encode() + b"end " * (512 * 1024)
+    for content, expected in ((text, True), (text.replace(KEY.encode(), b"x"), False)):
+        scan = SecretScan("a.md")
+        for start in range(0, len(content), 4096):
+            scan.feed(content[start : start + 4096])
+        assert scan.found() is expected
 
 
 def test_a_key_in_the_content_is_noticed() -> None:

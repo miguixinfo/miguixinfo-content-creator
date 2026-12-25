@@ -28,7 +28,7 @@ from mcc.storage.domain.compare import (
 from mcc.storage.domain.exclusions import (
     VOICE_CACHE,
     Reason,
-    holds_secret,
+    SecretScan,
     path_exclusion,
     path_key,
     scans_content,
@@ -63,6 +63,15 @@ class CloudBackend(Protocol):
         """The content of a file, or its first `count` bytes."""
         ...
 
+    def list_folder(self, folder: str) -> tuple[RemoteFile, ...] | None:
+        """The files of that folder, none below it; None only if it surely is not there."""
+        ...
+
+    def upload(self, source: str, folder: str, path: str, versions: str, *, replace: bool) -> None:
+        """Copy the local file `source` to `path`. What is there is kept in `versions` before
+        it is replaced; without `replace`, it is also asked not to replace anything."""
+        ...
+
 
 @dataclass
 class LocalScan:
@@ -81,6 +90,10 @@ class LocalFiles(Protocol):
 
     def base(self, unit: str) -> tuple[Base | None, bool]:
         """The base of that unit, and whether there is one that cannot be read."""
+        ...
+
+    def replacing(self, unit: str) -> Mapping[str, str]:
+        """The files that an upload was replacing, with the hash of what they had."""
         ...
 
 
@@ -110,6 +123,9 @@ class Looked:
     # The folders that the cloud does not have yet.
     absent: tuple[str, ...]
     base_ignored: bool
+    # Both sides as compared, by path.
+    local: Mapping[str, FileState]
+    remote: Mapping[str, FileState]
 
 
 def look(
@@ -144,6 +160,11 @@ def look(
         # The base of what is common may know more than what is being looked at.
         prefixes = tuple(part.prefix for part in parts)
         seen = {p: s for p, s in base.files.items() if p.startswith(prefixes)}
+        # An upload that was cut may have moved the old one away: that is not a deletion.
+        there = {path for path, _ in listed}
+        for path, sha256 in local.replacing(unit).items():
+            if path not in there and path in seen and seen[path].sha256 == sha256:
+                del seen[path]
         base = Base(base.remote, base.revision, seen)
 
     def extends(path: str, side: Side, shorter: FileState) -> bool:
@@ -165,7 +186,7 @@ def look(
         excluded=excluded,
         extends=extends,
     )
-    return Looked(comparison, tuple(absent), ignored)
+    return Looked(comparison, tuple(absent), ignored, here.files, dict(listed))
 
 
 def missing_voices(looked: Looked) -> bool:
@@ -208,14 +229,14 @@ def _add_remote(
 def _hash_remote(cloud: CloudBackend, part: Part, file: RemoteFile, path: str) -> tuple[str, bool]:
     """E06-REQ-02.10: read it, without keeping a copy. Also whether it holds a key."""
     digest, size = hashlib.sha256(), 0
-    kept: list[bytes] | None = [] if scans_content(path, file.size_bytes) else None
+    scan = SecretScan(path) if scans_content(path) else None
     for chunk in cloud.read(part.folder, file.path):
         digest.update(chunk)
         size += len(chunk)
         if size > file.size_bytes:
             break
-        if kept is not None:
-            kept.append(chunk)
+        if scan is not None:
+            scan.feed(chunk)
     if size != file.size_bytes:
         raise CommandError(
             PROVIDER_UNAVAILABLE,
@@ -223,7 +244,27 @@ def _hash_remote(cloud: CloudBackend, part: Part, file: RemoteFile, path: str) -
             "Repite la orden.",
             retryable=True,
         )
-    return digest.hexdigest(), kept is not None and holds_secret(b"".join(kept), path)
+    return digest.hexdigest(), scan is not None and scan.found()
+
+
+def remote_state(cloud: CloudBackend, folder: str, path: str) -> FileState | None:
+    """What the cloud has at that path right now; None if nothing.
+
+    More than one file that a Mac would take for it is told as a state that equals none.
+    """
+    above, _, name = path.rpartition("/")
+    listed = cloud.list_folder(f"{folder}/{above}" if above else folder) or ()
+    found = [file for file in listed if path_key(file.path) == path_key(name)]
+    if not found:
+        return None
+    file = found[0]
+    if len(found) > 1 or file.path != name:
+        return FileState("0" * 64, 0)
+    part = Part(tuple(folder.split("/")), "")
+    digest = (
+        file.sha256 or _hash_remote(cloud, part, RemoteFile(path, file.size_bytes, None), "")[0]
+    )
+    return FileState(digest, file.size_bytes)
 
 
 def _require_read(scan: LocalScan) -> None:

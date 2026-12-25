@@ -21,6 +21,12 @@ class Listing:
     def list_files(self, folder: str) -> tuple[RemoteFile, ...]:
         return self.files
 
+    def list_folder(self, folder: str) -> tuple[RemoteFile, ...]:
+        return self.files
+
+    def upload(self, source: str, folder: str, path: str, versions: str, *, replace: bool) -> None:
+        raise AssertionError("looking never uploads")
+
     def read(self, folder: str, path: str, count: int | None = None) -> Iterator[bytes]:
         yield self.content
 

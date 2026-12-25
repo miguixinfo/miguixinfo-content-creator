@@ -1302,3 +1302,61 @@ fuera de esa sesión.
 clips de GoPro o móvil de verdad (rotación en metadatos, cadencia variable real, Dolby Vision o HLG de móvil), el
 ffmpeg de Homebrew (`zscale` requiere `ffmpeg-full`), Chrome de Mac, repetibilidad entre máquinas, títulos largos o
 con vídeo dentro, y cómo se ve el blanco a 203 nits en la pantalla del Mac.
+- 2026-12-25 — Historia 6.3, primera PR: `mcc sync push` (pendiente de que el arquitecto confirme lo añadido a
+  contracts-outline.md). `pull`, la primera bajada, las voces (con `push --common`) y el test de propiedad van en la
+  segunda.
+  - rclone recibe además solo `copyto`, un archivo cada vez: con `--immutable` al añadir, y con `--ignore-times` y
+    `--backup-dir=<remoto>/_versions/<ejecución>/<carpeta del archivo>` al reemplazar. Límite de una hora por archivo.
+  - Antes de cada subida se copia el archivo a `.mcc/outgoing/<proyecto>`, se miran su huella y sus claves y se sube esa
+    copia. El turno del proyecto (`workspace.api.project_hold`) se toma solo al copiar `.yaml`, `.json` y `.jsonl`: un
+    render grande no bloquea otras órdenes. Un `push --execute` por proyecto a la vez en cada máquina.
+  - La nube se vuelve a listar (la carpeta del archivo) antes de cada subida y después. Tras un reemplazo se comprueba
+    también que la versión anterior está en `_versions/`; si no, no se reemplaza nada más.
+  - **Carpeta de la nube que no existe:** con una base de ese remoto, o una base ilegible, se para
+    (`SYNC_REMOTE_ABSENT`). Sin base, el plan lo avisa y `--execute` pide además `--new-folder`. La historia no nombraba
+    esta segunda confirmación: **pendiente de que la PO la confirme.**
+  - **Corte entre la copia a `_versions/` y la subida:** `--backup-dir` mueve la versión anterior antes de subir. Antes
+    de cada reemplazo se anota en `.mcc/sync/<proyecto>.replacing.json`; si la nube no tiene el archivo y la base
+    coincide con lo anotado, se toma por nuevo y no por «borrado y cambiado».
+  - Un original de `library/raw/` distinto en la nube no se reemplaza (INV-4): sale en `kept_originals` con un aviso, y
+    no retiene ningún manifiesto.
+  - Un archivo que no llega retiene el `video.json` de su vídeo y `project.yaml`; también un `.jsonl` sin fin de línea
+    (un archivo vacío cuenta como tal), que no es un error: código 0, con la lista en `pending`.
+  - Un archivo que cambia mientras sube se anota en la base con lo que subió, y la orden sale con código 5.
+  - Lo excluido (también un archivo con clave) no forma parte del plan: sale en `data.excluded` y no retiene nada.
+  - Pausa y archivo no impiden subir: la pausa tiene que llegar a las demás máquinas. La orden no añade líneas al
+    historial: si lo hiciera, repetirla nunca daría `changed: false`. Lo visto queda en la base.
+  - **Para el spike 6.1, sin comprobar contra rclone 1.76.1:** que `copyto` respete `--backup-dir` y deje el archivo con su
+    nombre en esa carpeta; que `--immutable` y `--ignore-times` hagan lo dicho; que en Drive un reemplazo no deje dos
+    archivos del mismo nombre; el código de salida de una subida cortada; y lo ya listado en la historia 6.2.
+
+- 2026-12-25 — Historia 6.3, primera PR, tras la segunda revisión independiente. Sustituye a lo anterior en lo que difiera:
+  - **Toda subida lleva `--backup-dir`, también un `add`** (que mantiene `--immutable` como segunda guarda). Si tras
+    subir aparece algo en `_versions/`, o la subida falla y en el destino hay un archivo de otro, es `cloud_conflict`
+    (código 5): no se anota en la base y `kept_in` dice dónde están los otros bytes. Cuesta unos listados más por archivo.
+  - Una subida que se intentó y falló es `attempted_failed`; `data.changed` cuenta lo que haya cambiado en la nube. La
+    siguiente ejecución vuelve a subir el archivo.
+  - `SIGTERM`, `SIGHUP` y `SIGQUIT` detienen el grupo de rclone. En Linux, además, rclone muere si matan a `mcc`
+    (`PR_SET_PDEATHSIG`). **En macOS no existe:** tras un `SIGKILL` puede seguir subiendo.
+  - El bloqueo de `push` por proyecto lo hereda rclone: mientras quede uno vivo, el siguiente `push --execute` sale con
+    `WRITE_LOCKED`. **Vale para una máquina y un `MCC_STATE_DIR`**; entre dos máquinas solo protegen el volver a listar y
+    `_versions/`.
+  - Cada copia en `.mcc/outgoing/` es un archivo nuevo (`<proyecto>.<aleatorio>`); las que dejó una ejecución cortada
+    se borran al empezar la siguiente, ya con el bloqueo.
+  - **Archivo retenido por una clave y manifiestos (pendiente de que la PO lo confirme):** la historia no lo dice. Por
+    prudencia no viaja el `video.json` de ese vídeo (`withheld_reference`); `project.yaml` sí. Aviso
+    `SYNC_FILE_WITHHELD`, con las rutas en `data.withheld`, y código 0.
+  - **Textos grandes (pendiente de que la PO lo confirme):** se busca la clave en todo texto, `.yml` incluido y sin el
+    límite de 8 MiB, a trozos de 1 MiB con 64 KiB compartidos.
+  - `push` devuelve `data.plan` (`files`, `total_bytes`), como pide el contrato; contracts-outline.md queda al día.
+  - **Spike 6.1: comprobar con un rclone y un Drive reales antes del primer `push` del propietario:**
+    1. `copyto --immutable` sobre un archivo distinto que ya existe: que no lo pise, y con qué código sale.
+    2. `copyto --backup-dir` de un solo archivo en el mismo remoto, con la carpeta aún sin crear: que funcione (también
+       junto a `--immutable`) y conserve el nombre.
+    3. Que reemplazar en Drive no deje dos archivos del mismo nombre.
+    4. Dos `add` del mismo archivo a la vez.
+    5. Una subida matada a mitad: qué queda en el destino y en `_versions/`.
+    6. Que `lsjson --hash` dé la clave `sha256`.
+    7. Código de salida 3 para una carpeta que no existe.
+    8. Si el alcance `drive.file` oculta archivos existentes: parecerían `add`.
+
