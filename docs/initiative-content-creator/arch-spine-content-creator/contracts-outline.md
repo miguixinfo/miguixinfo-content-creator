@@ -732,12 +732,15 @@ una unidad propia con el identificador reservado `_common`. Las versiones reempl
 | `sha256` | La del archivo; con varios, el SHA-256 de sus huellas, una por línea y en orden |
 | `size_bytes`, `duration_s` | Sumas de `files[]` |
 | `recorded_at`, `clock` | Lo que dice el clip, con `clock: claimed`; o `null` |
-| `device`, `has_location` | Marca y modelo, o `null`; si lleva coordenadas o telemetría, nunca su valor |
+| `device` | Marca y modelo, o `null` |
+| `has_location` | `true` con coordenadas o telemetría, `"unknown"` con una pista de datos de tipo desconocido, o `false`; nunca el valor |
+| `completeness` | `complete`, `truncated` o `unverified` (no se puede saber sin leerlo entero) |
 | `probe` | Del primer capítulo: `start_s` y `tracks[]` (`index`, `kind`, `codec`, `tag`, `profile`, `width`, `height`, `pix_fmt`, `bits`, `color_range`, `color_space`, `color_transfer`, `color_primaries`, `rate_nominal`, `rate_average`, `rotation`, `channels`, `sample_rate`, `duration_s`) |
 | `warnings[]` | `CHAPTER_MISSING` |
 
 `skipped[]`: `path` y `reason` (`audio_sidecar`, `hidden`, `link`, `low_res_copy`, `no_video`, `not_a_file`,
-`not_downloaded`, `photo`, `thumbnail`, `too_deep`, `unreadable`, `unsupported_name`, `video_360`).
+`not_downloaded`, `photo`, `thumbnail`, `timeout`, `too_deep`, `unreadable`, `unsupported_name`, `video_360`). Con `unsupported_name` el nombre no es UTF-8 y `path` va escapada: `\\` es una
+barra invertida y `\xNN` un byte del nombre; las demás rutas van tal cual.
 
 `mcc media ingest <carpeta> --project <p> [--batch <tanda>]` devuelve el plan sin escribir nada: `batch_id`,
 `changed`, `clips[]` (los campos de `assets[]` que se saben sin copiar: sin `asset_id`, `storage`, `volume` ni

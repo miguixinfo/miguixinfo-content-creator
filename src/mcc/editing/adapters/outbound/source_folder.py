@@ -61,13 +61,13 @@ class OpenFolder:
             except OSError:
                 yield LeftOut(path, "unreadable")
                 continue
-            if stat.S_ISLNK(mode):
+            if any("\ud800" <= char <= "\udfff" for char in name):
+                # Bytes that are not UTF-8 cannot be written as they are in a manifest.
+                yield LeftOut(path, "unsupported_name")
+            elif stat.S_ISLNK(mode):
                 yield LeftOut(path, "link")
             elif reason := self._excluded(name, stat.S_ISDIR(mode)):
                 yield LeftOut(path, reason)
-            elif any("\ud800" <= char <= "\udfff" for char in name):
-                # Bytes that are not UTF-8 cannot be written in a manifest.
-                yield LeftOut(path, "unsupported_name")
             elif stat.S_ISDIR(mode):
                 yield from self._folder(folder, name, path, depth)
             elif stat.S_ISREG(mode):
@@ -116,6 +116,9 @@ class OpenFolder:
 @contextmanager
 def open_source(folder: str, excluded: Excluded) -> Iterator[OpenFolder]:
     """The folder given may be reached through a link; nothing inside it is."""
+    # An empty path would be the current folder.
+    if not folder.strip():
+        raise invalid_source("empty")
     try:
         path = Path(folder).expanduser().resolve(strict=True)
         handle = os.open(path, _FOLDER)

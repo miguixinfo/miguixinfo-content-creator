@@ -455,8 +455,20 @@ posteriores están en
     un capítulo ilegible también deja hueco. Con datos técnicos distintos son clips aparte, sin aviso.
   - `rotation` son los grados que dice `ffprobe` en la matriz de visualización, de 0 a 359; la etiqueta antigua
     `rotate` gira al revés y se convierte. `device` es `GoPro`, o marca y modelo; ninguna otra etiqueta se lee.
-  - Un MP4 cortado que lleve el índice al principio (`faststart`) se lee como sano; las cámaras lo escriben al
-    final. La comprobación no decodifica: un clip puede ocupar 4 GB.
+  - Cada campo de `ffprobe` se valida: si uno no se entiende o no es finito, el archivo sale como `unreadable`. Ningún
+    archivo corta el plan: cualquier fallo al inspeccionarlo es solo suyo. `ffprobe` tiene 30 s por archivo (`timeout`)
+    y se detiene en cuanto su respuesta pasa de 1 MiB.
+  - `completeness` sale de los tamaños que declara el contenedor, sin decodificar: cajas de primer nivel en MP4/MOV
+    (con `moov` y `mdat`), trozos `RIFF` en AVI y el tamaño del segmento en MKV/WebM. MPEG-TS no declara tamaño y
+    queda `unverified`, como lo que no lo dice. Un `truncated` se lista con el aviso `CLIP_TRUNCATED`. No comprueba el
+    contenido; un MP4 fragmentado cortado justo entre dos cajas pasaría por completo.
+  - Una pista de datos que no sea `gpmd`, `camm` ni `tmcd` (`rtmd`, `djmd`, `dbgi`, `mebx`...) da
+    `has_location: "unknown"`. No está comprobado cuáles llevan GPS. Las pistas de subtítulos no se examinan.
+  - Notas para la segunda parte (sin construir): apuntar dispositivo, inodo, tamaño, `mtime` y `ctime` al abrir y
+    compararlos tras leer; reabrir por descriptores de carpeta con `O_NOFOLLOW`, nunca por la ruta unida; llevar el
+    descriptor al principio (`lseek` a 0) antes de calcular la huella, porque `ffprobe` puede haber movido su posición
+    a través de `/dev/fd`; renombrar sin pisar, porque en un disco de Mac pueden chocar nombres que solo difieren en
+    mayúsculas o en NFC/NFD.
 
 ## Resultados de spikes
 

@@ -86,8 +86,25 @@
           "title": "Device"
         },
         "has_location": {
-          "title": "Has Location",
-          "type": "boolean"
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "const": "unknown",
+              "type": "string"
+            }
+          ],
+          "title": "Has Location"
+        },
+        "completeness": {
+          "enum": [
+            "complete",
+            "truncated",
+            "unverified"
+          ],
+          "title": "Completeness",
+          "type": "string"
         },
         "probe": {
           "$ref": "#/$defs/ProbeModel"
@@ -113,6 +130,7 @@
         "clock",
         "device",
         "has_location",
+        "completeness",
         "probe",
         "warnings"
       ],

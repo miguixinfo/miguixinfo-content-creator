@@ -72,7 +72,8 @@ class AssetModel(_Model):
     recorded_at: str | None
     clock: Literal["claimed"] | None
     device: str | None
-    has_location: bool
+    has_location: bool | Literal["unknown"]
+    completeness: Literal["complete", "truncated", "unverified"]
     probe: ProbeModel
     warnings: list[Literal["CHAPTER_MISSING"]]
 

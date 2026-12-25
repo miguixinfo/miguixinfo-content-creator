@@ -4,7 +4,10 @@
 import contextlib
 import json
 import os
+import re
 import shutil
+import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +17,7 @@ import yaml
 
 from mcc.cli.api import create_app, execute
 from mcc.editing.adapters.outbound.inventory_models import InventoryModel
+from mcc.editing.application import plan as planning
 from mcc.media.adapters.outbound import files as media_files
 from tests.integration import test_project_state as state
 from tests.support.contracts import load
@@ -182,7 +186,7 @@ def test_every_file_left_out_is_named_with_its_reason(
         "g.LRV": "low_res_copy",
         "g.THM": "thumbnail",
         "g.WAV": "audio_sidecar",
-        "mal\\udcff.mp4": "unsupported_name",
+        "mal\\xff.mp4": "unsupported_name",
         "roto": "link",
         "s.360": "video_360",
         "tubo.mp4": "not_a_file",
@@ -352,7 +356,8 @@ def test_a_plan_that_is_cut_leaves_the_source_and_no_descriptor(
     def cut(*_: object) -> None:
         raise failure
 
-    monkeypatch.setattr(media_files.FileTools, "inspect", cut)
+    # A failure of one file is its own; this cuts the whole plan.
+    monkeypatch.setattr(planning, "group_clips", cut)
     open_before = sum(1 for _ in os.scandir("/dev/fd"))
 
     command = ("media", "ingest", str(source), "--project", "uno")
@@ -428,3 +433,217 @@ def test_the_schema_of_the_inventory_takes_what_is_planned_and_nothing_personal(
         with pytest.raises(jsonschema.ValidationError):
             jsonschema.validate({**inventory, "assets": [{**asset, **extra}]}, schema)
     assert yaml.safe_dump(inventory)
+
+
+def ffmpeg_clip(target: Path, *extra: str) -> Path:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    ffmpeg("-f", "lavfi", "-i", "testsrc=s=320x180:r=30:d=6", "-c:v", "libx264", "-preset",
+           "ultrafast", "-pix_fmt", "yuv420p", "-g", "30", *extra, str(target))  # fmt: skip
+    return target
+
+
+@pytest.mark.parametrize("value", ["inf", "nan", "1e400", "de lado"])
+def test_metadata_that_cannot_be_parsed_loses_only_its_file(
+    machine: Machine, source: Path, clips: dict[str, Path], value: str
+) -> None:
+    project(machine)
+    put(clips, source, a_dot_mp4="plain")
+    # ffmpeg does not write a `rotate` tag: another name of the same length is renamed.
+    hostile = ffmpeg_clip(source / "b.mkv", "-metadata:s:v:0", f"rotatx={value}")
+    content = hostile.read_bytes()
+    assert b"ROTATX" in content
+    hostile.write_bytes(content.replace(b"ROTATX", b"ROTATE"))
+
+    data = plan(machine, source)
+
+    assert paths(data) == [["a.mp4"]]
+    assert reasons(data) == {"b.mkv": "unreadable"}
+
+
+@pytest.mark.parametrize("failure", [OverflowError(), RecursionError(), OSError(), RuntimeError()])
+def test_no_file_can_abort_the_plan(
+    machine: Machine,
+    source: Path,
+    clips: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    failure: Exception,
+) -> None:
+    project(machine)
+    put(clips, source, a_dot_mp4="plain", b_dot_mp4="long")
+    real = media_files.FileTools.inspect
+    small = (source / "a.mp4").stat().st_size
+
+    def hostile(self: media_files.FileTools, descriptor: int) -> Any:
+        if os.fstat(descriptor).st_size == small:
+            raise failure
+        return real(self, descriptor)
+
+    monkeypatch.setattr(media_files.FileTools, "inspect", hostile)
+
+    data = plan(machine, source)
+
+    assert paths(data) == [["b.mp4"]]
+    assert reasons(data) == {"a.mp4": "unreadable"}
+
+
+def test_a_clip_that_is_cut_is_never_said_to_be_healthy(
+    machine: Machine, source: Path, tmp_path: Path
+) -> None:
+    project(machine)
+    whole = tmp_path / "enteros"
+    made = [
+        ffmpeg_clip(whole / "rapido.mp4", "-movflags", "+faststart"),
+        ffmpeg_clip(whole / "camara.mov"),
+        ffmpeg_clip(whole / "cine.mkv"),
+        ffmpeg_clip(whole / "viejo.avi"),
+        ffmpeg_clip(whole / "tele.ts"),
+    ]
+    for path in made:
+        content = path.read_bytes()
+        (source / f"entero_{path.name}").write_bytes(content)
+        part = len(content) // (3 if path.suffix == ".mp4" else 2)
+        (source / f"cortado_{path.name}").write_bytes(content[:part])
+
+    with untouched(source):
+        document = machine.ok("media", "ingest", str(source), "--project", "uno")
+
+    said = {c["files"][0]["path"]: c["completeness"] for c in document["data"]["clips"]}
+    assert said == {
+        "entero_rapido.mp4": "complete",
+        "entero_camara.mov": "complete",
+        "entero_cine.mkv": "complete",
+        "entero_viejo.avi": "complete",
+        "entero_tele.ts": "unverified",
+        "cortado_rapido.mp4": "truncated",
+        "cortado_cine.mkv": "truncated",
+        "cortado_viejo.avi": "truncated",
+        "cortado_tele.ts": "unverified",
+    }
+    assert reasons(document["data"]) == {"cortado_camara.mov": "unreadable"}
+    assert [w["code"] for w in document["warnings"]] == ["CLIP_TRUNCATED"] * 3
+
+
+@pytest.mark.parametrize("folder", ["", "   ", "\t\n"])
+def test_an_empty_folder_is_not_the_current_one(
+    machine: Machine,
+    source: Path,
+    clips: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    folder: str,
+) -> None:
+    project(machine)
+    put(clips, source, a_dot_mp4="plain")
+    monkeypatch.chdir(source)
+
+    exit_code, document = machine.run("media", "ingest", folder, "--project", "uno")
+
+    assert (exit_code, document["error"]["code"]) == (3, "SOURCE_FOLDER_INVALID")
+
+
+def test_a_name_cannot_fake_a_line_of_the_text(
+    machine: Machine,
+    source: Path,
+    clips: dict[str, Path],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    project(machine)
+    fake = "a\n  fuera: boda.mp4 \x1b[2K\u202e.mp4"
+    shutil.copyfile(clips["plain"], source / fake)
+    shutil.copyfile(clips["plain"], source / "GX020001\r.JPG")
+    shutil.copyfile(clips["plain"], source / "GX020042.MP4")
+
+    data = plan(machine, source)
+    execute(create_app(), ("media", "ingest", str(source), "--project", "uno", "--human"))
+    said = capsys.readouterr().out
+
+    assert [fake] in paths(data)
+    assert not set("\x1b\r\u202e") & set(said)
+    assert "a\\n  fuera: boda.mp4 \\x1b[2K\\u202e.mp4" in said
+    assert not [line for line in said.splitlines() if line.startswith("  fuera: boda")]
+
+
+def test_a_name_that_is_not_utf8_is_stored_so_that_it_can_be_read_back(
+    machine: Machine, source: Path
+) -> None:
+    project(machine)
+    raw = [b"mal\xff\\x41.mp4", b".oculto\xfe", b"carpeta\xc3"]
+    for name in raw[:2]:
+        (source / os.fsdecode(name)).write_bytes(b"x")
+    (source / os.fsdecode(raw[2])).mkdir()
+    # A valid name that looks escaped is left as it is, and told apart by its reason.
+    (source / "mal\\xff.jpg").write_bytes(b"x")
+
+    data = plan(machine, source)
+
+    found = reasons(data)
+    assert found.pop("mal\\xff.jpg") == "photo"
+    assert set(found.values()) == {"unsupported_name"}
+    escape = re.compile(rb"\\(\\|x[0-9a-f]{2})")
+
+    def read_back(path: str) -> bytes:
+        return escape.sub(
+            lambda m: b"\\" if m[1] == b"\\" else bytes([int(m[1][1:], 16)]), path.encode()
+        )
+
+    assert sorted(map(read_back, found)) == sorted(raw)
+
+
+def fake_ffprobe(monkeypatch: pytest.MonkeyPatch, folder: Path, command: str) -> None:
+    folder.mkdir()
+    tool = folder / "ffprobe"
+    tool.write_text(f"#!/bin/sh\nexec {command}\n")
+    tool.chmod(0o755)
+    monkeypatch.setenv("PATH", str(folder))
+
+
+@pytest.mark.parametrize(
+    ("command", "reason"), [("/bin/sleep 60", "timeout"), ("/usr/bin/yes", "unreadable")]
+)
+def test_a_tool_that_hangs_or_floods_is_stopped_and_the_plan_goes_on(
+    machine: Machine,
+    source: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    command: str,
+    reason: str,
+) -> None:
+    project(machine)
+    (source / "a.mp4").write_bytes(b"x")
+    (source / "b.mp4").write_bytes(b"x")
+    fake_ffprobe(monkeypatch, tmp_path / "bin", command)
+    # The flood must be stopped by its size long before any time limit.
+    limit = 0.5 if reason == "timeout" else 20.0
+    monkeypatch.setattr(media_files, "INSPECT_TIMEOUT_S", limit)
+    started = time.monotonic()
+
+    data = plan(machine, source)
+
+    assert reasons(data) == {"a.mp4": reason, "b.mp4": reason}
+    assert time.monotonic() - started < 15
+
+
+def test_ffprobe_is_given_an_open_file_and_only_some_formats(
+    machine: Machine, source: Path, clips: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project(machine)
+    put(clips, source, DCIM__a_dot_mp4="plain")
+    ffmpeg_clip(source / "b.flv")
+    seen: list[list[str]] = []
+    real = subprocess.Popen
+
+    def spied(arguments: list[str], *rest: Any, **named: Any) -> Any:
+        seen.append(list(arguments))
+        return real(arguments, *rest, **named)
+
+    monkeypatch.setattr(subprocess, "Popen", spied)
+
+    data = plan(machine, source)
+
+    assert paths(data) == [["DCIM/a.mp4"]]
+    assert reasons(data) == {"b.flv": "unreadable"}
+    probes = [argv for argv in seen if argv[0].endswith("ffprobe")]
+    assert len(probes) == 2
+    for argv in probes:
+        assert re.fullmatch(r"file:/dev/fd/\d+", argv[-1])
+        assert not [a for a in argv if str(source) in a or "a.mp4" in a or "b.flv" in a]
+        assert "-format_whitelist" in argv

@@ -5,7 +5,7 @@ import unicodedata
 from collections.abc import Hashable, Iterable, Mapping
 from dataclasses import dataclass
 from itertools import accumulate
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 # The chapters of GoPro: `GHccnnnn` and `GXccnnnn` count from 01; of the old names, the first
 # chapter is `GOPRnnnn` and those after it `GPccnnnn`. SP-7 checks them with a real recording.
@@ -44,6 +44,33 @@ def excluded_reason(name: str, *, is_folder: bool) -> str | None:
     return _LEFT_OUT.get(name.rpartition(".")[2].lower()) if "." in name else None
 
 
+def printable(text: str) -> str:
+    """For a line that a person reads: a control, format or line separator character of a name
+    is shown escaped, so that no name writes a line of its own or moves the cursor."""
+    return "".join(
+        char.encode("unicode_escape").decode("ascii")
+        if unicodedata.category(char)[0] == "C" or unicodedata.category(char) in ("Zl", "Zp")
+        else char
+        for char in text
+    )
+
+
+def is_utf8(path: str) -> bool:
+    """Whether the name on the disk was UTF-8: its other bytes arrive as lone surrogates."""
+    return not any("\ud800" <= char <= "\udfff" for char in path)
+
+
+def escaped_path(path: str) -> str:
+    """A path that is not UTF-8, so that it can be written and read back byte by byte: `\\`
+    is a backslash and `\\xNN` a byte of the name."""
+    return "".join(
+        "\\\\" if char == "\\"
+        else char if is_utf8(char)
+        else f"\\x{ord(char) - 0xDC00:02x}"
+        for char in path
+    )  # fmt: skip
+
+
 def is_batch_id(value: str) -> bool:
     return len(value) <= _BATCH_LENGTH and _BATCH.fullmatch(value) is not None
 
@@ -68,7 +95,8 @@ class Found:
     probe: Mapping[str, Any]
     recorded_at: str | None
     device: str | None
-    has_location: bool
+    has_location: bool | Literal["unknown"]
+    completeness: Literal["complete", "truncated", "unverified"] = "unverified"
 
 
 @dataclass(frozen=True)
@@ -87,6 +115,18 @@ class Clip:
     @property
     def duration_s(self) -> float:
         return round(sum(f.duration_s for f in self.files), 6)
+
+    @property
+    def has_location(self) -> bool | Literal["unknown"]:
+        said = [f.has_location for f in self.files]
+        return True if True in said else "unknown" if "unknown" in said else False
+
+    @property
+    def completeness(self) -> Literal["complete", "truncated", "unverified"]:
+        said = {f.completeness for f in self.files}
+        if "truncated" in said:
+            return "truncated"
+        return "unverified" if "unverified" in said else "complete"
 
     @property
     def size_bytes(self) -> int:

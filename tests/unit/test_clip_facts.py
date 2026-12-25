@@ -115,3 +115,64 @@ def test_a_cover_is_not_a_picture() -> None:
 def test_an_answer_that_cannot_be_understood(broken: dict[str, Any]) -> None:
     with pytest.raises((KeyError, TypeError, ValueError)):
         read_clip(broken)
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        {"tags": {"rotate": "inf"}},
+        {"tags": {"rotate": "nan"}},
+        {"tags": {"rotate": "1e308"}},
+        {"tags": {"rotate": "de lado"}},
+        {"side_data_list": [{"rotation": float("inf")}]},
+        {"duration": "inf"},
+        {"duration": "-1"},
+        {"width": "9" * 40},
+        {"height": -1},
+        {"channels": "dos"},
+        {"sample_rate": float("inf")},
+        {"bits_per_raw_sample": "1e400"},
+        {"r_frame_rate": "30/0"},
+        {"avg_frame_rate": "rápido"},
+        {"index": float("inf")},
+    ],
+)
+def test_a_field_that_cannot_be_parsed(said: dict[str, Any]) -> None:
+    document = answer()
+    document["streams"] = [{**VIDEO, **said}]
+
+    with pytest.raises(ValueError):
+        read_clip(document)
+
+
+@pytest.mark.parametrize("field", ["duration", "start_time"])
+def test_a_time_of_the_container_that_is_no_number(field: str) -> None:
+    document = answer()
+    document["format"][field] = "nan"
+
+    with pytest.raises(ValueError):
+        read_clip(document)
+
+
+def test_what_ffprobe_does_not_know_is_left_empty() -> None:
+    document = answer()
+    document["streams"] = [{**VIDEO, "r_frame_rate": "0/0", "duration": "N/A"}]
+
+    (track,) = read_clip(document).tracks
+
+    assert track.rate_nominal is None and track.duration_s is None
+
+
+@pytest.mark.parametrize("tag", ["rtmd", "djmd", "dbgi", "mebx", "[0][0][0][0]", None])
+def test_a_metadata_track_of_unknown_kind_may_hold_the_place(tag: str | None) -> None:
+    track = {"index": 1, "codec_type": "data", "codec_tag_string": tag}
+
+    assert read_clip(answer(track)).has_location == "unknown"
+    # What is known to hold it wins.
+    assert read_clip(answer(track, location="+1+1/")).has_location is True
+
+
+def test_a_timecode_track_holds_no_place() -> None:
+    track = {"index": 1, "codec_type": "data", "codec_tag_string": "tmcd"}
+
+    assert read_clip(answer(track)).has_location is False

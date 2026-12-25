@@ -4,6 +4,7 @@ out (E07-REQ-01.1). It reads the folder and writes nothing anywhere (INV-4, INV-
 Neither the folder of the source nor the place where a clip was filmed is ever said.
 """
 
+import logging
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from dataclasses import asdict, dataclass
@@ -13,10 +14,13 @@ from mcc.editing.domain.intake import (
     Clip,
     Found,
     batch_name,
+    escaped_path,
     group_clips,
     is_batch_id,
+    is_utf8,
+    printable,
 )
-from mcc.media.api import ClipFacts, Track, VideoUnreadable
+from mcc.media.api import ClipFacts, Track, VideoTimeout, VideoUnreadable
 from mcc.shared.api import (
     INVALID_IDENTIFIER,
     LOCAL_ONLY,
@@ -27,8 +31,13 @@ from mcc.shared.api import (
 )
 from mcc.workspace.api import FootageSite
 
+logger = logging.getLogger("mcc.editing")
+
 CHAPTER_MISSING = "CHAPTER_MISSING"
+CLIP_TRUNCATED = "CLIP_TRUNCATED"
 UNREADABLE = "unreadable"
+TIMEOUT = "timeout"
+UNSUPPORTED_NAME = "unsupported_name"
 NO_VIDEO = "no_video"
 
 
@@ -90,6 +99,8 @@ class Planning:
             skipped: list[LeftOut] = []
             for entry in source.walk():
                 if isinstance(entry, LeftOut):
+                    if not is_utf8(entry.path):
+                        entry = LeftOut(escaped_path(entry.path), UNSUPPORTED_NAME)
                     skipped.append(entry)
                     continue
                 video = self._video(entry)
@@ -103,9 +114,21 @@ class Planning:
     def _video(self, entry: Candidate) -> Found | LeftOut:
         """A clip that cannot be read is noted and the rest goes on (E07-REQ-02)."""
         try:
-            facts = self.inspect(entry.descriptor)
+            return self._read(entry)
+        except CommandError:
+            # Such as a missing tool: it is not about this file.
+            raise
+        except VideoTimeout:
+            return LeftOut(entry.path, TIMEOUT)
         except VideoUnreadable:
             return LeftOut(entry.path, UNREADABLE)
+        except Exception as error:
+            # No file, however hostile, ends the plan. Its name and content are not logged.
+            logger.warning("Un clip no se ha podido inspeccionar: %s", type(error).__name__)
+            return LeftOut(entry.path, UNREADABLE)
+
+    def _read(self, entry: Candidate) -> Found | LeftOut:
+        facts = self.inspect(entry.descriptor)
         if not facts.has_picture or not facts.duration_s:
             return LeftOut(entry.path, NO_VIDEO)
         return Found(
@@ -117,6 +140,7 @@ class Planning:
             facts.recorded_at,
             facts.device,
             facts.has_location,
+            facts.completeness,
         )
 
 
@@ -146,10 +170,14 @@ def _clip(clip: Clip) -> dict[str, Any]:
         "recorded_at": first.recorded_at,
         "clock": None if first.recorded_at is None else "claimed",
         "device": first.device,
-        "has_location": any(f.has_location for f in clip.files),
+        "has_location": clip.has_location,
+        "completeness": clip.completeness,
         "probe": dict(first.probe),
         "warnings": [CHAPTER_MISSING] if clip.chapter_missing else [],
     }
+
+
+_SAID = {"complete": "completo", "truncated": "CORTADO", "unverified": "sin verificar"}
 
 
 def _report(batch_id: str, clips: list[Clip], skipped: list[LeftOut]) -> CommandResult:
@@ -164,16 +192,26 @@ def _report(batch_id: str, clips: list[Clip], skipped: list[LeftOut]) -> Command
     warnings = tuple(
         WarningInfo(
             CHAPTER_MISSING,
-            f"Falta algún capítulo de la grabación de «{clip.files[0].path}»: "
+            f"Falta algún capítulo de la grabación de «{printable(clip.files[0].path)}»: "
             "cada tramo continuo cuenta como un clip.",
         )
         for clip in clips
         if clip.chapter_missing
     )
+    warnings += tuple(
+        WarningInfo(
+            CLIP_TRUNCATED,
+            f"«{printable(found.path)}» está cortado: le faltan datos del final.",
+        )
+        for clip in clips
+        for found in clip.files
+        if found.completeness == "truncated"
+    )
     lines = [f"Tanda {batch_id}: {len(clips)} clips, {total} bytes. No se ha escrito nada."]
     lines += [
-        f"  {' + '.join(f.path for f in clip.files)} ({clip.duration_s} s, {clip.size_bytes} bytes)"
+        f"  {' + '.join(printable(f.path) for f in clip.files)} "
+        f"({clip.duration_s} s, {clip.size_bytes} bytes, {_SAID[clip.completeness]})"
         for clip in clips
     ]
-    lines += [f"  fuera: {entry.path} ({entry.reason})" for entry in skipped]
+    lines += [f"  fuera: {printable(entry.path)} ({entry.reason})" for entry in skipped]
     return CommandResult(data=data, warnings=warnings, text="\n".join(lines))
