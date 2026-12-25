@@ -99,6 +99,7 @@ from mcc.shared.domain.secrets import (
     looks_secret_strict,
     shown,
 )
+from mcc.shared.domain.text import printable
 
 __all__ = [
     "ACCOUNT_NOT_FOUND",
@@ -194,6 +195,7 @@ __all__ = [
     "is_credential_parameter",
     "looks_secret",
     "looks_secret_strict",
+    "printable",
     "rename_if_absent",
     "shown",
 ]

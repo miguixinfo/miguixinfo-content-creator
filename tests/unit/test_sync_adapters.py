@@ -1,6 +1,11 @@
 """The exact commands that rclone gets, and the walk over the files of the store."""
 
 import os
+import signal
+import sys
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -173,3 +178,65 @@ def test_a_prefix_of_a_log_that_has_gone(tmp_path: Path) -> None:
 
     with pytest.raises(FileNotFoundError):
         list(LocalTree(str(tmp_path / "store")).read(("projects", "p", "a.jsonl")))
+
+
+_ESCAPED = "import subprocess; subprocess.Popen(['sleep', '5'], start_new_session=True)"
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        # A wrapper whose child keeps the pipe open, waiting for it or not.
+        "#!/bin/sh\nsleep 30 &\nwait\n",
+        "#!/bin/sh\nsleep 30 &\n",
+        # A child that leaves the group cannot be killed with it: reading still stops.
+        f"#!{sys.executable}\n{_ESCAPED}\n",
+    ],
+)
+def test_the_time_limit_holds_while_a_child_keeps_the_pipe(tmp_path: Path, script: str) -> None:
+    file = tmp_path / "rclone"
+    file.write_text(script)
+    file.chmod(0o755)
+    path = f"{tmp_path}{os.pathsep}{os.defpath}"
+    remote = RcloneCloud(RcloneTool({"PATH": path}, timeout=0.5), "mccdrive:c")
+
+    for order in (remote.check_type, lambda: list(remote.read("projects/p", "a"))):
+        started = time.monotonic()
+        with pytest.raises(CommandError) as error:
+            order()
+        assert error.value.code == "PROVIDER_UNAVAILABLE"
+        assert time.monotonic() - started < 4
+
+
+@contextmanager
+def no_hang() -> Iterator[None]:
+    def stop(*_: object) -> None:
+        raise AssertionError("blocked")
+
+    before = signal.signal(signal.SIGALRM, stop)
+    signal.alarm(5)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, before)
+
+
+def test_a_pipe_where_a_file_was_does_not_hang(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tree(tmp_path)
+    os.mkfifo(folder / "a.jsonl")
+    (folder / "b").write_text("b")
+    regular = (folder / "b").stat()
+    real = os.stat
+
+    def before_the_swap(path: Any, *args: Any, **kwargs: Any) -> os.stat_result:
+        return regular if path == "a.jsonl" else real(path, *args, **kwargs)
+
+    with no_hang():
+        assert list(LocalTree(str(tmp_path / "store")).read(("projects", "p", "a.jsonl"))) == []
+        monkeypatch.setattr(os, "stat", before_the_swap)
+        found = scan(tmp_path)
+
+    assert found.changed == ["a.jsonl"]

@@ -733,6 +733,8 @@ son conflicto. Una voz borrada se informa como borrada aunque haya cambiado en e
 `data.configured: false`. Con él da `unit`, `summary` (archivos y bytes por clase, y lo excluido por motivo),
 `local_only`, `remote_only`, `differs`, `deleted_both`, `excluded` y `next_cursor`. Fallos: `SYNC_REMOTE_INVALID` y
 `SYNC_FILE_UNREADABLE` (3), `REVISION_CONFLICT` (5), `TOOL_MISSING` (7), `AUTH_REJECTED` y `PROVIDER_UNAVAILABLE` (8).
+Cada clase de `summary.differences` da `files` y `bytes`, del lado que se copiaría (`pull`, el de la nube); `conflict` y
+`kept_both` dan `local_bytes` y `remote_bytes`. Un `remote_duplicate` con archivo local sale en `differs`.
 Hoy el puerto es `CloudBackend` (`check_type`, `list_files`, `read`); `StorageBackend` se completa con la historia 6.3.
 
 El remoto por proyecto es `<remote>/projects/<project_id>`. Las carpetas `accounts/` y `shared/` se sincronizan como

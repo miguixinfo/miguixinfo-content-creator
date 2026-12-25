@@ -232,7 +232,7 @@ def _require_read(scan: LocalScan) -> None:
         raise CommandError(
             SYNC_FILE_UNREADABLE,
             f"No se pueden leer {len(scan.unreadable)} rutas del almacén; no se compara nada.",
-            "Revisa sus permisos y el disco, y repite la orden.",
+            "Revisa sus permisos, el disco y que no haya más de 100 carpetas anidadas, y repite.",
             details=_paths(scan.unreadable),
         )
     if scan.changed:

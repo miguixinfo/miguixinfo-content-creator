@@ -31,7 +31,7 @@ class Cloud:
         self.home.mkdir(exist_ok=True)
         self.path = f"{self.fake.folder}{os.pathsep}{os.environ['PATH']}"
 
-    def mcc(self, *args: str) -> subprocess.CompletedProcess[str]:
+    def mcc(self, *args: str, store_variable: bool = True) -> subprocess.CompletedProcess[str]:
         env = {
             name: value
             for name, value in os.environ.items()
@@ -45,6 +45,8 @@ class Cloud:
             "MCC_SECRET_X": "value",
             "RCLONE_EXCLUDE": "*",
         }
+        if not store_variable:
+            del env["MCC_CONTENT_ROOT"]
         return subprocess.run(
             [MCC, *args],
             cwd=self.home,
@@ -212,8 +214,11 @@ def test_a_file_without_a_hash_is_read_and_a_repeated_one_is_a_conflict(cloud: C
 
     data = cloud.data()
 
-    assert paths(data, "differs") == {"other.bin": "conflict"}
-    assert paths(data, "local_only") == {"twice.bin": "remote_duplicate"}
+    assert paths(data, "differs") == {
+        "other.bin": "conflict",
+        "twice.bin": "remote_duplicate",
+    }
+    assert data["local_only"] == []
     read = [call[-1] for call in cloud.fake.calls() if call[0] == "cat"]
     assert sorted(read) == [f"{REMOTE}/projects/viajes/{n}" for n in ("other.bin", "same.bin")]
 
@@ -527,3 +532,127 @@ def test_doctor_says_what_is_wrong(cloud: Cloud, case: str, failed: str) -> None
 
     assert (exit_code, document["error"]["code"]) == (7, "TOOL_MISSING")
     assert document["error"]["details"]["missing"] == [failed]
+
+
+def test_the_totals_say_the_size_of_what_would_be_copied(cloud: Cloud) -> None:
+    cloud.connect()
+    cloud.manifest_copied()
+    cloud.local("seen-here.txt", "0123456789")
+    cloud.remote("seen-here.txt", "x" * 5000)
+    cloud.local("changed.txt", "abc")
+    cloud.remote("changed.txt", "abcdefg")
+    seen = {"sha256": hashlib.sha256(b"0123456789").hexdigest(), "size_bytes": 10}
+    document = {"schema_version": 1, "revision": 1, "remote": REMOTE}
+    base = document | {"files": {"seen-here.txt": seen}}
+    write(cloud.store / ".mcc" / "sync" / "viajes.json", json.dumps(base))
+
+    totals = cloud.data()["summary"]["differences"]
+
+    assert totals["pull"] == {"files": 1, "bytes": 5000}
+    assert totals["conflict"] == {"files": 1, "local_bytes": 3, "remote_bytes": 7}
+    text = cloud.mcc("sync", "status", "--project", "viajes", "--human").stdout
+    assert "3 bytes en local y 7 en la nube" in text
+
+
+def test_no_name_writes_on_the_terminal(cloud: Cloud) -> None:
+    cloud.connect()
+    cloud.manifest_copied()
+    forged = "a\x1b[2K\nSolo en local:\r\u202egpj.exe\u2028b"
+    copy = "a\u202e (1).jsonl"
+    cloud.remote("u\u202egpj.txt", "x")
+    cloud.remote(f"spend/{copy}", "x")
+    cloud.local("l\u2066.tmp", "x")
+    cloud.fake.configure(extra=[{"Path": forged, "Size": 1, "IsDir": False}])
+
+    result = cloud.mcc("sync", "status", "--project", "viajes", "--human")
+
+    assert result.returncode == 0, result.stdout
+    for char in ("\x1b", "\r", "\u202e", "\u2028", "\u2066"):
+        assert char not in result.stdout
+    assert result.stdout.count("\nSolo en local:") == 0
+    for shown in ("u\\u202egpj.txt", "a\\x1b[2K\\nSolo", "l\\u2066.tmp", "a\\u202e (1).jsonl"):
+        assert shown in result.stdout
+    assert "CONFLICT_COPY" in result.stdout
+
+
+def settings_in_the_store(cloud: Cloud) -> Path:
+    """The store named only in `config.toml`, and the settings of rclone inside it."""
+    config = cloud.home / ".config" / "mcc" / "config.toml"
+    write(config, f"content_root = {json.dumps(str(cloud.store))}\n")
+    inside = write(cloud.store / "rclone.conf", "")
+    inside.chmod(0o600)
+    cloud.fake.configure(config_file=str(inside))
+    return config
+
+
+def doctor_without_the_variable(cloud: Cloud) -> dict[str, Any]:
+    result = cloud.mcc("doctor", "--profile", "sync", store_variable=False)
+    document: dict[str, Any] = json.loads(result.stdout)
+    assert_contract(document, result.returncode)
+    return document
+
+
+@pytest.mark.parametrize("projects", ["none", "one invalid"])
+def test_doctor_finds_the_store_without_reading_projects(cloud: Cloud, projects: str) -> None:
+    if projects == "one invalid":
+        cloud.connect()
+        manifest(cloud.store, "viajes").write_text("{", "utf-8")
+    settings_in_the_store(cloud)
+
+    document = doctor_without_the_variable(cloud)
+
+    assert "rclone-config" in document["error"]["details"]["missing"], document
+
+
+@pytest.mark.parametrize("content", ["content_root = 'relative'\n", "content_root = 3\n", "["])
+def test_doctor_with_a_doubtful_store_is_not_ok(cloud: Cloud, content: str) -> None:
+    config = settings_in_the_store(cloud)
+    config.write_text(content, "utf-8")
+
+    document = doctor_without_the_variable(cloud)
+
+    error = document["error"]
+    broken = error["code"] == "CONFIG_INVALID"
+    assert broken or "rclone-config" in error["details"]["missing"], document
+
+
+def test_doctor_does_not_repeat_what_rclone_says(cloud: Cloud) -> None:
+    cloud.connect()
+    cloud.fake.configure(version=f"v1.76.1-{KEY}", config_file=f"/nowhere/token={KEY}\x1b[2K")
+
+    for args in ((), ("--human",)):
+        result = cloud.mcc("doctor", "--profile", "sync", *args)
+        assert KEY not in result.stdout + result.stderr
+        assert "\x1b" not in result.stdout
+
+    cloud.fake.configure(version=KEY, config_file="not-a-path " + KEY)
+    result = cloud.mcc("doctor", "--profile", "sync")
+    assert result.returncode == 7
+    assert KEY not in result.stdout + result.stderr
+
+
+def test_folders_nested_without_end_are_a_clean_failure(cloud: Cloud) -> None:
+    cloud.connect()
+    folder = cloud.store / "projects" / "viajes"
+    made = []
+    for _ in range(1100):
+        folder = folder / "d"
+        folder.mkdir()
+        made.append(folder)
+
+    try:
+        exit_code, document = cloud.status()
+    finally:
+        for folder in reversed(made):
+            folder.rmdir()
+
+    assert (exit_code, document["error"]["code"]) == (3, "SYNC_FILE_UNREADABLE"), document
+
+
+def test_a_listing_nested_without_end_is_not_understood(cloud: Cloud) -> None:
+    cloud.connect()
+    cloud.fake.configure(output="[" * 200_000 + "]" * 200_000)
+
+    exit_code, document = cloud.status()
+
+    assert (exit_code, document["error"]["code"]) == (8, "PROVIDER_UNAVAILABLE"), document

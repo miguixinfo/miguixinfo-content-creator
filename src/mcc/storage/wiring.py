@@ -1,7 +1,6 @@
 """Builds the storage adapters. Only `cli` calls this."""
 
 from collections.abc import Callable, Mapping
-from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
 
@@ -30,7 +29,7 @@ from mcc.storage.application.status import (
     missing_voices,
     project_parts,
 )
-from mcc.workspace.api import project_ids, sync_settings
+from mcc.workspace.api import configured_store, project_ids, sync_settings
 
 
 def contract_documents() -> tuple[SchemaDocument, ...]:
@@ -112,24 +111,20 @@ def health_checks(
     )
     configure = InstallHint("rclone config", "rclone config")
 
-    def connected() -> tuple[str, Mapping[str, str]]:
-        store, remotes = "", {}
+    def connected() -> Mapping[str, str]:
+        remotes = {}
         for project_id in project_ids():
             settings = sync_settings(project_id)
-            store = settings.store
             if settings.remote is not None:
                 remotes[project_id] = settings.remote
-        return store, remotes
+        return remotes
 
     def forbidden() -> Mapping[str, str]:
         folders = {"repositorio": str(repository().resolve())}
-        if store := env.get("MCC_CONTENT_ROOT"):
-            folders["almacén"] = str(Path(store).resolve())
-        else:
-            # Without a store there is nothing to keep the configuration out of.
-            with suppress(CommandError):
-                if found := connected()[0]:
-                    folders["almacén"] = found
+        # From the settings alone: a project that cannot be read does not hide the store,
+        # and a store in doubt fails the check.
+        if store := configured_store():
+            folders["almacén"] = store
         return folders
 
     return (

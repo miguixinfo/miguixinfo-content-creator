@@ -1125,3 +1125,21 @@ largas y contenedores distintos (otra versión de Chrome puede dar otros fotogra
     `data.summary` cuenta siempre el total.
   - El puerto es `CloudBackend` (`check_type`, `list_files`, `read`): la comparación y la lectura local quedan fuera del
     adaptador. La historia 6.3 le añade subir y bajar.
+
+- 2026-12-25 — Historia 6.2, tras la revisión independiente:
+  - Los totales dan los bytes del lado que se copiaría (`pull`, la nube) y, en `conflict` y `kept_both`, los dos. Un
+    `remote_duplicate` con archivo local sale en `differs`.
+  - `printable` pasa a `mcc.shared` para todo texto de fuera que lee una persona. `mcc.editing` aún tiene su copia:
+    pendiente de que use la común.
+  - El límite de tiempo de rclone detiene su grupo de procesos y deja de leer aunque alguien conserve la tubería.
+  - Más de 100 carpetas anidadas en el almacén es `SYNC_FILE_UNREADABLE`.
+  - **Lo que la historia 6.3 debe hacer:**
+    - Buscar claves en cada texto bajado antes de ponerlo en su sitio, también en los de `differs`.
+    - Volver a calcular la huella de los dos lados justo antes de cada reemplazo y subir los mismos bytes que se han
+      revisado.
+    - No copiar nada si hay algún `remote_duplicate`.
+    - Parar ante `REMOTE_FOLDER_ABSENT` si ya hay una base; si no la hay, pedir confirmación expresa.
+    - Partir de la comparación completa, no de una página.
+    - Contar con que sigue sin comprobarse contra un rclone real (spike 6.1): el nombre de la clave de la huella, el
+      código 3, el formato de `listremotes`, las carpetas repetidas de Drive, los accesos directos, `trashed_only` y
+      `root_folder_id`, y que renovar el token reescribe la configuración.

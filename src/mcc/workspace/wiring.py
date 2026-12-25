@@ -14,7 +14,9 @@ from zoneinfo import ZoneInfo
 import typer
 
 from mcc.shared.api import (
+    CONTENT_ROOT_NOT_FOUND,
     Actor,
+    CommandError,
     CommandResult,
     HealthCheck,
     InstallHint,
@@ -81,7 +83,7 @@ from mcc.workspace.application.videos import (
     stored_publications,
 )
 from mcc.workspace.domain.approval import Approver, HashedRender, VideoApproval
-from mcc.workspace.domain.config import STATE_DIR, Setting, default_folders
+from mcc.workspace.domain.config import CONTENT_ROOT, STATE_DIR, Setting, default_folders
 from mcc.workspace.domain.index import Query
 from mcc.workspace.domain.permissions import (
     Mode,
@@ -200,6 +202,25 @@ def repository_brain(repository: str) -> TextStore:
 def credentials_mode() -> str:
     """`keychain` or `proxy`, from the settings (AD-10)."""
     return _value(_workspace().settings({})["credentials_mode"])
+
+
+def configured_store() -> str | None:
+    """The folder of the store by the settings alone, resolved, without opening anything in it;
+    None if none is configured. Raises rather than guess where it is."""
+    workspace = _workspace()
+    setting = workspace.settings({})[CONTENT_ROOT]
+    if setting.value is None:
+        return None
+    folder = workspace.inspector.inspect(setting.value)
+    # A relative folder is another one from wherever the order is run.
+    if folder.unverifiable or not Path(setting.value).expanduser().is_absolute():
+        raise CommandError(
+            CONTENT_ROOT_NOT_FOUND,
+            f"No se sabe qué carpeta es el almacén: revisa {setting.variable}.",
+            "Usa una ruta absoluta que se pueda comprobar.",
+            details={"variable": setting.variable},
+        )
+    return folder.path
 
 
 def sync_settings(project_id: str) -> SyncSettings:

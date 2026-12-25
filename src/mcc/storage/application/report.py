@@ -3,7 +3,7 @@
 from collections import Counter
 from typing import Any
 
-from mcc.shared.api import CommandResult, WarningInfo
+from mcc.shared.api import CommandResult, WarningInfo, printable
 from mcc.storage.application.status import Looked
 from mcc.storage.domain.compare import Change, Difference, FileState
 from mcc.storage.domain.exclusions import Reason
@@ -22,12 +22,7 @@ def report(looked: Looked, unit: str, offset: int, limit: int) -> CommandResult:
     """At most `limit` entries from `offset`: the differences first, then what is left out."""
     differences = looked.comparison.differences
     excluded = looked.comparison.excluded
-    totals: dict[str, dict[str, int]] = {}
-    for difference in differences:
-        total = totals.setdefault(difference.change.value, {"files": 0, "bytes": 0})
-        state = difference.local or difference.remote
-        total["files"] += 1
-        total["bytes"] += state.size_bytes if state else 0
+    totals = _totals(differences)
     reasons = Counter(exclusion.reason.value for exclusion in excluded)
     page: dict[str, list[dict[str, Any]]] = {name: [] for name in (*_GROUPS, "excluded")}
     for difference in differences[offset : offset + limit]:
@@ -39,11 +34,12 @@ def report(looked: Looked, unit: str, offset: int, limit: int) -> CommandResult:
     cursor = str(offset + limit) if more else None
     summary = {"differences": totals, "excluded": dict(sorted(reasons.items()))}
     data = {"configured": True, "unit": unit, "summary": summary, **page, "next_cursor": cursor}
-    lines = [f"{name}: {t['files']} archivos, {t['bytes']} bytes" for name, t in totals.items()]
+    lines = [_total_line(name, total) for name, total in totals.items()]
     for name, items in page.items():
         if items:
             lines.append(f"{_LABELS[name]}:")
-            lines += [f"  {i['path']} ({i.get('change') or i['reason']})" for i in items]
+            # A name of the cloud is data: it never writes on the terminal by itself.
+            lines += [f"  {printable(i['path'])} ({i.get('change') or i['reason']})" for i in items]
     if not differences:
         lines.insert(0, "No hay diferencias.")
     if cursor:
@@ -53,7 +49,9 @@ def report(looked: Looked, unit: str, offset: int, limit: int) -> CommandResult:
 
 def warnings(looked: Looked) -> list[WarningInfo]:
     found: list[WarningInfo] = []
-    copies = [e.path for e in looked.comparison.excluded if e.reason is Reason.CONFLICT_COPY]
+    copies = [
+        printable(e.path) for e in looked.comparison.excluded if e.reason is Reason.CONFLICT_COPY
+    ]
     if copies:
         found.append(
             WarningInfo(
@@ -82,9 +80,36 @@ def warnings(looked: Looked) -> list[WarningInfo]:
     return found
 
 
+def _totals(differences: tuple[Difference, ...]) -> dict[str, dict[str, int]]:
+    """By kind, the files and the bytes that would travel; both sizes where neither side wins."""
+    totals: dict[str, dict[str, int]] = {}
+    for difference in differences:
+        change = difference.change
+        if change in (Change.CONFLICT, Change.KEPT_BOTH):
+            sizes = {"local_bytes": difference.local, "remote_bytes": difference.remote}
+        elif change is Change.PULL:
+            sizes = {"bytes": difference.remote}
+        else:
+            sizes = {"bytes": difference.local or difference.remote}
+        total = totals.setdefault(change.value, {"files": 0, **dict.fromkeys(sizes, 0)})
+        total["files"] += 1
+        for name, state in sizes.items():
+            total[name] += state.size_bytes if state else 0
+    return totals
+
+
+def _total_line(name: str, total: dict[str, int]) -> str:
+    if "bytes" in total:
+        size = f"{total['bytes']} bytes"
+    else:
+        size = f"{total['local_bytes']} bytes en local y {total['remote_bytes']} en la nube"
+    return f"{name}: {total['files']} archivos, {size}"
+
+
 def _group(difference: Difference) -> str:
     if difference.change is Change.REMOTE_DUPLICATE:
-        return "local_only" if difference.local else "remote_only"
+        # The cloud has it, more than once: with a file here too, the sides differ.
+        return "differs" if difference.local else "remote_only"
     if difference.local and difference.remote:
         return "differs"
     if difference.local:

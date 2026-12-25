@@ -29,6 +29,8 @@ _FOLDER: Final = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 _FILE: Final = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 _MOVED: Final = (errno.ENOENT, errno.ELOOP, errno.ENOTDIR)
 _BASE_LIMIT: Final = 64 * 1024 * 1024
+# Each level holds an open folder, and nothing that `mcc` writes goes this deep.
+_MAX_DEPTH: Final = 100
 
 
 class _Changed(Exception):
@@ -78,7 +80,7 @@ class LocalTree:
             files = {p: FileState(f.sha256, f.size_bytes) for p, f in model.files.items()}
         except FileNotFoundError:
             return None, False
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             return None, True
         return Base(model.remote, model.revision, files), False
 
@@ -95,6 +97,9 @@ class LocalTree:
             os.close(handle)
 
     def _walk(self, folder: int, prefix: str, include_raw: bool, found: LocalScan) -> None:
+        if prefix.count("/") > _MAX_DEPTH:
+            found.unreadable.append(prefix.rstrip("/"))
+            return
         with os.scandir(folder) as entries:
             names = sorted(entry.name for entry in entries)
         for name in names:

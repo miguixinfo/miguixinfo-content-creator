@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
-from mcc.shared.api import CommandError, InstallHint, Probe
+from mcc.shared.api import CommandError, InstallHint, Probe, printable
 
 RCLONE_VERSION = (1, 76, 1)
 
@@ -32,8 +32,8 @@ class RcloneProbes(Protocol):
     def config_file(self, forbidden: Mapping[str, str]) -> ConfigFileState: ...
 
 
-# The store and the remote of every project of the store that has one.
-ConnectedRemotes = Callable[[], tuple[str, Mapping[str, str]]]
+# The remote of every project of the store that has one.
+ConnectedRemotes = Callable[[], Mapping[str, str]]
 
 
 @dataclass(frozen=True)
@@ -91,7 +91,7 @@ class RemotesCheck:
 
     def probe(self) -> Probe:
         try:
-            _, wanted = self.connected()
+            wanted = self.connected()
             if not wanted:
                 return Probe(True, "ningún proyecto está conectado a la nube")
             types = self.rclone.remotes()
@@ -103,5 +103,5 @@ class RemotesCheck:
             if types.get(name) != "drive"
         ]
         if wrong:
-            return Probe(False, f"remoto no válido en: {', '.join(wrong)}")
-        return Probe(True, f"remotos de Drive para: {', '.join(wanted)}")
+            return Probe(False, printable(f"remoto no válido en: {', '.join(wrong)}"))
+        return Probe(True, printable(f"remotos de Drive para: {', '.join(wanted)}"))

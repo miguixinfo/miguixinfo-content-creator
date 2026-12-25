@@ -6,22 +6,29 @@ tell the kind of failure, and is never repeated or logged: it may hold a token.
 """
 
 import json
+import os
 import re
+import selectors
 import shutil
+import signal
 import stat
 import subprocess
 import sys
-import threading
+import time
 from collections.abc import Iterator, Mapping
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, Final
 
 from mcc.shared.api import (
     AUTH_REJECTED,
     PROVIDER_UNAVAILABLE,
+    REDACTED,
     SYNC_REMOTE_INVALID,
     TOOL_MISSING,
     CommandError,
+    looks_secret,
+    printable,
 )
 from mcc.storage.application.health import ConfigFileState
 from mcc.storage.application.status import RemoteFile
@@ -41,6 +48,7 @@ _REFUSED: Final = re.compile(
     re.IGNORECASE,
 )
 _NOT_FOUND: Final = 3
+_VERSION: Final = re.compile(r"v?[0-9]{1,6}(?:\.[0-9]{1,6}){1,3}(?![.0-9])")
 _CHUNK: Final = 1024 * 1024
 
 
@@ -67,6 +75,8 @@ class RcloneTool:
                 stdout=subprocess.PIPE,
                 stderr=errors,
                 env=self._env,
+                # A group of its own, so that what a wrapper starts is stopped with it.
+                process_group=0,
             )
         except OSError as error:
             raise _missing() from error
@@ -76,9 +86,9 @@ class RcloneTool:
         try:
             out, errors = process.communicate(timeout=self._timeout)
         except subprocess.TimeoutExpired as error:
-            process.kill()
-            process.communicate()
-            raise _unavailable("rclone no ha respondido a tiempo.") from error
+            raise _too_slow() from error
+        finally:
+            _stop(process)
         return (
             process.returncode,
             out.decode("utf-8", "surrogateescape"),
@@ -87,26 +97,36 @@ class RcloneTool:
 
     def stream(self, *arguments: str) -> Iterator[bytes]:
         process = self.start(self.command(*arguments), subprocess.DEVNULL)
-        timer = threading.Timer(self._timeout, process.kill)
-        timer.start()
+        deadline = time.monotonic() + self._timeout
         try:
             assert process.stdout is not None
-            while chunk := process.stdout.read(_CHUNK):
-                yield chunk
-            if process.wait() != 0:
+            # Never a read that blocks: a child may keep the pipe open after its parent.
+            with selectors.DefaultSelector() as ready:
+                ready.register(process.stdout, selectors.EVENT_READ)
+                while True:
+                    left = deadline - time.monotonic()
+                    if left <= 0 or not ready.select(left):
+                        raise _too_slow()
+                    if not (chunk := os.read(process.stdout.fileno(), _CHUNK)):
+                        break
+                    yield chunk
+            try:
+                code = process.wait(max(0.0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired as error:
+                raise _too_slow() from error
+            if code != 0:
                 raise _unavailable("rclone no ha podido leer un archivo de la nube.")
         finally:
-            timer.cancel()
-            if process.poll() is None:
-                process.kill()
-            process.communicate()
+            _stop(process)
 
     def version(self) -> str:
         code, out, _ = self.run("version")
         words = out.split()
-        if code != 0 or len(words) < 2:
-            raise _unavailable("rclone no responde.")
-        return words[1]
+        found = _VERSION.match(words[1]) if code == 0 and len(words) > 1 else None
+        if found is None:
+            raise _unavailable("rclone no dice su versión.")
+        # Only the numbers: nothing else that it prints is repeated.
+        return found[0]
 
     def remotes(self) -> Mapping[str, str]:
         """Names and types only: `listremotes --long` shows no key."""
@@ -124,17 +144,18 @@ class RcloneTool:
         """Where the configuration is and who can read it. The file is not opened."""
         code, out, _ = self.run("config", "file", _NO_PROMPT)
         lines = out.strip().splitlines()
-        if code != 0 or not lines:
+        if code != 0 or not lines or not Path(lines[-1]).is_absolute():
             raise _unavailable("rclone no dice dónde está su configuración.")
         path = Path(lines[-1]).resolve()
+        shown = REDACTED if looks_secret(str(path)) else printable(str(path))
         try:
             mode = path.stat().st_mode
-        except OSError:
-            return ConfigFileState(str(path), None, None)
+        except (OSError, ValueError):
+            return ConfigFileState(shown, None, None)
         inside = next(
             (what for what, folder in forbidden.items() if path.is_relative_to(folder)), None
         )
-        return ConfigFileState(str(path), not mode & (stat.S_IRWXG | stat.S_IRWXO), inside)
+        return ConfigFileState(shown, not mode & (stat.S_IRWXG | stat.S_IRWXO), inside)
 
 
 class RcloneCloud:
@@ -194,10 +215,26 @@ class RcloneCloud:
         return False
 
 
+def _stop(process: subprocess.Popen[bytes]) -> None:
+    """Kill what is left of its group and let go of its pipes, without reading them."""
+    # Not yet waited for: its number, and so that of its group, is still its own.
+    if process.returncode is None:
+        with suppress(ProcessLookupError, PermissionError):
+            os.killpg(process.pid, signal.SIGKILL)
+    for pipe in (process.stdout, process.stderr):
+        if pipe is not None:
+            pipe.close()
+    process.wait()
+
+
+def _too_slow() -> CommandError:
+    return _unavailable("rclone no ha respondido a tiempo.")
+
+
 def _entries(out: str) -> list[dict[str, Any]]:
     try:
         entries = json.loads(out)
-    except ValueError as error:
+    except (ValueError, RecursionError) as error:
         raise _not_understood() from error
     if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
         raise _not_understood()
