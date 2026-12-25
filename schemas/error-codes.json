@@ -228,6 +228,21 @@
     },
     "SYNC_FILE_UNREADABLE": {
       "exit_code": 3
+    },
+    "SYNC_NOT_CONFIGURED": {
+      "exit_code": 3
+    },
+    "SYNC_CONFLICT": {
+      "exit_code": 5
+    },
+    "SYNC_REMOTE_ABSENT": {
+      "exit_code": 5
+    },
+    "SYNC_VERIFY_FAILED": {
+      "exit_code": 8
+    },
+    "SYNC_SECRET_FOUND": {
+      "exit_code": 3
     }
   }
 }

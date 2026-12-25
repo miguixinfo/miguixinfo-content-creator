@@ -14,8 +14,11 @@ from mcc.shared.domain.secrets import REDACTED, looks_secret
 
 # Its entries are paid voices, whose audio is text: nothing in them is a key.
 VOICE_CACHE: Final = "shared/voice-cache/"
-_SCANNED: Final = (".json", ".jsonl", ".yaml", ".md", ".js", ".txt")
-_SCAN_LIMIT: Final = 8 * 1024 * 1024
+_SCANNED: Final = (".json", ".jsonl", ".yaml", ".yml", ".md", ".js", ".txt")
+# A text is searched a window at a time, whatever its size. What two windows share is far
+# longer than any key.
+_WINDOW: Final = 1024 * 1024
+_OVERLAP: Final = 64 * 1024
 # `<yyyymmdd>-<slug>`, as `mcc` names the folder of a video: lower case words and hyphens.
 _VIDEO_FOLDER: Final = re.compile(r"[0-9]{8}-([a-z0-9]+(?:-[a-z0-9]+)*)")
 _SLUG_LENGTH: Final = 64
@@ -109,13 +112,31 @@ def path_exclusion(path: str, *, include_raw: bool) -> Reason | None:
     return None
 
 
-def scans_content(path: str, size_bytes: int) -> bool:
+def scans_content(path: str) -> bool:
     """Whether the content of the file has to be read in search of a key."""
-    return (
-        path.lower().endswith(_SCANNED)
-        and size_bytes <= _SCAN_LIMIT
-        and not path.startswith(VOICE_CACHE)
-    )
+    return path.lower().endswith(_SCANNED) and not path.startswith(VOICE_CACHE)
+
+
+class SecretScan:
+    """`holds_secret` over a content that arrives in pieces."""
+
+    def __init__(self, path: str = "") -> None:
+        self._path = path
+        self._window = bytearray()
+        self._found = False
+
+    def feed(self, chunk: bytes) -> None:
+        self._window += chunk
+        if len(self._window) < _WINDOW:
+            return
+        self._found = self._found or holds_secret(bytes(self._window), self._path)
+        tail = bytes(self._window[-_OVERLAP:])
+        # From a space, if there is one, so that no word is read from its middle.
+        space = re.search(rb"\s", tail[: _OVERLAP // 2])
+        self._window = bytearray(tail[space.start() :] if space else tail)
+
+    def found(self) -> bool:
+        return self._found or holds_secret(bytes(self._window), self._path)
 
 
 def holds_secret(content: bytes, path: str = "") -> bool:

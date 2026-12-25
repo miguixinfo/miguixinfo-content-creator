@@ -27,6 +27,12 @@ class FileLocks:
 
     @contextmanager
     def hold(self, key: str) -> Iterator[None]:
+        with self.hold_open(key):
+            yield
+
+    @contextmanager
+    def hold_open(self, key: str) -> Iterator[int]:
+        """As `hold`, giving the file of the lock: a process that inherits it keeps the lock."""
         path = lock_file(self._state_dir, key)
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -45,8 +51,8 @@ class FileLocks:
                     time.sleep(POLL_SECONDS)
                 except OSError as error:
                     raise _unusable(self._state_dir) from error
-            # Closing the file releases it.
-            yield
+            # Closing it releases the lock, once no process that inherited it has it open.
+            yield handle.fileno()
 
 
 def _locked() -> CommandError:

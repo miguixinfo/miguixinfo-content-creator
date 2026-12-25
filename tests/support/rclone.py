@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 _SCRIPT = """
-import hashlib, json, os, sys
+import hashlib, json, os, subprocess, sys, time
 from pathlib import Path
 
 here = Path(__file__).resolve().parent
@@ -35,9 +35,41 @@ elif command == "listremotes":
     for name, remote in config["remotes"].items():
         print(f"{name}:    {remote['type']}")
 else:
-    name, _, path = args[args.index("--") + 1].partition(":")
+    where = args[args.index("--") + (2 if command == "copyto" else 1)]
+    name, _, path = where.partition(":")
     root = Path(config["remotes"][name]["root"])
     target = root / path
+    for hook in config.get("hooks", []):
+        if hook["command"] == command and hook["match"] in path and not hook.get("done"):
+            if hook.get("skip"):
+                hook["skip"] -= 1
+            else:
+                hook["done"] = True
+                for file, text in hook.get("write", {}).items():
+                    Path(file).parent.mkdir(parents=True, exist_ok=True)
+                    Path(file).write_bytes(text.encode("utf-8"))
+                for file in hook.get("remove", []):
+                    Path(file).unlink()
+                if "hang" in hook:
+                    # Says who it is, and may leave a helper behind, as a wrapper would.
+                    pids = [os.getpid()]
+                    if hook.get("helper"):
+                        quiet = subprocess.DEVNULL
+                        sleeper = [sys.executable, "-c", "import time; time.sleep(60)"]
+                        helper = subprocess.Popen(
+                            sleeper, stdout=quiet, stderr=quiet, close_fds=False
+                        )
+                        pids.append(helper.pid)
+                    (here / "fake.json").write_text(json.dumps(config), encoding="utf-8")
+                    Path(hook["hang"] + ".part").write_text(json.dumps(pids))
+                    os.replace(hook["hang"] + ".part", hook["hang"])
+                    time.sleep(60)
+                    sys.exit(1)
+                if hook.get("kill"):
+                    (here / "fake.json").write_text(json.dumps(config), encoding="utf-8")
+                    os.kill(os.getppid(), 9)
+                    sys.exit(1)
+            (here / "fake.json").write_text(json.dumps(config), encoding="utf-8")
     failure = config.get("fail", {}).get(command)
     if failure and failure.get("match", "") in path:
         if failure.get("partial"):
@@ -73,8 +105,35 @@ else:
                 if relative in config.get("twice", []):
                     entries.append(entry)
         print(json.dumps(entries + config.get("extra", [])))
+    elif command == "copyto":
+        source = Path(args[args.index("--") + 1])
+        other, _, rest = args[args.index("--") + 2].partition(":")
+        target = Path(config["remotes"][other]["root"]) / rest
+        failure = config.get("fail", {}).get("upload")
+        content = source.read_bytes()
+        immutable = "--immutable" in args and not config.get("ignore_immutable")
+        if target.is_file() and immutable and target.read_bytes() != content:
+            fail(1, "immutable file modified")
+        for arg in args:
+            if arg.startswith("--backup-dir=") and target.is_file():
+                kept = arg.partition("=")[2].partition(":")[2]
+                backup = Path(config["remotes"][other]["root"]) / kept / target.name
+                if config.get("no_backup"):
+                    target.unlink()
+                else:
+                    backup.parent.mkdir(parents=True, exist_ok=True)
+                    target.rename(backup)
+        if failure and failure["match"] in rest:
+            fail(failure.get("code", 1), failure.get("stderr", "boom"))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if config.get("corrupt") and config["corrupt"] in rest:
+            content = content[:-1] + b"?"
+        target.write_bytes(content)
+        after = config.get("kill_after")
+        if after and after in rest:
+            os.kill(os.getppid(), 9)
     else:
-        fail(99, "not a read-only command")
+        fail(99, "not a command that mcc may use")
 """
 
 
