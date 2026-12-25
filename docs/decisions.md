@@ -469,6 +469,33 @@ posteriores están en
     descriptor al principio (`lseek` a 0) antes de calcular la huella, porque `ffprobe` puede haber movido su posición
     a través de `/dev/fd`; renombrar sin pisar, porque en un disco de Mac pueden chocar nombres que solo difieren en
     mayúsculas o en NFC/NFD.
+- 2026-12-25 — Historia 6.2, primera PR: reglas puras, esquema de la base y `mcc project set-sync` (pendiente de que el
+  arquitecto confirme lo añadido a contracts-outline.md). `mcc sync status` llega con la segunda.
+  - La carpeta del remoto no admite partes llamadas `projects`, `accounts`, `shared` ni `_versions`: con ellas, la carpeta de un
+    proyecto podría quedar dentro de la que sincroniza otro (INV-13). Tampoco partes que empiecen por `.`.
+  - `set-sync` todavía no comprueba que el remoto exista ni que sea de tipo `drive` (E06-REQ-01.4): hace falta rclone. La
+    segunda PR lo comprueba antes de usarlo y vuelve a validar la forma, porque `project.yaml` puede editarse a mano.
+  - `set-sync` sin `--include-raw` deja de incluir los originales. Cada cambio se anota en el historial como
+    `project.sync_changed`, con el `--source` de los originales. El remoto solo se anota al cambiar de uno a otro; si el
+    anterior no tiene la forma válida, se anota un resumen `sha256:` en su lugar.
+  - Un proyecto archivado solo admite `--off`.
+  - Una ruta excluida en un lado lo está en los dos, con todo lo que cuelga de ella: un enlace o un archivo con clave en
+    local no se toma por «solo en la nube».
+  - La regla de los `.jsonl` va antes que la base: si ninguna versión continúa a la otra, es conflicto, también con el mismo
+    tamaño.
+  - Dos nombres que solo cambian en mayúsculas o en la forma de los acentos (NFC o NFD) son el mismo archivo: conflicto con
+    las dos grafías. Igual un archivo frente a una carpeta, o una base que lo conoce con otra grafía. Las exclusiones usan la
+    misma clave.
+  - «Borrado aquí y cambiado allí» es conflicto, según E06-REQ-02.7; la tabla del contrato decía «Cualquiera». **Para el
+    arquitecto y la PO:** la nota de la historia 3 dice que en ese caso se copia, y hay que alinearla. Las voces pagadas
+    siguen como borradas (E06-REQ-03.16).
+  - Una carpeta `videos/<aaaammdd>-<slug>` no cuenta como nombre con forma de clave, ni su slug dentro de sus propios
+    archivos: `hf-escenas-noruega` es un título.
+  - Exclusiones que la historia no listaba (**decisión de la PO pendiente**): `Thumbs.db`, `desktop.ini`, `.DS_Store`, `._*`,
+    `id_rsa*`, `*.p12` y las copias `nombre (N).ext` de `spend/` y `events/`, con motivo `conflict_copy`: un archivo de más en
+    `spend/` bloquea el gasto y hay que mirarlo.
+  - Las exclusiones por nombre no miran mayúsculas. Una ruta cuyo nombre parece una clave se excluye y se muestra como
+    `[oculto]`.
 
 ## Resultados de spikes
 

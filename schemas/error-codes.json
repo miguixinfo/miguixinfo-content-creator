@@ -210,6 +210,9 @@
     },
     "SHEET_INCOMPLETE": {
       "exit_code": 3
+    },
+    "SYNC_REMOTE_INVALID": {
+      "exit_code": 3
     }
   }
 }
