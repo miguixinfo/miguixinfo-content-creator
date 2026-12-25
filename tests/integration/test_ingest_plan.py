@@ -207,7 +207,8 @@ def test_the_technical_data_of_a_phone_and_hdr_clip(
     ffmpeg("-f", "lavfi", "-i", "testsrc=s=320x180:r=30:d=1", "-f", "lavfi", "-i", "sine=d=1",
            "-f", "lavfi", "-i", "sine=f=880:d=1", "-map", "0", "-map", "1", "-map", "2",
            "-vf", "setpts='if(lt(N,10),N,10+(N-10)*2)/30/TB'", "-fps_mode", "vfr",
-           "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=none",
+           "-c:v", "libx265", "-preset", "ultrafast", "-x265-params",
+           "log-level=none:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc",
            "-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020",
            "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc", "-c:a", "aac",
            str(flat))  # fmt: skip
