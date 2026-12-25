@@ -1177,3 +1177,128 @@ largas y contenedores distintos (otra versión de Chrome puede dar otros fotogra
     - Contar con que sigue sin comprobarse contra un rclone real (spike 6.1): el nombre de la clave de la huella, el
       código 3, el formato de `listremotes`, las carpetas repetidas de Drive, los accesos directos, `trashed_only` y
       `root_folder_id`, y que renovar el token reescribe la configuración.
+
+### SP-15 — Capas de HyperFrames con transparencia sobre material real (2026-12-25)
+
+**Veredicto: sirve. La capa se guarda como serie de PNG (RGBA) y se dibuja a la cadencia del montaje.** Medido solo en
+el contenedor de la nube y con vídeo sintético. Falta el visto bueno de la PO en la PR.
+
+**Método.** Una composición inventada de 3 s a 1080x1920, sin fondo: dos textos (Bri del paquete) que entran y salen
+con fundido, sombra, un borde difuminado, parches opacos de color conocido (`#f4b942`, `#e8553d`, `#7c5cff`,
+`#ffffff`), otro al 50 %, un bloque visible solo de 0,5 a 2,5 s y el número de fotograma en 10 cuadros blancos o negros,
+calculado a partir del tiempo. Se dibuja con el mismo `jail.py` y las mismas variables que `mcc video render`:
+
+```
+/usr/bin/unshare --map-root-user --net --pid --fork --kill-child --mount-proc \
+  python -I src/mcc/studio/adapters/outbound/jail.py <informe> 1 <chrome> <node> studio/scripts/offline-flags.mjs \
+  <carpeta>/index.html -- <node> studio/node_modules/hyperframes/bin/hyperframes.mjs render <carpeta> -o <salida> \
+  -f <cadencia> -q delivery -w 4 --format <png-sequence|mov|webm> --no-best-effort --refuse-outside-files
+```
+
+La referencia es **la misma composición con el fondo dentro de la página** (compuesta por Chrome): negro, blanco, gris
+medio y `testsrc2`. Se compara con la capa puesta por ffmpeg sobre el mismo fondo, en los 90 fotogramas, y además con
+la mezcla calculada a mano `a·capa + (1−a)·fondo`. El programa de prueba no entra en el repositorio.
+
+**Versiones.** Linux x86_64, 4 CPU, 15 GiB; Node 22; hyperframes 0.10.59; ffmpeg 6.1.1; Chrome 1243 de Playwright
+(`chrome-linux64/chrome`, modo `screenshot`), por software.
+
+**Por formato** (3 s de salida; tiempo total de la orden, arranque incluido; memoria = pico de la suma PSS de todos los
+procesos, muestreada cada 0,1 s):
+
+| Medida | PNG (`rgba`) | MOV (ProRes 4444, `yuva444p12le`) | WebM (VP9 + alfa, `yuv420p`) |
+|---|---|---|---|
+| Render a 30 fps, dos tandas (s) | 7,3 y 6,8 | 7,6 y 7,4 | 10,5 y 10,8 |
+| Render a 60000/1001, dos tandas (s) | 9,4 y 9,9 | 10,5 y 10,3 | 16,5 y 17,0 |
+| Segundos de render por segundo, 30 / 59,94 | 2,4 / 3,1 | 2,5 / 3,5 | 3,5 / 5,6 |
+| Memoria máxima, 30 / 59,94 (MiB) | 1.263 / 1.313 | 1.313 / 1.609 | 1.328 / 2.597 |
+| Tamaño, 30 / 59,94 (MB) | 7,6 / 15,2 | 28,6 / 57,5 | 0,38 / 0,79 |
+| Diferencia máxima en los bordes (0-255, RGB, 4 fondos) | **3** | **4** | **97** |
+| Píxeles de borde con diferencia > 4 | 0 % | 0 % | 1,1 a 1,4 % |
+| Desfase en fotogramas, cadena de abajo, 30 y 59,94 | 0 | 0 | 0 |
+| Dos renders: fotogramas RGBA distintos | 0 (archivos idénticos) | 0 (archivos idénticos) | 0 (archivos **no** idénticos) |
+
+**Transparencia: el borde sale limpio y el color NO va multiplicado por el alfa** (alfa recta). El parche de `#f4b942`
+al 50 % se lee `(243, 185, 66, 128)` en el PNG. Donde la capa está vacía, el vídeo queda igual (diferencia 0). Las
+ampliaciones a 4x sobre negro, blanco y gris no muestran halos. Con `overlay=alpha=premultiplied` la diferencia en los
+bordes sube hasta 239: **usar siempre `straight`**, que es el valor por omisión.
+
+**WebM se descarta:** su color va a la mitad de resolución (4:2:0) y falla en los bordes de color; el decodificador
+`vp9` por omisión ignora la transparencia (hay que poner `-c:v libvpx-vp9` antes de `-i`); y sus tiempos van en
+milisegundos, así que sin reajustarlos sale tarde en 30 de 90 fotogramas a 30 fps y en 146 de 180 a 59,94.
+
+**Color sobre SDR (8 bits, bt709).** Parches opacos del archivo de salida frente al color pedido:
+
+| Cadena | Error máximo | `#e8553d` sale como |
+|---|---|---|
+| `[0:v][1:v]overlay` sin más | 13 | `(244, 98, 56)` |
+| Capa convertida a bt709 antes (la de abajo) | **1** | `(231, 85, 61)` |
+
+```
+[1:v]settb=1/30,setpts=N+K,scale=out_color_matrix=bt709:out_range=tv,format=yuva420p[capa];
+[0:v]fps=30,settb=1/30,setpts=N[base];
+[base][capa]overlay=format=yuv420:alpha=straight:eof_action=pass
+```
+
+`30` es la cadencia del montaje (para 59,94, `fps=60000/1001` y `settb=1001/60000`) y `K`, el fotograma en que empieza
+el título. La capa se lee con `-framerate <cadencia> -start_number 1 -i frame_%06d.png`. En los píxeles entregados
+(`yuv420p`) la luminancia queda a 2 niveles o menos de la referencia; **el color de algunos bordes llega a diferir en
+17**, porque en 4:2:0 la capa y la base se submuestrean antes de mezclar. Mezclar en RGB (`gbrp`) lo baja a 1, pero la
+ida y vuelta cambia el vídeo de debajo (hasta 14 niveles): incumple «intacto donde no se dibuja», así que no se usa.
+
+**Color sobre HLG de 10 bits (bt2020).** Sin convertir, los colores de marca se rompen (error máximo 124; `#e8553d` se
+ve `(255, 0, 0)`) y el blanco sale en el código 940, el pico. Con `zscale` y `npl=203` el blanco cae en 719-721 (75 % de
+HLG) y los parches, vueltos a sRGB, difieren en 3 como mucho. La capa conserva el alfa:
+
+```
+[1:v]format=gbrap,
+ zscale=tin=iec61966-2-1:pin=bt709:min=gbr:rin=full:t=linear:p=bt709:m=gbr:r=full:npl=203,format=gbrapf32le,
+ zscale=tin=linear:pin=bt709:min=gbr:rin=full:p=bt2020:t=arib-std-b67:m=bt2020nc:r=tv:npl=203,
+ format=yuva420p10le[capa];
+[0:v][capa]overlay=format=yuv420p10
+```
+
+La semitransparencia se mezcla en la señal HLG y no se ha comparado con una referencia. El alfa opaco queda en 1020 de
+1023 (se cuela un 0,3 % del vídeo).
+
+**Fotograma exacto.** Contador de la capa contra contador del vídeo, fotograma a fotograma:
+
+| Vídeo de debajo | Sin reajustar tiempos | Con la cadena de arriba |
+|---|---|---|
+| H.264 30 y 59,94, capa PNG o MOV | 0 desfasados | 0 |
+| H.264 30 y 59,94, capa WebM | 30 de 90 y 146 de 180 | 0 |
+| HEVC HLG 30 y 59,94, capa PNG | 0 | 0 |
+| Cadencia variable (como un móvil) | 47 de 90 | 0 |
+| Empieza en 0,5 s; 1920x1080 recortado a 9:16 | 0 | 0 |
+
+El bloque de 0,5 a 2,5 s ocupa los fotogramas 15-74 a 30 fps y 30-149 a 59,94. Con `K=30` y `K=60` entra en el 45 y
+el 90, como se esperaba.
+
+**Cadencia.** Aceptadas y con el contador exacto: 24, 25, 30, 50, 60, `30000/1001` y `60000/1001` (también 15).
+`-f 59.94` se rechaza («Decimal frame rates are ambiguous»): hay que pasar la fracción. Ninguna de las pedidas necesita
+conversión. 120 y 240 no se probaron.
+
+**Aislamiento.** Pedir transparencia no cambia el corte de red. Los renders de la medida corrieron en modo `namespace` sin
+pedir nada fuera. Una capa de prueba con una imagen de `example.invalid` terminó con código 1 y quedó anotada. En modo
+`proxy` (sin `unshare`, el del Mac) se dibujan los mismos fotogramas.
+
+**Repetible: sí, alfa incluida** (tabla). `chrome-headless-shell` (modo `beginframe`) da además los mismos píxeles que
+el Chrome completo (diferencia 0), con archivos PNG más grandes (13,2 MB).
+
+**Muestra.** Revisada por el agente: `/tmp/sp-overlay/evidence/` (`sample.mp4`, `contact-sheet.jpg` con los fotogramas
+14, 15, 19, 45, 74 y 75, `composite-frame45.jpg` y `edges-4x-{black,white,grey}.jpg`). Es temporal: no se conserva
+fuera de esa sesión.
+
+**Consecuencias para las historias 11 y 12.**
+
+- Capa: `--format png-sequence`, alfa recta. MOV también vale, pero ocupa unas cuatro veces más y su margen es cero.
+- Se dibuja a la cadencia del montaje, pasada como fracción. `HyperframesRenderer.render` admite hoy `fps: int` y solo
+  produce MP4: la historia 11 lo amplía.
+- La caché de capas guarda una carpeta de PNG: unos 2,5 MB por segundo a 30 fps y 5 a 59,94 con esta composición.
+- En el montaje, `fps` y tiempos por número de fotograma en las dos entradas, y la conversión de color escrita entera.
+- La salida prevista es SDR (la historia 12 deja HDR fuera): el material HLG se convierte primero y el título se pone
+  después, con la cadena SDR. La cadena HLG queda para cuando se quiera salida HDR.
+
+**Límites y lo que queda para el Mac, con clips reales.** No probado: capas en 16:9 (solo base 1920x1080 recortada),
+clips de GoPro o móvil de verdad (rotación en metadatos, cadencia variable real, Dolby Vision o HLG de móvil), el
+ffmpeg de Homebrew (`zscale` requiere `ffmpeg-full`), Chrome de Mac, repetibilidad entre máquinas, títulos largos o
+con vídeo dentro, y cómo se ve el blanco a 203 nits en la pantalla del Mac.
