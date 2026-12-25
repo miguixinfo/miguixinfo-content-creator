@@ -4,7 +4,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-OWN_CODE = ["src", "tests", "scripts"]
+OWN_CODE = ["src", "tests", "scripts", "integrations"]
 
 
 def makefile_check() -> list[str]:
@@ -47,7 +47,7 @@ def test_every_tool_is_limited_to_own_code() -> None:
 
     assert config["mypy"]["files"] == [*OWN_CODE, ".claude/hooks/git_guard.py"]
     assert config["mypy"]["strict"] is True
-    assert config["pytest"]["ini_options"]["testpaths"] == ["tests"]
+    assert config["pytest"]["ini_options"]["testpaths"] == ["tests", "integrations"]
     assert config["coverage"]["run"]["source"] == ["src", "scripts"]
     assert config["coverage"]["report"]["fail_under"] == 80
     # Without it the JSON report has no branch figures.

@@ -867,35 +867,37 @@ de Google Trends, con caché diaria. TikTok e Instagram entran como enlaces pega
 
 ```yaml
 schema_version: 1
-id: higgsfield
+id: higgsfield              # igual a la carpeta; es el servicio en los topes y en el libro de gasto
 name: Higgsfield
 kind: generation            # generation | speech | publishing | storage | trends | stock
-enabled_by_default: false
 capabilities: [video.generate]
-adapter: "adapter.py:create"  # dentro de la carpeta, opcional
+adapter: "adapter.py:create"  # dentro de la carpeta; null si lo sirve el núcleo
 credentials:
-  - ref: higgsfield-api
+  - ref: HIGGSFIELD         # el <REF> de MCC_SECRET_<REF>
     required: true
-    proxy_injected: false
-domains: [mcp.higgsfield.ai]
+domains: [api.higgsfield.ai]  # nombres exactos: sin comodín, puerto, ruta, usuario ni IP
+download_domains: []        # sitios de donde baja resultados, sin credencial
 cost:
-  kind: metered             # free | metered
+  kind: metered             # free (sin más campos) | metered
   unit: usd
-  estimate: per_second      # si es unknown, cada operación pide un tope confirmado
+  estimate: per_second      # per_unit | per_second | unknown (pide un tope confirmado por operación)
 hosts: [cloud, local]
-mcp:
-  url: https://mcp.higgsfield.ai/mcp
-  activation: manual        # nunca en .mcp.json si cost.kind es metered
+enabled_by_default: false
 license_note: "Plan de pago; revisar uso comercial"
+terms_url: https://higgsfield.ai/terms
 ```
+
+Todos los campos son obligatorios y no se admite ninguno más (`schemas/integration.schema.json`). La configuración
+de un MCP no va aquí: va en `guard.json`. `mcc integrations list` devuelve `data.items[]` con lo declarado,
+`available`, `reasons[]` (`credential_missing`, `wrong_host`) y `credential_status` (`present`, `missing`, `unknown`,
+`not_needed`); cada carpeta que deja fuera es un aviso `INTEGRATION_SKIPPED` con su ruta.
 
 Resultado común de generación: `path`, `sha256`, `provider`, `model`, `prompt`, `seed`, `cost`, `license`,
 `created_at`.
 
 ### Alta y comprobaciones
 
-`integration.yaml` declara `id`, `kind`, `capabilities`, `adapter`, `credentials`, `domains`, `cost`, `hosts` y
-`mcp`. Alta:
+Alta:
 
 1. Copiar `integrations/_template/`.
 2. Declarar el puerto que implementa. El común de generación es

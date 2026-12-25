@@ -497,6 +497,21 @@ posteriores están en
   - Las exclusiones por nombre no miran mayúsculas. Una ruta cuyo nombre parece una clave se excluye y se muestra como
     `[oculto]`.
 
+- 2026-12-25 — Historia 9.2, primera parte: registro y `integrations list` (pendiente de la PO; campos y esquema,
+  del arquitecto):
+  - La historia se entrega en dos PR, como pide. Esta no trae `mcc doctor --integration` ni `--online`
+    (E09-REQ-04.3 y 04.4) ni los códigos `HOST_UNREACHABLE`, `INTEGRATION_NOT_FOUND` e `INTEGRATION_INVALID`.
+  - Todos los campos de `integration.yaml` son obligatorios, también `download_domains` y `terms_url` (`https://`).
+    `cost.estimate` admite `per_unit`, `per_second` y `unknown`. No se comprueba que exista el archivo de `adapter`.
+  - ElevenLabs va con `enabled_by_default: true`, porque la voz ya se usa en todos los proyectos. Su `terms_url` y su
+    `license_note` no se han verificado contra la web: **confirmar**.
+  - `credential_status` resume solo las credenciales con `required: true`; sin ninguna es `not_needed`.
+  - No se lee nada si no hay repositorio git o está dentro del almacén. Un enlace, sea `integrations/`, la carpeta o
+    el YAML, se deja fuera con aviso. Un `MCC_CONTENT_ROOT` relativo detiene la orden, como en las demás.
+  - `mcc.workspace.api` gana `host_role()`.
+  - En una declaración se usa el detector estricto de credenciales: en la duda se rechaza. `terms_url` se mira por
+    partes, entre `/`. Un sitio con una etiqueta larga de letras y cifras tampoco entra.
+
 ## Resultados de spikes
 
 Cada spike añade aquí su fecha, lo que se probó, el resultado y la decisión que sale de él.

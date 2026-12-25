@@ -1,0 +1,14 @@
+schema_version: 1
+id: elevenlabs
+name: ElevenLabs
+kind: speech
+capabilities: [speech.synthesize]
+adapter: null  # la voz la sirve el núcleo (mcc.voice)
+credentials: [{ref: ELEVENLABS, required: true}]
+domains: [api.elevenlabs.io]
+download_domains: []
+cost: {kind: metered, unit: credits, estimate: per_unit}
+hosts: [cloud, local]
+enabled_by_default: true
+license_note: "El uso comercial depende del plan de la cuenta: revísalo antes de publicar."
+terms_url: https://elevenlabs.io/terms-of-use
