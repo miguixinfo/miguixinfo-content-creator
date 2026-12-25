@@ -2,7 +2,7 @@
 
 It asks rclone for its version, the names and types of its remotes and where its
 configuration is. That file is never opened, and of the variables that define a remote only
-the names are looked at.
+the type is looked at: of the others, the names.
 """
 
 from collections.abc import Callable, Mapping
@@ -32,6 +32,12 @@ class RcloneProbes(Protocol):
 
     def defined_in_environment(self, remote: str) -> bool: ...
 
+    def defined_in_file(self, remote: str) -> bool: ...
+
+    def ignored_variables(self, remote: str) -> tuple[str, ...]:
+        """The names of the variables of that remote that rclone does not get."""
+        ...
+
     def environment_remotes(self) -> tuple[str, ...]: ...
 
     def config_file(self, forbidden: Mapping[str, str]) -> ConfigFileState: ...
@@ -47,8 +53,11 @@ def _names(connected: Mapping[str, str]) -> tuple[str, ...]:
 
 def _where(rclone: RcloneProbes, name: str) -> str:
     """By name alone: nothing of what a variable or the file says."""
-    source = "variables de entorno" if rclone.defined_in_environment(name) else "archivo"
-    return f"«{name}» en {source}"
+    if not rclone.defined_in_environment(name):
+        return f"«{name}» en archivo"
+    if rclone.defined_in_file(name):
+        return f"ATENCIÓN: «{name}» en variables de entorno (tapan al archivo)"
+    return f"«{name}» en variables de entorno"
 
 
 @dataclass(frozen=True)
@@ -106,7 +115,8 @@ class RcloneConfigCheck:
         wanted = wanted or self.rclone.environment_remotes()
         if not wanted or not all(map(self.rclone.defined_in_environment, wanted)):
             return None
-        return ", ".join(_where(self.rclone, name) for name in wanted)
+        # There is no file that they could cover.
+        return ", ".join(f"«{name}» en variables de entorno" for name in wanted)
 
 
 @dataclass(frozen=True)
@@ -125,14 +135,16 @@ class RemotesCheck:
                 return Probe(True, "ningún proyecto está conectado a la nube")
             names = _names(wanted)
             types = self.rclone.remotes(*names)
+            where = ", ".join(_where(self.rclone, name) for name in names)
         except CommandError as error:
             return Probe(False, f"{error.code}: {error.message}")
+        if ignored := [v for name in names for v in self.rclone.ignored_variables(name)]:
+            where += f"; ATENCIÓN: rclone no recibe {', '.join(ignored)}"
         wrong = [
             f"{project} ({'no existe' if name not in types else 'no es de Drive'})"
             for project, name in ((p, r.partition(":")[0]) for p, r in wanted.items())
             if types.get(name) != "drive"
         ]
         if wrong:
-            return Probe(False, printable(f"remoto no válido en: {', '.join(wrong)}"))
-        where = ", ".join(_where(self.rclone, name) for name in names)
+            return Probe(False, printable(f"remoto no válido en: {', '.join(wrong)}; {where}"))
         return Probe(True, printable(f"remotos de Drive para: {', '.join(wanted)}; {where}"))

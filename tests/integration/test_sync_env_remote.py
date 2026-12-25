@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -75,33 +76,116 @@ def test_a_name_with_capitals(env_cloud: Cloud) -> None:
     assert checks(env_cloud)[0] == 0
 
 
-def test_only_the_variables_of_that_remote_reach_rclone(env_cloud: Cloud) -> None:
-    ambient = {
+def reached(cloud: Cloud) -> set[str]:
+    return {
+        name for names in cloud.fake.environments() for name in names if name.startswith("RCLONE_")
+    }
+
+
+def ignored(document: dict[str, Any]) -> str:
+    found = [w for w in document["warnings"] if w["code"] == "RCLONE_VARIABLES_IGNORED"]
+    return " ".join(w["message"] for w in found)
+
+
+# Options of the backend: another account or folder, another host for the token, other listings.
+OPTIONS = tuple(
+    f"RCLONE_CONFIG_MCCDRIVE_{key}"
+    for key in (
+        *("ROOT_FOLDER_ID", "TEAM_DRIVE", "TRASHED_ONLY", "SHARED_WITH_ME", "IMPERSONATE"),
+        *("SERVICE_ACCOUNT_FILE", "SERVICE_ACCOUNT_CREDENTIALS", "AUTH_URL", "TOKEN_URL"),
+        *("ENV_AUTH", "USE_TRASH", "ENCODING", "GLOBAL.BACKUP_DIR", "OVERRIDE.TRANSFERS"),
+    )
+)
+
+
+def test_only_the_variables_that_define_that_remote_reach_rclone(env_cloud: Cloud) -> None:
+    others = {
         "RCLONE_BACKUP_DIR": "x:",
         "RCLONE_DRIVE_USE_TRASH": "false",
         "RCLONE_CONFIG_OTHER_TYPE": "drive",
         "RCLONE_CONFIG_OTHER_TOKEN": "t",
         "RCLONE_CONFIG_MCCDRIVE2_TOKEN": "t",
-        # The remote `mccdrive_old`, not an option of `mccdrive`.
-        "RCLONE_CONFIG_MCCDRIVE_OLD_TYPE": "drive",
-        "RCLONE_CONFIG_MCCDRIVE_OLD_TOKEN": "t",
     }
-    env_cloud.extra |= ambient
+    env_cloud.extra |= others | dict.fromkeys(OPTIONS, "ambient-value")
     env_cloud.connect()
     env_cloud.local("notes.md", "one")
     pushed(env_cloud, "--new-folder")
     assert checks(env_cloud)[0] == 0
 
-    reached = {
-        name
-        for names in env_cloud.fake.environments()
-        for name in names
-        if name.startswith("RCLONE_")
-    }
-    assert reached == set(variables())
+    assert reached(env_cloud) == set(variables())
 
 
-@pytest.mark.parametrize("kind", ["alias", "union", "crypt", "local", ""])
+@pytest.mark.parametrize(
+    "order",
+    [("status",), ("push",), ("pull",), ("push", "--new-folder", "--execute")],
+)
+def test_the_ignored_variables_are_named_without_their_values(
+    env_cloud: Cloud, order: tuple[str, ...]
+) -> None:
+    env_cloud.extra |= dict.fromkeys(OPTIONS, "ambient-value")
+    env_cloud.connect()
+    env_cloud.local("notes.md", "one")
+
+    exit_code, document = env_cloud.run("sync", order[0], "--project", "viajes", *order[1:])
+
+    assert exit_code == 0, document
+    assert all(name in ignored(document) for name in OPTIONS)
+    assert "ambient-value" not in json.dumps(document)
+
+
+def test_doctor_names_the_ignored_variables(env_cloud: Cloud) -> None:
+    env_cloud.extra["RCLONE_CONFIG_MCCDRIVE_TOKEN_URL"] = "ambient-value"
+    env_cloud.connect()
+
+    exit_code, messages = checks(env_cloud)
+
+    assert exit_code == 0, messages
+    assert "RCLONE_CONFIG_MCCDRIVE_TOKEN_URL" in messages["sync-remotes"]
+    assert "ambient-value" not in str(messages)
+
+
+def test_nothing_is_added_to_a_remote_of_the_file(cloud: Cloud) -> None:
+    ambient = {f"RCLONE_CONFIG_MCCDRIVE_{key}": "ambient-value" for key in ("TOKEN", "TOKEN_URL")}
+    cloud.extra = ambient
+    cloud.connect()
+    write(cloud.fake.folder / "rclone-settings", "").chmod(0o600)
+
+    exit_code, document = cloud.status()
+    exit_checks, messages = checks(cloud)
+
+    assert (exit_code, exit_checks) == (0, 0), (document, messages)
+    assert reached(cloud) == set()
+    assert all(name in ignored(document) for name in ambient)
+    assert "«mccdrive» en archivo" in messages["sync-remotes"]
+
+
+def test_variables_that_cover_a_remote_of_the_file_are_told(cloud: Cloud) -> None:
+    cloud.extra = variables()
+    cloud.connect()
+    write(cloud.fake.folder / "rclone-settings", "").chmod(0o600)
+
+    assert cloud.status()[0] == 0
+    exit_code, messages = checks(cloud)
+
+    assert exit_code == 0, messages
+    covering = "ATENCIÓN: «mccdrive» en variables de entorno (tapan al archivo)"
+    assert covering in messages["sync-remotes"]
+
+
+def test_a_refused_key_of_a_variable_is_not_mended_with_reconnect(env_cloud: Cloud) -> None:
+    env_cloud.connect()
+    env_cloud.fake.configure(fail={"lsjson": {"code": 1, "stderr": "401 "}})
+
+    exit_code, document = env_cloud.status()
+
+    assert (exit_code, document["error"]["code"]) == (8, "AUTH_REJECTED")
+    assert "RCLONE_CONFIG_MCCDRIVE_TOKEN" in document["error"]["hint"]
+    assert "reconnect" not in document["error"]["hint"]
+
+
+@pytest.mark.parametrize(
+    "kind", ["alias", "union", "crypt", "local", "", " drive", "drive ", "drive junk"]
+)
 def test_a_wrapper_from_variables_is_refused(env_cloud: Cloud, kind: str) -> None:
     env_cloud.connect()
     env_cloud.extra = variables(kind=kind)

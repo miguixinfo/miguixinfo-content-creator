@@ -39,8 +39,8 @@ El adaptador de rclone deja pasar una lista fija de variables y ninguna define u
 
 - **BUG-01 — El remoto se ve:** CUANDO el remoto de un proyecto está definido solo con variables, `status`, `push`,
   `pull`, `resolve` y `doctor --profile sync` deben usarlo.
-- **BUG-02 — Solo ese remoto:** `mcc` solo debe pasar a rclone las variables `RCLONE_CONFIG_<REMOTO>_*` del remoto
-  configurado; ninguna otra `RCLONE_*` nueva.
+- **BUG-02 — Solo ese remoto:** `mcc` solo debe pasar a rclone `_TYPE`, `_SCOPE`, `_CLIENT_ID`, `_CLIENT_SECRET` y `_TOKEN` de
+  `RCLONE_CONFIG_<REMOTO>`, y solo si está `_TYPE`; ninguna otra `RCLONE_*` nueva. Las que deja fuera las nombra.
 - **BUG-03 — La misma validación:** un remoto definido con variables que no sea de tipo `drive` debe rechazarse.
 - **BUG-04 — Sin valores:** `mcc` nunca debe mostrar ni guardar el valor de esas variables (INV-2).
 - **BUG-05 — Dónde está:** `doctor` debe decir, por nombre, si el remoto está en variables de entorno o en archivo.

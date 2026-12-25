@@ -498,18 +498,25 @@ posteriores están en
     `[oculto]`.
 
 - 2026-12-25 — Bug 6.6: remoto definido solo con variables (E06, **para el arquitecto**).
-  - rclone recibe, además de la lista fija, solo las variables `RCLONE_CONFIG_<REMOTO>_*` (nombre en mayúsculas) del
-    remoto configurado. Quedan fuera las de otro remoto cuyo nombre empieza igual (`mccdrive_old`, reconocido por su
-    `_TYPE`) y el resto de `RCLONE_*`. `mcc` mira los nombres de las variables, nunca sus valores.
-  - El tipo se valida como el del archivo. Con `_TYPE` en el entorno se comprueba ese, que es el que usa rclone, aunque el
-    archivo diga `drive`: un `alias`, `union` o `crypt` sale con `SYNC_REMOTE_INVALID`.
-  - `doctor --profile sync` dice si cada remoto está en variables de entorno o en archivo, y no pide archivo si todos los
-    que hacen falta están en variables. Sin ningún proyecto conectado, mira los que definen las variables.
-  - Las demás variables de ese remoto (`_ROOT_FOLDER_ID`, `_USE_TRASH`...) cambian su conducta, igual que las líneas del
-    archivo. Con `AUTH_REJECTED`, la sugerencia sigue siendo `rclone config reconnect`, que no renueva un `_TOKEN` de
-    variables.
+  - **Lista permitida.** rclone recibe, además de la lista fija, solo `RCLONE_CONFIG_<REMOTO>_` seguido de `TYPE`,
+    `SCOPE`, `CLIENT_ID`, `CLIENT_SECRET` o `TOKEN` (nombre en mayúsculas) del remoto configurado. Ninguna otra opción
+    del backend (`_ROOT_FOLDER_ID`, `_TOKEN_URL`, `_USE_TRASH`, `_GLOBAL.*`...): podrían apuntar a otra cuenta o
+    carpeta, enviar el token a otro sitio o falsear los listados. Las demás de ese remoto se avisan por su nombre, sin
+    valor (`RCLONE_VARIABLES_IGNORED` y en `doctor`).
+  - Sin `_TYPE` en el entorno no pasa ninguna: cambiarían un remoto definido en archivo.
+  - Con `_TYPE` en el entorno se valida ese, que es el que usa rclone, aunque el archivo diga `drive`, y debe ser
+    exactamente `drive`: otro (también `alias`, `union`, `crypt` o con espacios) sale con `SYNC_REMOTE_INVALID`.
+  - `doctor --profile sync` dice si cada remoto está en variables de entorno o en archivo, avisa si las variables tapan
+    al archivo y no pide archivo si todos los que hacen falta están en variables. Sin ningún proyecto conectado, mira
+    los que definen las variables.
+  - Con `AUTH_REJECTED` en un remoto de variables, la sugerencia es volver a dar el permiso y actualizar
+    `RCLONE_CONFIG_<REMOTO>_TOKEN`, no `rclone config reconnect`.
   - Probado con el rclone de prueba, que lista y resuelve estos remotos como se espera de rclone. Falta repetirlo con
     rclone y Drive reales.
+  - **Por verificar con rclone real** (hilo del spike de Drive):
+    - Qué imprime `listremotes --long`, y con qué mayúsculas, para un remoto que solo está en variables.
+    - Qué pesa más si el remoto está en archivo y en variables.
+    - Si al renovar el token de un remoto de variables rclone lo escribe en `rclone.conf` (importa para INV-2).
   - **Riesgos abiertos, medidos por el spike 6.1 en Drive real y sin arreglar aquí:**
     - Dos creaciones simultáneas del mismo nombre salen las dos con 0 y dejan dos archivos, a pesar de `--immutable`.
     - Reemplazar un nombre repetido con `--backup-dir` guarda una copia y sobrescribe la otra sin copia. `mcc` ya lo
