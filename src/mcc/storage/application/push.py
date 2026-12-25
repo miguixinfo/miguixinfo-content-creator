@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from mcc.shared.api import (
-    CONTENT_ROOT_NOT_WRITABLE,
     REVISION_CONFLICT,
     SYNC_CONFLICT,
     SYNC_REMOTE_ABSENT,
@@ -25,26 +24,30 @@ from mcc.shared.api import (
     WarningInfo,
     printable,
 )
+from mcc.storage.application.book import (
+    LINE_UNFINISHED,
+    SECRETS,
+    WRITE_NOT_SYNCED,
+    Book,
+    held,
+    not_writable,
+    rank,
+    withheld_manifests,
+)
 from mcc.storage.application.report import warnings
 from mcc.storage.application.status import (
     CloudBackend,
     LocalFiles,
     Looked,
     Part,
+    locate,
     look,
     remote_state,
 )
 from mcc.storage.domain.compare import Base, Change, Difference, FileState
-from mcc.storage.domain.exclusions import Reason, path_key, shown_path
+from mcc.storage.domain.exclusions import VOICE_CACHE, path_key, shown_path
 
 _CONFLICTS = (Change.CONFLICT, Change.REMOTE_DUPLICATE)
-# The same code of a warning as for the manifests.
-WRITE_NOT_SYNCED = "WRITE_NOT_SYNCED"
-_MANIFEST = "project.yaml"
-_LOGS = ("events/", "spend/")
-_SECRETS = (Reason.SECRET_CONTENT, Reason.SECRET_NAME)
-# The `video.json` of a video with a file left out: it does not hold the rest of the project.
-_WITHHELD = "withheld_reference"
 # Why a file of the plan did not arrive, and what the order says about it, the worst first.
 _FAILURES = (
     (
@@ -72,6 +75,10 @@ _FAILURES = (
             "Espera a que termine lo que lo está escribiendo y repite la orden.",
             retryable=True,
         ),
+    ),
+    (
+        ("unterminated_line",),
+        LINE_UNFINISHED,
     ),
     (
         ("secret_content",),
@@ -123,7 +130,8 @@ class Outbox(LocalFiles, Protocol):
 @dataclass(frozen=True)
 class Order:
     unit: str
-    part: Part
+    # One folder for a project; `accounts/` and `shared/` for what is common.
+    parts: tuple[Part, ...]
     remote: str
     include_raw: bool
     execute: bool
@@ -141,7 +149,7 @@ def push(
     """`turn` holds back, on this machine, whatever writes in the project. The caller has
     already checked the type of the remote."""
     looked = look(
-        (order.part,),
+        order.parts,
         order.unit,
         cloud=cloud,
         local=local,
@@ -168,25 +176,26 @@ class _Run:
         # Where other bytes are kept, by path; and whether the cloud changed without a success.
         self.kept_in: dict[str, str] = {}
         self.altered = False
-        self.withheld = sorted(e.path for e in looked.comparison.excluded if e.reason in _SECRETS)
+        self.withheld = sorted(e.path for e in looked.comparison.excluded if e.reason in SECRETS)
         self.plan: list[Difference] = []
         for difference in looked.comparison.differences:
-            if difference.change is not Change.PUSH:
+            # A paid voice is copied back also if it was deleted (E06-REQ-03.16).
+            restored = (
+                difference.change is Change.DELETED_REMOTE
+                and path_key(difference.path).startswith(VOICE_CACHE)
+                and difference.local is not None
+            )
+            if difference.change is not Change.PUSH and not restored:
                 continue
             # An original in the cloud is never replaced (INV-4).
             if difference.remote and path_key(difference.path).startswith("library/raw/"):
                 self.kept.append(difference.path)
             else:
                 self.plan.append(difference)
-        self.plan.sort(key=lambda d: (_rank(d.path), d.path))
-        old, _ = local.base(order.unit)
-        self.base = old if old is not None and old.remote == order.remote else None
-        self.files = dict(self.base.files) if self.base else {}
-        self.stored = dict(self.files)
-        self.revision = old.revision if old else 0
+        self.plan.sort(key=lambda d: (rank(d.path), d.path))
+        self.book = Book(local, order.unit, order.remote)
         # What an earlier run was replacing stays noted until it arrives.
         self.replacing = dict(local.replacing(order.unit))
-        self.synced = True
 
     def run(self) -> CommandResult:
         self._refuse()
@@ -195,11 +204,7 @@ class _Run:
                 self._parts(difference.path)
             ):
                 self.pending[difference.path] = "unterminated_line"
-        videos = {_video(path) for path in self.withheld} - {None}
-        for difference in self.plan:
-            video = _video(difference.path)
-            if video in videos and difference.path == f"{video}/video.json":
-                self.pending[difference.path] = _WITHHELD
+        self.pending |= withheld_manifests([d.path for d in self.plan], self.withheld)
         if not self.order.execute:
             return self._result()
         try:
@@ -207,7 +212,7 @@ class _Run:
             self._record_equal()
             self._copy()
         except (CommandError, OSError) as cause:
-            error = cause if isinstance(cause, CommandError) else _not_writable()
+            error = cause if isinstance(cause, CommandError) else not_writable()
             for difference in self.plan:
                 if difference.path not in self.uploaded:
                     self.pending.setdefault(difference.path, "not_attempted")
@@ -216,7 +221,7 @@ class _Run:
                 hint += f" La versión anterior de «{printable(shown_path(path))}» está en `{kept}`."
             stopped = ErrorInfo(error.code, error.message, hint, error.retryable)
             raise self._failed(stopped) from cause
-        self._save()
+        self.book.save()
         for reasons, failure in _FAILURES:
             if set(reasons) & set(self.pending.values()):
                 raise self._failed(failure)
@@ -235,7 +240,7 @@ class _Run:
             )
         if not self.looked.absent:
             return
-        if self.base is not None or self.looked.base_ignored:
+        if self.book.gone(self.order.parts, self.looked):
             raise self._blocked(
                 ErrorInfo(
                     SYNC_REMOTE_ABSENT,
@@ -244,7 +249,10 @@ class _Run:
                     "proyecto a una carpeta nueva con `mcc project set-sync`.",
                 )
             )
-        if self.order.execute and not self.order.new_folder:
+        absent = tuple(p.prefix for p in self.order.parts if p.folder in self.looked.absent)
+        # A project's folder is confirmed even with nothing to put in it.
+        needed = len(self.order.parts) == 1 or any(d.path.startswith(absent) for d in self.plan)
+        if needed and self.order.execute and not self.order.new_folder:
             raise self._blocked(
                 ErrorInfo(
                     SYNC_REMOTE_ABSENT,
@@ -254,37 +262,19 @@ class _Run:
             )
 
     def _record_equal(self) -> None:
-        """What both sides have with one hash is verified, also after a run that was cut."""
-        differing = {d.path for d in self.looked.comparison.differences}
-        for path, state in self.looked.local.items():
-            if path not in differing and self.looked.remote.get(path) == state:
-                self.files[path] = state
-        self._save()
+        self.book.record_equal(self.looked)
         # What the cloud still has was never moved away: nothing to remember about it.
         stale = self.replacing.keys() & self.looked.remote.keys()
         if stale:
             self.replacing = {p: s for p, s in self.replacing.items() if p not in stale}
             self.local.write_replacing(self.order.unit, self.replacing)
 
-    def _save(self) -> None:
-        if self.files == self.stored:
-            return
-        self.revision += 1
-        try:
-            synced = self.local.write_base(
-                self.order.unit, Base(self.order.remote, self.revision, self.files)
-            )
-        except OSError as error:
-            raise _not_writable() from error
-        self.synced = self.synced and synced
-        self.stored = dict(self.files)
-
     def _copy(self) -> None:
         for difference in self.plan:
             path = difference.path
             if path in self.pending:
                 continue
-            if self._held(path):
+            if held(path, self.pending, self.withheld):
                 self.pending[path] = "held"
                 continue
             reason = self._upload(difference)
@@ -297,21 +287,12 @@ class _Run:
                         self.pending.setdefault(other.path, "not_attempted")
                 return
 
-    def _held(self, path: str) -> bool:
-        """A manifest does not travel without what it speaks of (E06-REQ-03.4, 03.5)."""
-        if path == _MANIFEST:
-            return any(reason != _WITHHELD for reason in self.pending.values())
-        video = _video(path)
-        return (
-            video is not None
-            and path == f"{video}/video.json"
-            and any(_video(other) == video for other in self.pending)
-        )
-
     def _upload(self, difference: Difference) -> str | None:
         """Why that file did not arrive; None if the cloud has it, verified."""
         path, expected = difference.path, difference.remote
-        parts, folder = self._parts(path), self.order.part.folder
+        parts = self._parts(path)
+        part, name = locate(self.order.parts, path)
+        folder = part.folder
         # Only what is rewritten or added to in place needs the turn: a render may take long.
         written = path.endswith((".yaml", ".yml", ".json", ".jsonl"))
         try:
@@ -324,7 +305,7 @@ class _Run:
                 return "secret_content"
             if staged.state != difference.local:
                 return "changed_local"
-            now = remote_state(self.cloud, folder, path)
+            now = remote_state(self.cloud, folder, name)
             if now != staged.state:
                 if now != expected:
                     return "changed_remote"
@@ -333,8 +314,8 @@ class _Run:
         finally:
             self.local.discard(staged.source)
         self.uploaded.append(path)
-        self.files[path] = staged.state
-        self._save()
+        self.book.files[path] = staged.state
+        self.book.save()
         if self.replacing.pop(path, None) is not None:
             self.local.write_replacing(self.order.unit, self.replacing)
         # A log may have grown meanwhile; that travels the next time.
@@ -347,15 +328,17 @@ class _Run:
 
         Also an add says where to keep what it may find: `--immutable` alone is not trusted.
         """
-        folder, name = self.order.part.folder, path.rsplit("/", 1)[-1]
-        versions = _parent(f"_versions/{self.order.run_id}/{folder}/{path}")
-        if expected is not None and path in self.files:
+        part, inside = locate(self.order.parts, path)
+        folder, name = part.folder, path.rsplit("/", 1)[-1]
+        versions = _parent(f"_versions/{self.order.run_id}/{folder}/{inside}")
+        if expected is not None and path in self.book.files:
             # Cut between the backup and the upload, its absence is ours.
-            self.replacing[path] = self.files[path].sha256
+            self.replacing[path] = self.book.files[path].sha256
             self.local.write_replacing(self.order.unit, self.replacing)
         try:
-            self.cloud.upload(staged.source, folder, path, versions, replace=expected is not None)
-            arrived = remote_state(self.cloud, folder, path)
+            add = expected is None
+            self.cloud.upload(staged.source, folder, inside, versions, replace=not add)
+            arrived = remote_state(self.cloud, folder, inside)
             kept = remote_state(self.cloud, versions, name)
         except CommandError:
             if self._after_failure(staged, path, versions, expected):
@@ -380,8 +363,9 @@ class _Run:
         """Notes what a failed upload did to the cloud. True if it failed because someone
         else's file is there, untouched; otherwise the failure is to be told as it is."""
         name = path.rsplit("/", 1)[-1]
+        part, inside = locate(self.order.parts, path)
         try:
-            now = remote_state(self.cloud, self.order.part.folder, path)
+            now = remote_state(self.cloud, part.folder, inside)
             kept = remote_state(self.cloud, versions, name)
         except CommandError:
             # It cannot be told: it is taken to have changed.
@@ -399,7 +383,8 @@ class _Run:
         return False
 
     def _parts(self, path: str) -> tuple[str, ...]:
-        return (*self.order.part.local, *path.split("/"))
+        part, name = locate(self.order.parts, path)
+        return (*part.local, *name.split("/"))
 
     def _data(self) -> dict[str, Any]:
         comparison = self.looked.comparison
@@ -419,7 +404,7 @@ class _Run:
         others = [
             {"path": d.path, "change": d.change.value}
             for d in comparison.differences
-            if d.change not in (Change.PUSH, *_CONFLICTS)
+            if d not in self.plan and d.change not in (Change.PUSH, *_CONFLICTS)
         ]
         return {
             "configured": True,
@@ -470,7 +455,7 @@ class _Run:
                     "Hay originales distintos de los de la nube: nunca se reemplazan.",
                 )
             )
-        if not self.synced:
+        if not self.book.synced:
             found.append(
                 WarningInfo(
                     WRITE_NOT_SYNCED,
@@ -533,28 +518,6 @@ class _Run:
             data=data,
             text=self._text(),
         )
-
-
-def _not_writable() -> CommandError:
-    return CommandError(
-        CONTENT_ROOT_NOT_WRITABLE,
-        "No se puede escribir en `.mcc/` del almacén: la base o la copia que se va a subir.",
-        "Revisa el disco, su espacio libre y los permisos, y repite la orden.",
-    )
-
-
-def _rank(path: str) -> int:
-    """History and spend first, then the files, then each `video.json`, then the project."""
-    if path == _MANIFEST:
-        return 3
-    if path.startswith(_LOGS):
-        return 0
-    return 2 if path == f"{_video(path)}/video.json" else 1
-
-
-def _video(path: str) -> str | None:
-    parts = path.split("/")
-    return "/".join(parts[:2]) if len(parts) > 2 and parts[0] == "videos" else None
 
 
 def _parent(path: str) -> str:

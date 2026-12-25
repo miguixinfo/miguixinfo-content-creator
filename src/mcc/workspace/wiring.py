@@ -230,6 +230,26 @@ def sync_settings(project_id: str) -> SyncSettings:
     return Profiles(_projects()).sync_settings(project_id)
 
 
+def new_sync_site(project_id: str, remote: str) -> SyncSettings:
+    """What `mcc.storage` needs to bring a project that is not here yet (read only)."""
+    return Profiles(_projects()).new_site(project_id, remote)
+
+
+def identify_store(project_id: str) -> None:
+    """Writes `store.json` if the store has none, before a first pull."""
+    Profiles(_projects()).identify_store(project_id)
+
+
+def account_hold(account_id: str) -> AbstractContextManager[None]:
+    """The turn of an account on this machine, for who replaces its manifest (E06)."""
+    return Profiles(_projects()).account_hold(account_id)
+
+
+def check_incoming(project_id: str, path: str, content: bytes) -> dict[str, Any] | None:
+    """Raises unless `content` is a valid manifest for that path of that project (E06)."""
+    return Profiles(_projects()).check_incoming(project_id, path, content)
+
+
 def project_profile(project_id: str) -> ProjectProfile:
     """The niche and accounts of a project, read only."""
     return Profiles(_projects()).profile(project_id)

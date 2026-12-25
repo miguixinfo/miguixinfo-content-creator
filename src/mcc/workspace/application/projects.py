@@ -58,6 +58,10 @@ class ManifestStore(Protocol):
 
     def path(self, name: str) -> str: ...
 
+    def parse(self, name: str, content: bytes) -> Document:
+        """The manifest that `content` would be at `name`; raises if it is not a valid one."""
+        ...
+
     def read(self, name: str) -> Document | None:
         """The whole document, unknown fields too; None if there is no file."""
         ...

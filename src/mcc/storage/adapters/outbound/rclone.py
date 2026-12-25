@@ -114,9 +114,9 @@ class RcloneTool:
             errors.decode("utf-8", "replace"),
         )
 
-    def stream(self, *arguments: str) -> Iterator[bytes]:
+    def stream(self, *arguments: str, timeout: float | None = None) -> Iterator[bytes]:
         process = self.start(self.command(*arguments), subprocess.DEVNULL)
-        deadline = time.monotonic() + self._timeout
+        deadline = time.monotonic() + (timeout or self._timeout)
         try:
             with _stopped_on_signal(process):
                 assert process.stdout is not None
@@ -239,6 +239,11 @@ class RcloneCloud:
     def read(self, folder: str, path: str, count: int | None = None) -> Iterator[bytes]:
         limit = () if count is None else (f"--count={count}",)
         return self._tool.stream("cat", *_FLAGS, *limit, "--", f"{self._path(folder)}/{path}")
+
+    def download(self, folder: str, path: str) -> Iterator[bytes]:
+        """rclone only reads: `mcc` writes what arrives, so rclone never writes here."""
+        source = f"{self._path(folder)}/{path}"
+        return self._tool.stream("cat", *_FLAGS, "--", source, timeout=UPLOAD_TIMEOUT_SECONDS)
 
     def _path(self, folder: str) -> str:
         return f"{self._name}:{self._folder}/{folder}"

@@ -65,7 +65,7 @@ def create_app() -> typer.Typer:
             "project": workspace.project_commands(),
             "publish": publishing.publish_commands(studio.render_control),
             "script": voice.script_commands(),
-            "sync": storage.sync_commands(os.environ),
+            "sync": storage.sync_commands(os.environ, publishing.check_publication),
             "video": videos,
             "voice": voice.voice_commands(),
         },

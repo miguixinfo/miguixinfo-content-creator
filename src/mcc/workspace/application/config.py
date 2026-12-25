@@ -47,6 +47,10 @@ class HostIdStore(Protocol):
         """The identifier of this machine and whether it has just been written."""
         ...
 
+    def peek(self, state_dir: str) -> str | None:
+        """The identifier if it is there; writes nothing."""
+        ...
+
 
 @dataclass(frozen=True)
 class Workspace:

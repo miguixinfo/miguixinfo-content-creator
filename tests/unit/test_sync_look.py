@@ -30,6 +30,9 @@ class Listing:
     def read(self, folder: str, path: str, count: int | None = None) -> Iterator[bytes]:
         yield self.content
 
+    def download(self, folder: str, path: str) -> Iterator[bytes]:
+        raise AssertionError("looking never downloads")
+
 
 def looked(tmp_path: Path, cloud: Listing) -> Looked:
     return look(

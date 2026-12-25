@@ -156,6 +156,8 @@ def open_book(located: Iterable[Located], problems: Iterable[Problem], now: date
             reserved = reservations.get(key)
             if reserved is None or _service(reserved) != _service(entry):
                 wrong(item, "cierra una reserva que no está en el libro")
+            elif not _closed_by_its_host(item, reserved):
+                wrong(item, "cierra una reserva de otra máquina")
             elif key in closes:
                 wrong(item, "la reserva ya estaba cerrada")
             else:
@@ -173,6 +175,15 @@ def open_book(located: Iterable[Located], problems: Iterable[Problem], now: date
         if close is not None and close.kind == Kind.RELEASED and item.entry.at > close.at:
             wrong(item, "usa una reserva ya liberada")
     return Book(reservations, uses, closes, quotes, approvals, tuple(found))
+
+
+def _closed_by_its_host(item: Located, reserved: Entry) -> bool:
+    """Only who opened a reservation settles or releases it: the line says that machine and
+    is in its file, so another machine's ledger never frees this one's cap."""
+    name = item.path.rsplit("/", 1)[-1]
+    return item.entry.host_id == reserved.host_id and name.split("-", 1)[-1] == (
+        f"{reserved.host_id}.jsonl"
+    )
 
 
 def _service(entry: Entry) -> tuple[str, str]:

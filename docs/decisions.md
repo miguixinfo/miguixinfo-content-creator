@@ -1360,3 +1360,50 @@ con vídeo dentro, y cómo se ve el blanco a 203 nits en la pantalla del Mac.
     7. Código de salida 3 para una carpeta que no existe.
     8. Si el alcance `drive.file` oculta archivos existentes: parecerían `add`.
 
+
+- 2026-12-25 — Historia 6.3, segunda PR: `mcc sync pull`, primera bajada y `--common` (pendiente de que el arquitecto
+  confirme lo añadido a contracts-outline.md):
+  - rclone solo lee: cada archivo llega con `cat` a un archivo nuevo de `.mcc/incoming/`, que escribe `mcc`. No se usa
+    `copyto` para bajar. Ahí se miran su huella, su tamaño, sus claves y, en un `.jsonl`, el fin de línea; después se vuelve
+    a listar la nube y se pone en su sitio. Lo que no es lo listado es `verify_failed` (8) si la nube sigue diciendo lo
+    mismo, y `changed_remote` (5) si no.
+  - La versión anterior se **copia** a `_versions/` del almacén, se compara con la del plan y se asegura en disco antes del
+    renombrado. Si el archivo cambió mientras tanto, se queda como está.
+  - Todos los manifiestos (`project.yaml`, `video.json`, `account.yaml`) se bajan y validan antes de poner el primer
+    archivo: uno no válido o de otro proyecto deja la orden sin copiar nada. Las publicaciones no se validan aquí.
+  - **Congelan el `pull` entero** (código 5): los conflictos, `remote_duplicate`, una segunda copia de un registro
+    (`conflict_copy`, también si solo está aquí; `push` no cambia) y `own_log`: un registro de esta máquina que la nube
+    trae más largo.
+  - Una carpeta de proyecto que la nube no tiene detiene siempre `pull --execute` (`SYNC_REMOTE_ABSENT`). Lo común se
+    mira carpeta a carpeta, en `pull` y en `push`: se para si ya se había sincronizado algo de la que falta.
+  - Primera bajada: `--include-raw` lo dice el `project.yaml` de la nube; el remoto anotado en él puede llamarse de otra
+    forma en esta máquina y se avisa (`SYNC_REMOTE_DIFFERS`). Sin `project.yaml` en la nube no se crea nada. Interrumpida,
+    se repite la misma orden: `project.yaml` va el último.
+  - Se anota `project.sync_pulled` solo si llegó algo que no sea un `.jsonl`: anotar también los registros haría que dos
+    máquinas tuvieran siempre algo que pasarse.
+  - El índice no se toca: se pone al día solo por los sellos de los manifiestos.
+  - `push` y `pull` de una unidad comparten bloqueo en cada máquina. Para un manifiesto o registro del proyecto, `pull`
+    toma el turno del proyecto; para una cuenta, el de la cuenta. Las voces se añaden con `add_whole`.
+  - Para lo que hay en la carpeta de un vídeo, `pull` toma el turno `video/<id>` de guion y voz y después el del
+    proyecto. Si no lo consigue en 5 s, salta ese vídeo y su `video.json` (`locked`, `WRITE_LOCKED`).
+  - **Ventana que queda:** la copia en `_versions/` se compara con la huella del plan, se asegura en disco y se vuelve a
+    mirar el archivo justo antes del renombrado. Entre esa mirada y el renombrado, lo que escriba sin tomar esos turnos
+    (un programa ajeno, una persona, o una orden de `mcc` que no los toma, como las de render y control de calidad) se
+    pierde sin copia. Con renders en curso, historia 5.
+  - Ningún manifiesto (proyecto, cuenta, vídeo o publicación) viaja, en `push` ni en `pull`, mientras un registro de
+    `events/` o `spend/` esté pendiente, fallido, retenido o incompleto (INV-6.5). Un registro sin fin de línea hace que
+    la orden no salga con 0. Una primera bajada que no pone `project.yaml` es un fallo.
+  - `pull` no pone, y trata como conflicto (`unexpected_file`), un archivo de `events/` o `spend/` que no sea un registro
+    de `mcc`, ni un manifiesto mal escrito (`Video.json`). Las publicaciones se validan con su parser estricto. Una
+    entrada de voz vacía no entra en la caché. Una clave en la nube da el mismo resultado venga o no su hash.
+  - Una reserva de gasto solo la liquida o libera la máquina que la abrió, en su archivo; otra línea de cierre es un
+    problema del libro y no se concede nada. Queda fuera una línea de cierre en un archivo con el nombre de esta máquina
+    que aquí no existiera (cambio de mes): cae en el riesgo del punto siguiente.
+  - `pull` avisa con `SYNC_PERMISSIONS_CHANGE` y lista en `data.permission_changes` (rutas y campos, sin valores) lo que
+    cambia o cambiaría de autorizaciones, aprobaciones, topes, `sync.remote`, `publishing.enabled` y cuentas.
+  - **Abierto, para que Miguel lo acepte:** la carpeta de Drive es de confianza para permisos y topes: quien pueda
+    escribir en ella puede concederse una aprobación o subir un tope. El control previsto son las aprobaciones firmadas
+    del panel (E10).
+  - **Para el spike 6.1:** `cat` de un archivo grande de Drive dentro del límite de una hora.
+  - `push --common` sube `accounts/` y `shared/`; una voz borrada en la nube vuelve como `add`, y al bajar, una borrada aquí.
+    Los avisos de `push` y `status` sobre lo común no cambian; el de `pull` cuenta las voces que faltan por traer.

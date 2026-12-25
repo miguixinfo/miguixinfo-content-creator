@@ -63,6 +63,11 @@ class CloudBackend(Protocol):
         """The content of a file, or its first `count` bytes."""
         ...
 
+    def download(self, folder: str, path: str) -> Iterator[bytes]:
+        """The whole content of a file that is going to be kept: it may take as long as an
+        upload."""
+        ...
+
     def list_folder(self, folder: str) -> tuple[RemoteFile, ...] | None:
         """The files of that folder, none below it; None only if it surely is not there."""
         ...
@@ -109,6 +114,12 @@ class Part:
         return "/".join(self.local)
 
 
+def locate(parts: tuple[Part, ...], path: str) -> tuple[Part, str]:
+    """The part that a path belongs to, and its name inside its folder."""
+    part = next(part for part in parts if path.startswith(part.prefix))
+    return part, path.removeprefix(part.prefix)
+
+
 def project_parts(project_id: str) -> tuple[Part, ...]:
     return (Part(("projects", project_id), ""),)
 
@@ -126,6 +137,8 @@ class Looked:
     # Both sides as compared, by path.
     local: Mapping[str, FileState]
     remote: Mapping[str, FileState]
+    # Files of the cloud left out because reading them found a key.
+    remote_secrets: tuple[str, ...] = ()
 
 
 def look(
@@ -149,12 +162,13 @@ def look(
     marked = {path_key(path) for path in excluded}
     listed: list[tuple[str, FileState]] = []
     absent: list[str] = []
+    secrets: list[str] = []
     for part in parts:
         files = cloud.list_files(part.folder)
         if files is None:
             absent.append(part.folder)
             continue
-        _add_remote(cloud, part, files, include_raw, marked, listed, excluded)
+        _add_remote(cloud, part, files, include_raw, marked, listed, excluded, secrets)
     base, ignored = local.base(unit)
     if base is not None:
         # The base of what is common may know more than what is being looked at.
@@ -168,8 +182,7 @@ def look(
         base = Base(base.remote, base.revision, seen)
 
     def extends(path: str, side: Side, shorter: FileState) -> bool:
-        part = next(part for part in parts if path.startswith(part.prefix))
-        name = path.removeprefix(part.prefix)
+        part, name = locate(parts, path)
         if side is Side.LOCAL:
             try:
                 return starts_with(local.read((*part.local, *name.split("/"))), shorter)
@@ -186,7 +199,7 @@ def look(
         excluded=excluded,
         extends=extends,
     )
-    return Looked(comparison, tuple(absent), ignored, here.files, dict(listed))
+    return Looked(comparison, tuple(absent), ignored, here.files, dict(listed), tuple(secrets))
 
 
 def missing_voices(looked: Looked) -> bool:
@@ -203,6 +216,7 @@ def _add_remote(
     marked: set[str],
     listed: list[tuple[str, FileState]],
     excluded: dict[str, Reason],
+    secrets: list[str],
 ) -> None:
     """The listing of one folder, with what is left out apart and never read."""
     repeated = {name for name, count in Counter(f.path for f in files).items() if count > 1}
@@ -222,6 +236,7 @@ def _add_remote(
             digest, secret = _hash_remote(cloud, part, file, path)
             if secret:
                 excluded[path] = Reason.SECRET_CONTENT
+                secrets.append(path)
                 continue
         listed.append((path, FileState(digest, file.size_bytes)))
 
