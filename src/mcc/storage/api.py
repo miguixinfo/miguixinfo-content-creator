@@ -2,6 +2,7 @@
 
 from mcc.storage.domain.compare import (
     Base,
+    BaseRelation,
     Change,
     Comparison,
     Difference,
@@ -16,12 +17,14 @@ from mcc.storage.domain.exclusions import (
     Reason,
     holds_secret,
     path_exclusion,
+    path_key,
     scans_content,
     shown_path,
 )
 
 __all__ = [
     "Base",
+    "BaseRelation",
     "Change",
     "Comparison",
     "Difference",
@@ -33,6 +36,7 @@ __all__ = [
     "compare",
     "holds_secret",
     "path_exclusion",
+    "path_key",
     "scans_content",
     "shown_path",
     "starts_with",

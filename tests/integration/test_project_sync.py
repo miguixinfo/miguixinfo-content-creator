@@ -1,6 +1,7 @@
 """E06-REQ-01: `mcc project set-sync`, through the real command."""
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +54,40 @@ def test_connect_repeat_and_disconnect(store: Path) -> None:
         ("project.sync_changed", "off", "on"),
         ("project.sync_changed", "on", "off"),
     ]
+
+
+def test_pointing_elsewhere_records_the_old_and_the_new_remote(store: Path) -> None:
+    create(store, "viajes")
+    assert set_sync(store, "--remote", REMOTE)[0] == 0
+
+    assert set_sync(store, "--remote", "mccdrive:otra")[0] == 0
+
+    last = events(store)[-1]
+    assert (last["from"], last["to"]) == (f"on {REMOTE}", "on mccdrive:otra")
+
+
+def test_a_key_typed_as_the_old_remote_is_not_recorded(store: Path) -> None:
+    create(store, "viajes")
+    assert set_sync(store, "--remote", REMOTE)[0] == 0
+    path = manifest(store, "viajes")
+    path.write_text(path.read_text("utf-8").replace(REMOTE, f"n:{KEY}"), "utf-8")
+
+    result = mcc(store, "project", "set-sync", "viajes", "--remote", "mccdrive:otra")
+
+    assert result.returncode == 0, result.stdout
+    last = events(store)[-1]
+    assert re.fullmatch(r"on sha256:[0-9a-f]{12}", last["from"])
+    assert KEY not in json.dumps(events(store))
+
+
+def test_a_folder_with_decomposed_accents_is_explained(store: Path) -> None:
+    create(store, "viajes")
+
+    exit_code, document = set_sync(store, "--remote", "n:Vi\u0301deos")
+
+    assert (exit_code, document["error"]["code"]) == (3, "SYNC_REMOTE_INVALID")
+    assert "NFD" in document["error"]["hint"]
+    assert "NFD" not in set_sync(store, "--remote", "n:a:b")[1]["error"]["hint"]
 
 
 def test_originals_are_uploaded_only_with_a_source(store: Path) -> None:

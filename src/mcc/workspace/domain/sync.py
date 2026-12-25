@@ -1,6 +1,8 @@
 """The cloud copy that a project may have: `sync` of `project.yaml` (E06-REQ-01)."""
 
+import hashlib
 import re
+import unicodedata
 from collections.abc import Mapping
 from typing import Any, Final
 
@@ -33,6 +35,19 @@ def _is_folder(part: str) -> bool:
     )
 
 
+def is_decomposed_remote(value: str) -> bool:
+    """Whether only the form of its accents (NFD) keeps it from being a remote."""
+    composed = unicodedata.normalize("NFC", value)
+    return composed != value and is_sync_remote(composed)
+
+
+def _recorded(remote: str) -> str:
+    """A remote for the history: one edited by hand may hold a key."""
+    if is_sync_remote(remote):
+        return remote
+    return "sha256:" + hashlib.sha256(remote.encode("utf-8", "replace")).hexdigest()[:12]
+
+
 def set_sync(
     project: Mapping[str, Any], remote: str | None, include_raw: bool, at: str
 ) -> PermissionChange | None:
@@ -45,6 +60,9 @@ def set_sync(
         "off" if sync["remote"] is None else "on_with_raw" if sync["include_raw"] else "on"
         for sync in (current, document["sync"])
     )
+    old = current["remote"]
+    if old is not None and remote is not None and old != remote:
+        before, after = f"{before} {_recorded(old)}", f"{after} {_recorded(remote)}"
     return PermissionChange(
         document, "project.sync_changed", project["project_id"], before, after, at
     )

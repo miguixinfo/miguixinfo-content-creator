@@ -719,7 +719,15 @@ corta toma la larga, diga lo que diga la base; una voz de `shared/voice-cache/` 
 | Igual | Nuevo o cambiado | `pull` lo baja |
 | Cambiado | Cambiado, mismo contenido | Nada; se actualiza la base |
 | Cambiado | Cambiado, distinto contenido | Conflicto |
-| Borrado | Cualquiera | Se informa; no se propaga |
+| Borrado | Igual | Se informa como borrado; no se propaga |
+| Igual | Borrado | Se informa como borrado; no se propaga |
+| Borrado | Cambiado | Conflicto |
+| Cambiado | Borrado | Conflicto |
+| Borrado | Borrado | Se informa; no se propaga |
+
+Un `.jsonl` solo cambia en un lado si la versión larga continúa a la corta; si no, es conflicto, diga lo que diga la base.
+Los nombres que un Mac toma por el mismo (mayúsculas, acentos NFC o NFD), o un archivo donde el otro lado tiene una carpeta,
+son conflicto. Una voz borrada se informa como borrada aunque haya cambiado en el otro lado.
 
 El remoto por proyecto es `<remote>/projects/<project_id>`. Las carpetas `accounts/` y `shared/` se sincronizan como
 una unidad propia con el identificador reservado `_common`. Las versiones reemplazadas van a

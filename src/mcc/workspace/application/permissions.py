@@ -165,12 +165,20 @@ class Permissions:
         if source is not None:
             _require_source(source)
         if remote is not None and not sync.is_sync_remote(remote):
+            hint = (
+                "Usa el nombre de un remoto de rclone y una carpeta, como `mccdrive:contenido`, "
+                "sin claves ni opciones. La carpeta no puede llamarse `projects`, `accounts`, "
+                "`shared` ni `_versions`."
+            )
+            if sync.is_decomposed_remote(remote):
+                hint = (
+                    "La carpeta lleva los acentos descompuestos (NFD), como a veces al copiar un "
+                    "nombre desde el Mac. Vuelve a escribir a mano las letras acentuadas."
+                )
             raise CommandError(
                 SYNC_REMOTE_INVALID,
                 "El remoto no sirve: debe ser `<nombre>:<carpeta>`.",
-                "Usa el nombre de un remoto de rclone y una carpeta, como `mccdrive:contenido`, "
-                "sin claves ni opciones. La carpeta no puede llamarse `projects`, `accounts`, "
-                "`shared` ni `_versions`.",
+                hint,
                 details={"field": "remote"},
             )
 

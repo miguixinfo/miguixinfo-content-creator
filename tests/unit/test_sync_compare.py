@@ -7,7 +7,9 @@ import pytest
 
 from mcc.storage.api import (
     Base,
+    BaseRelation,
     Change,
+    Comparison,
     Difference,
     FileState,
     Reason,
@@ -65,9 +67,9 @@ def one(
         (NEW, NEW, OLD, None),
         (NEW, OTHER, OLD, Change.CONFLICT),
         (None, OLD, OLD, Change.DELETED_LOCAL),
-        (None, NEW, OLD, Change.DELETED_LOCAL),
+        (None, NEW, OLD, Change.CONFLICT),
         (OLD, None, OLD, Change.DELETED_REMOTE),
-        (NEW, None, OLD, Change.DELETED_REMOTE),
+        (NEW, None, OLD, Change.CONFLICT),
         (None, None, OLD, Change.DELETED_BOTH),
         # Without an entry in the base.
         (OLD, OLD, None, None),
@@ -135,14 +137,15 @@ def extends_from(contents: Mapping[Side, bytes]):  # type: ignore[no-untyped-def
         (b"a\nb\n", b"", Change.PUSH),
         (b"a\nb\n", b"a\nc\n", Change.CONFLICT),
         (b"a\nb\n", b"c\n", Change.CONFLICT),
+        # Rewritten: the same size, and longer without being a continuation.
+        (b"a\nb\n", b"a\nc\n", Change.CONFLICT),
+        (b"a\nb\n", b"x\ny\nz\n", Change.CONFLICT),
     ],
 )
 def test_the_longer_of_a_growing_log_is_newer(
     seen: bytes | None, local: bytes, remote: bytes, expected: Change
 ) -> None:
     path = "spend/202612-mac.jsonl"
-    if seen is not None and expected is Change.CONFLICT and seen in (local, remote):
-        expected = Change.PUSH if seen == remote else Change.PULL
     result = compare(
         {path: state(local)},
         [(path, state(remote))],
@@ -237,3 +240,134 @@ def test_a_large_tree_comes_out_sorted() -> None:
     )
 
     assert [d.path for d in result.differences] == names
+
+
+def run(
+    local: Mapping[str, FileState],
+    remote: Mapping[str, FileState],
+    seen: Mapping[str, FileState] | None = None,
+    excluded: Mapping[str, Reason] | None = None,
+) -> Comparison:
+    return compare(
+        local,
+        remote.items(),
+        base=None if seen is None else base(seen),
+        remote_name=REMOTE,
+        include_raw=False,
+        excluded=excluded or {},
+        extends=never,
+    )
+
+
+NFC_NAME = "gui\u00f3n.md"
+NFD_NAME = "guio\u0301n.md"
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [(NFD_NAME, NFC_NAME), ("Foto.png", "foto.png"), ("Fotos/a.png", "fotos/a.png")],
+)
+@pytest.mark.parametrize("content", [OLD, NEW])
+def test_names_that_are_one_file_on_a_mac_collide(
+    first: str, second: str, content: FileState
+) -> None:
+    both = tuple(sorted((first, second)))
+    for local, remote in (({first: OLD}, {second: content}), ({}, {first: OLD, second: content})):
+        (found,) = run(local, remote).differences
+
+        # With a folder spelled twice, the folders are named too.
+        assert found.change is Change.CONFLICT
+        assert set(both) <= set(found.spellings)
+
+
+def test_folders_spelled_in_two_ways_collide() -> None:
+    result = run({"Fotos/a.png": OLD}, {"fotos/b.png": OLD})
+
+    assert [(d.path, d.change) for d in result.differences] == [
+        ("Fotos/a.png", Change.CONFLICT),
+        ("fotos/b.png", Change.CONFLICT),
+    ]
+
+
+@pytest.mark.parametrize(("file", "inside"), [("a", "a/b"), ("A", "a/b")])
+def test_a_file_where_the_other_side_has_a_folder_collides(file: str, inside: str) -> None:
+    sides: list[tuple[dict[str, FileState], dict[str, FileState]]] = [
+        ({file: OLD}, {inside: OLD}),
+        ({inside: OLD}, {file: OLD}),
+    ]
+    for local, remote in sides:
+        result = run(local, remote)
+
+        assert [d.change for d in result.differences] == [Change.CONFLICT] * 2
+        for found in result.differences:
+            assert {file, inside} <= set(found.spellings)
+
+
+@pytest.mark.parametrize(
+    ("local", "remote"), [({"foto.png": NEW}, {"foto.png": OLD}), ({}, {"foto.png": OLD})]
+)
+def test_a_base_under_another_spelling_is_a_doubt(
+    local: dict[str, FileState], remote: dict[str, FileState]
+) -> None:
+    (found,) = run(local, remote, {"Foto.png": OLD}).differences
+
+    assert (found.change, found.spellings) == (Change.CONFLICT, ("Foto.png", "foto.png"))
+
+
+@pytest.mark.parametrize(
+    ("excluded", "listed"),
+    [(NFD_NAME, NFC_NAME), ("linked", "Linked/x"), ("Linked", "linked")],
+)
+def test_an_exclusion_covers_every_spelling(excluded: str, listed: str) -> None:
+    result = run({}, {listed: OLD}, excluded={excluded: Reason.LINK})
+
+    assert result.differences == ()
+    assert (listed, Reason.LINK) in [(e.path, e.reason) for e in result.excluded]
+
+
+@pytest.mark.parametrize(
+    ("local", "remote", "seen", "change", "relation"),
+    [
+        (None, OLD, OLD, Change.DELETED_LOCAL, BaseRelation.UNCHANGED),
+        (OLD, None, OLD, Change.DELETED_REMOTE, BaseRelation.UNCHANGED),
+        (None, NEW, OLD, Change.CONFLICT, BaseRelation.CHANGED),
+        (NEW, None, OLD, Change.CONFLICT, BaseRelation.CHANGED),
+        (NEW, OTHER, OLD, Change.CONFLICT, BaseRelation.CHANGED),
+        (NEW, OLD, OLD, Change.PUSH, BaseRelation.UNCHANGED),
+        (None, None, OLD, Change.DELETED_BOTH, BaseRelation.UNCHANGED),
+        (NEW, None, None, Change.PUSH, BaseRelation.NONE),
+    ],
+)
+def test_a_difference_says_how_it_stands_to_the_base(
+    local: FileState | None,
+    remote: FileState | None,
+    seen: FileState | None,
+    change: Change,
+    relation: BaseRelation,
+) -> None:
+    (found,) = run(
+        {"a.txt": local} if local else {},
+        {"a.txt": remote} if remote else {},
+        {"a.txt": seen} if seen else {},
+    ).differences
+
+    assert (found.change, found.base) == (change, relation)
+
+
+def test_a_paid_voice_deleted_on_one_side_is_never_a_conflict() -> None:
+    """Story 3 copies it back whatever the base says (E06-REQ-03.16)."""
+    assert one(None, NEW, OLD, path="shared/voice-cache/a.json") is Change.DELETED_LOCAL
+    assert one(NEW, None, OLD, path="shared/voice-cache/a.json") is Change.DELETED_REMOTE
+
+
+def test_the_same_hash_with_another_size_differs() -> None:
+    assert one(FileState(OLD.sha256, 3), FileState(OLD.sha256, 4), None) is Change.CONFLICT
+
+
+@pytest.mark.parametrize(
+    ("sha256", "size"),
+    [("", 0), ("a" * 63, 0), ("a" * 65, 0), ("g" * 64, 0), ("a" * 64 + "\n", 0), ("a" * 64, -1)],
+)
+def test_a_state_without_a_hash_or_a_size_is_an_error(sha256: str, size: int) -> None:
+    with pytest.raises(ValueError):
+        FileState(sha256, size)
