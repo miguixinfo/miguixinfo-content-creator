@@ -47,6 +47,7 @@ from mcc.workspace.domain.video import (
     FACT_ADDED,
     HYPOTHESIS_SET,
     STATUS_EVENTS,
+    TRANSITIONS,
     VIDEO_FILE,
     VIDEOS,
     Evidence,
@@ -418,6 +419,8 @@ def _sheet_of(
         video["id"],
         video["status"],
         project["defaults"]["output_profile"],
+        not TRANSITIONS[VideoStatus(video["status"])],
+        (video.get("legacy") or {}).get("source"),
     )
 
 

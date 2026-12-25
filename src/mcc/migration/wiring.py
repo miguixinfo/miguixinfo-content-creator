@@ -8,9 +8,11 @@ from zoneinfo import ZoneInfo
 import typer
 
 from mcc.migration.adapters.inbound.commands import migrate_app
+from mcc.migration.adapters.outbound.contracts import NewContracts
 from mcc.migration.adapters.outbound.legacy_folder import LegacyFolder
 from mcc.migration.adapters.outbound.store import RepositoryBrain, WorkspaceStore
 from mcc.migration.application.import_legacy import ImportLegacy
+from mcc.migration.application.import_studio import ImportStudio
 from mcc.migration.domain.legacy import TIMEZONE
 from mcc.shared.api import CommandResult
 
@@ -30,4 +32,8 @@ def migrate_commands(repository: Callable[[], Path]) -> typer.Typer:
         use_case = ImportLegacy(LegacyFolder, WorkspaceStore(), RepositoryBrain(repository), _today)
         return use_case.run(folder, request_id, dry_run, with_general)
 
-    return migrate_app(import_legacy)
+    def import_studio(folder: str, project: str, request_id: str, dry_run: bool) -> CommandResult:
+        use_case = ImportStudio(LegacyFolder, WorkspaceStore(), NewContracts(repository), _today)
+        return use_case.run(folder, project, request_id, dry_run)
+
+    return migrate_app(import_legacy, import_studio)

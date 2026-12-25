@@ -28,7 +28,7 @@ def script_app(validate: Callable[[str, str], CommandResult]) -> typer.Typer:
 
 
 def voice_app(
-    take: Callable[[str, str, str, bool, int], CommandResult],
+    take: Callable[[str, str, str, bool, int | None], CommandResult],
     review: Callable[[str, str, bool], CommandResult],
 ) -> typer.Typer:
     app = typer.Typer(rich_markup_mode=None, help="Voz de un vídeo.")
@@ -49,8 +49,12 @@ def voice_app(
             bool, typer.Option("--dry-run", help="Solo el plan, como sin `--execute`.")
         ] = False,
         max_takes: Annotated[
-            int, typer.Option("--max-takes", help="Tomas como mucho, de 1 a 3.")
-        ] = MAX_TAKES,
+            int | None,
+            typer.Option(
+                "--max-takes",
+                help="Tomas como mucho, de 1 a 3. Sin ella, 3 (1 en un vídeo importado).",
+            ),
+        ] = None,
     ) -> CommandResult:
         """Enseña qué hay guardado y el peor caso; con `--execute`, deja una voz revisada."""
         if execute and dry_run:
@@ -58,10 +62,13 @@ def voice_app(
             raise CommandError(
                 USAGE_ERROR, reason, "Deja solo una de las dos.", details={"reason": reason}
             )
-        if not 1 <= max_takes <= MAX_TAKES:
+        if max_takes is not None and not 1 <= max_takes <= MAX_TAKES:
             reason = f"`--max-takes` va de 1 a {MAX_TAKES}."
             raise CommandError(
-                USAGE_ERROR, reason, "Sin ella son tres.", details={"reason": reason}
+                USAGE_ERROR,
+                reason,
+                "Sin ella son tres, y una en un vídeo importado.",
+                details={"reason": reason},
             )
         request_id = context.find_root().obj
         assert isinstance(request_id, str)

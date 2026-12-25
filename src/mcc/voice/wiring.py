@@ -23,12 +23,18 @@ from mcc.voice.application.ports import TakeReviewer, VoiceCache
 from mcc.voice.application.review import Reviewers, ReviewTake
 from mcc.voice.application.scripts import Scripts
 from mcc.voice.application.speak import Speaker, SpeechOrder, Spoken
-from mcc.voice.application.take import TakeOrder, TakeVoice
+from mcc.voice.application.take import TakeOrder, TakeVoice, VideoState
 from mcc.voice.domain.review import Review
 from mcc.voice.domain.script import ScriptSheet
 from mcc.voice.domain.speech import Speech
 from mcc.voice.domain.timings import Timings
-from mcc.workspace.api import cache_folder, shared_folder, store_lock, video_folder
+from mcc.workspace.api import (
+    cache_folder,
+    shared_folder,
+    store_lock,
+    video_folder,
+    video_sheet,
+)
 
 # Longer than the deadline of one call to the provider, and than a video of several.
 _TEXT_WAIT_S: Final = 360.0
@@ -98,11 +104,15 @@ def voice_commands() -> typer.Typer:
     def locate(project: str, video: str, writes: bool) -> str:
         return video_folder(project, video, writes=writes)
 
+    def state(project: str, video: str) -> VideoState:
+        sheet = video_sheet(project, video)
+        return VideoState(sheet.status, sheet.closed, sheet.legacy_source is not None)
+
     def reviewers() -> Reviewers:
         return Reviewers(audio_tool(), _reviewer())
 
     def take(
-        project_id: str, video_id: str, request_id: str, execute: bool, max_takes: int
+        project_id: str, video_id: str, request_id: str, execute: bool, max_takes: int | None
     ) -> CommandResult:
         def cache(project: str, writes: bool) -> VoiceCache:
             return voice_cache(project, writes=writes)
@@ -110,6 +120,7 @@ def voice_commands() -> typer.Typer:
         use_case = TakeVoice(
             ScriptFile(),
             locate,
+            state,
             cache,
             speak,
             _lock,

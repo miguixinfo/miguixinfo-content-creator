@@ -26,6 +26,7 @@ from mcc.integrations.api import estimate_credits
 from mcc.media.api import SAMPLE_RATE, AudioError, Levelled
 from mcc.shared.api import (
     INTERNAL_ERROR,
+    INVALID_TRANSITION,
     REVIEW_UNAVAILABLE,
     TAKE_REJECTED,
     VOICE_CACHE_INVALID,
@@ -62,7 +63,23 @@ class TakeOrder:
     # The one of this run: each paid call is asked for under it and its text.
     request_id: str
     execute: bool
-    max_takes: int = MAX_TAKES
+    # What `--max-takes` said; None is the default, which depends on the video.
+    max_takes: int | None = None
+
+
+@dataclass(frozen=True)
+class VideoState:
+    """What the video says of whether, and how much, may be bought for it."""
+
+    status: str
+    # No status follows this one.
+    closed: bool
+    # Brought from the other system, where its owner already accepted its voice.
+    imported: bool
+
+
+# A video brought in buys no retake unless it is asked for.
+IMPORTED_TAKES = 1
 
 
 @dataclass(frozen=True)
@@ -114,6 +131,7 @@ class TakeVoice:
     source: ScriptSource
     # The folder of a video of a project; the last value says whether it will be written.
     locate: Callable[[str, str, bool], str]
+    state: Callable[[str, str], VideoState]
     cache: Callable[[str, bool], VoiceCache]
     # One paid call, which hands the answer to be stored before closing its cost.
     speak: Callable[[SpeechOrder, Callable[[Speech], None]], Spoken]
@@ -127,6 +145,8 @@ class TakeVoice:
 
     def take(self, order: TakeOrder) -> CommandResult:
         folder = self.locate(order.project_id, order.video_id, order.execute)
+        # Before anything else: a closed video is planned and bought nothing.
+        self._limit(order)
         if not order.execute:
             return self._plan_only(order, folder)
         self.audio.require()
@@ -135,25 +155,52 @@ class TakeVoice:
         with self.lock(order.project_id, f"video/{order.video_id}"):
             return self._execute(order, folder)
 
+    def _limit(self, order: TakeOrder) -> tuple[int, str | None]:
+        """How many takes may be needed and, if the video lowered it, why."""
+        state = self.state(order.project_id, order.video_id)
+        if state.closed:
+            raise CommandError(
+                INVALID_TRANSITION,
+                f"El vídeo «{order.video_id}» está en `{state.status}` y no admite voz: no se "
+                "pide ni se paga nada.",
+                "Crea otro vídeo con ese guion.",
+                details={"from": state.status, "allowed": []},
+            )
+        if order.max_takes is not None:
+            return order.max_takes, None
+        if state.imported:
+            return IMPORTED_TAKES, "imported_video"
+        return MAX_TAKES, None
+
     def _plan_only(self, order: TakeOrder, folder: str) -> CommandResult:
+        max_takes, reason = self._limit(order)
         script = self.source.read(folder)
-        takes = _takes(script, order.max_takes)
+        takes = _takes(script, max_takes)
         cache = self.cache(order.project_id, False)
         stored = {
             name for asked in takes for name, r in asked if cache.read(name, r.text) is not None
         }
         plan = _plan(takes, stored)
+        why = ""
+        if reason is not None:
+            plan["max_takes_reason"] = reason
+            why = (
+                " Es un vídeo importado, con la voz ya aceptada: se cuenta una toma; para pagar "
+                "más, `--max-takes`."
+            )
         data = _data(order, script, plan, changed=False, spent=Decimal(0))
         text = (
             f"Primera toma: {plan['cached']} guardados y {plan['missing']} por pedir. Peor caso, "
-            f"si hacen falta {order.max_takes} tomas: {plan['estimated_credits']} créditos como "
-            "mucho. Para hacerlo, `--execute`."
+            f"si hacen falta {max_takes} tomas: {plan['estimated_credits']} créditos como "
+            f"mucho. Para hacerlo, `--execute`.{why}"
         )
         return CommandResult(data=data, text=text)
 
     def _execute(self, order: TakeOrder, folder: str) -> CommandResult:
+        # Again with the turn: it may have been closed while waiting for it.
+        max_takes, reason = self._limit(order)
         script = self.source.read(folder)
-        takes = _takes(script, order.max_takes)
+        takes = _takes(script, max_takes)
         cache = self.cache(order.project_id, True)
         # One entry per text and seed: a repeated paragraph is one voice.
         texts = {name: request for asked in takes for name, request in asked}
@@ -166,6 +213,8 @@ class TakeVoice:
         except CommandError as error:
             raise _nothing_paid(error) from error
         plan = _plan(takes, set(voices))
+        if reason is not None:
+            plan["max_takes_reason"] = reason
         run = _Run()
         try:
             for number, asked in enumerate(takes, start=1):
@@ -186,7 +235,7 @@ class TakeVoice:
                 self._keep(folder, made, run)
                 if made.review.verdict == CLEAN:
                     return self._deliver(order, folder, script, plan, run)
-            raise _rejected(run.takes, order.max_takes)
+            raise _rejected(run.takes, max_takes)
         except Exception as error:
             if not run.paid and not run.takes and not isinstance(error, CommandError):
                 raise

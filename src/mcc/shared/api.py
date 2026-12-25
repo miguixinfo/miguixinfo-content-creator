@@ -1,5 +1,6 @@
 """Public facade of mcc.shared."""
 
+from mcc.shared.adapters.outbound.whole_files import add_whole, folder_turn, rename_if_absent
 from mcc.shared.application.health import (
     HealthCheck,
     ProcessResult,
@@ -170,10 +171,13 @@ __all__ = [
     "SchemaDocument",
     "ToolCheck",
     "WarningInfo",
+    "add_whole",
     "exit_code_for",
+    "folder_turn",
     "has_secret_prefix",
     "is_credential_parameter",
     "looks_secret",
     "looks_secret_strict",
+    "rename_if_absent",
     "shown",
 ]

@@ -9,12 +9,14 @@ from typing import Any
 
 from mcc.workspace.domain.adoption import (
     AccountSeed,
+    AddedFile,
     AdoptedMeasurements,
     AdoptedProject,
     AdoptedVideo,
     BudgetSeed,
     GrantSeed,
     ProjectSeed,
+    StoredVideo,
     VideoFile,
     VideoSeed,
 )
@@ -22,17 +24,21 @@ from mcc.workspace.wiring import adoption
 
 __all__ = [
     "AccountSeed",
+    "AddedFile",
     "AdoptedMeasurements",
     "AdoptedProject",
     "AdoptedVideo",
     "BudgetSeed",
     "GrantSeed",
     "ProjectSeed",
+    "StoredVideo",
     "VideoFile",
     "VideoSeed",
+    "adopt_file",
     "adopt_measurements",
     "adopt_project",
     "adopt_video",
+    "project_videos",
     "record_knowledge",
     "record_publication",
     "write_roots",
@@ -41,6 +47,14 @@ __all__ = [
 
 def write_roots() -> tuple[str, tuple[str, ...]]:
     return adoption().write_roots()
+
+
+def project_videos(project_id: str, *, writes: bool) -> tuple[StoredVideo, ...]:
+    return adoption().videos(project_id, writes)
+
+
+def adopt_file(project_id: str, path: str, content: bytes, *, dry_run: bool) -> AddedFile:
+    return adoption().file(project_id, path, content, dry_run)
 
 
 def adopt_project(seed: ProjectSeed, *, request_id: str, dry_run: bool) -> AdoptedProject:

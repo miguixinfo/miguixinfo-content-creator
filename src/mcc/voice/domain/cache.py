@@ -69,6 +69,19 @@ def read_entry(content: bytes, text: str) -> CachedVoice:
     return CachedVoice(audio, alignment)
 
 
+def stored_voice_problem(content: bytes) -> tuple[str | None, str]:
+    """Why a stored answer is no whole voice, or None, and the text it says it is of."""
+    try:
+        document: Any = json.loads(content.decode("utf-8"))
+        text = "".join(document["alignment"]["characters"])
+        read_entry(content, text)
+    except BrokenEntry as error:
+        return str(error), ""
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return "no es una respuesta de voz", ""
+    return None, text
+
+
 def in_order(alignment: Alignment) -> bool:
     """Each character starts after the one before ends, and ends after it starts."""
     last: float = 0

@@ -905,3 +905,68 @@ def test_the_voice_in_the_cache_is_the_answer_of_the_provider(
 
     stored = json.loads((cached(machine) / name_of("Hola a todos.")).read_bytes())
     assert base64.b64decode(stored["audio_base64"]) == tone()
+
+
+# Imported and closed videos.
+
+
+def mark(folder: Path, **changes: Any) -> None:
+    path = folder / "video.json"
+    path.write_text(json.dumps(json.loads(path.read_text()) | changes))
+
+
+IMPORTED = {"source": "estudio/videos/10.json", "publication": "unknown"}
+# A recogniser that hears something else: no take passes.
+DEAF_TO_IT = "Otra cosa distinta del todo."
+
+
+@pytest.mark.parametrize("flags", [(), ("--execute",)])
+def test_an_archived_video_buys_no_voice(
+    machine: Machine, serve: Serve, flags: tuple[str, ...]
+) -> None:
+    fake = serve()
+    video_id, folder = new(machine)
+    budget(machine)
+    mark(folder, status="archived")
+
+    failed(machine, 5, "INVALID_TRANSITION", *take(video_id, *flags))
+
+    assert fake.requests == [] and not (machine.folder("uno") / "spend").exists()
+    assert not (folder / "voice").exists()
+
+
+def test_an_imported_video_buys_no_retake_unless_asked(
+    machine: Machine, serve: Serve, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = serve()
+    video_id, folder = new(machine, ["Hola a todos."])
+    budget(machine)
+    keep(machine, "Hola a todos.")
+    mark(folder, legacy=IMPORTED)
+    monkeypatch.setattr(wiring, "_reviewer", lambda: FakeReviewer(lambda take: DEAF_TO_IT))
+
+    plan = machine.ok(*take(video_id))["data"]["plan"]
+    refused = failed(machine, 3, "TAKE_REJECTED", *take(video_id, "--execute"))
+
+    assert (plan["estimated_credits"], plan["max_takes"]) == (0, 1)
+    assert refused["error"]["details"]["phrases"]
+    assert fake.requests == [] and not (machine.folder("uno") / "spend").exists()
+    assert len(refused["data"]["takes"]) == 1
+
+    asked = machine.ok(*take(video_id, "--max-takes", "2"))["data"]["plan"]
+    assert (asked["max_takes"], asked["estimated_credits"]) == (2, 13)
+    assert "max_takes_reason" not in asked
+    failed(machine, 3, "TAKE_REJECTED", *take(video_id, "--execute", "--max-takes", "2"))
+    assert len(fake.requests) == 1
+
+
+def test_the_plan_of_an_imported_video_says_why_it_counts_one_take(
+    machine: Machine, serve: Serve
+) -> None:
+    serve()
+    video_id, folder = new(machine, ["Hola a todos."])
+    mark(folder, legacy=IMPORTED)
+
+    document = machine.ok(*take(video_id))
+
+    assert document["data"]["plan"]["max_takes_reason"] == "imported_video"

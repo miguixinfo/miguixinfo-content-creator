@@ -88,7 +88,7 @@ Progreso en stderr: `{"type":"progress","stage":"render","pct":42,"request_id":"
 | Material real | `media ingest, probe, telemetry, proxies, analyze, sheets`; `edl validate, render, frames, export` | E07 |
 | Tendencias | `trends collect, list` | E08 |
 | Extensión | `integrations list, validate`; `skills lint` | E01 (lint), E09 |
-| Migración | `migrate legacy, shadow-report, export-registry` | E02 a E05 |
+| Migración | `migrate legacy, studio, shadow-report, export-registry` | E02 a E05 |
 
 ## Almacén (E02)
 
@@ -234,6 +234,29 @@ registrado; `relink` cuando `add-account` retira una autorización anterior al e
 `video.review_requested`, `video.approved` (con `source`), `video.rejected` (con `reason`), `video.archived`,
 `video.hypothesis_set`, `video.fact_added` y `video.render_registered` (en estos tres, `from` y `to` iguales). El
 render final que devuelve a revisión un vídeo aprobado anota solo `video.review_requested`.
+
+Importación del estudio antiguo (historia 4.9; orden nueva, el arquitecto confirma el nombre):
+
+- `migrate studio --from <carpeta estudio> --project <p> [--dry-run]`. Solo lee `--from` (su raíz, `videos/`,
+  `assets/` y `cache-voz/`, un nivel). No hay `--actor`: los eventos van con `migration`.
+- `data`: `changed`, `source`, `project_id`, `files[]`, `videos[]`, `summary` (`copied`, `identical`, `excluded`,
+  `conflict`), `failures` y, con `--dry-run`, `plan.creates`.
+- `files[]`, una línea por archivo: `source`, `outcome`, `destination` (desde la raíz del almacén, o `null`),
+  `reason` (o `null`) y, a veces, `replaced_by`, `pieces`, `problems[]` (`pointer`, `reason`: lo que diría
+  `script validate`) y `dropped_fields[]` (`field`, `reason`).
+- `videos[]`: `script`, `outcome` (`matched`, `created` o `existing`), `folder`, `video_id` (`null` en el ensayo
+  de uno nuevo) y `status`. Nunca cambia un `video.json` que ya esté.
+- Se añade `videos/<v>/script.json` y `scenes.js`, `library/assets/f.woff2` y `shared/voice-cache/`. Un archivo que
+  ya está con los mismos bytes es `identical`; con otros, `conflict` y no se toca.
+- Motivos de exclusión: `notes`, `from_npm`, `replaced`, `before_engine`, `replaced_by_mcc`, `in_repository`,
+  `built_from_body` (los esperados, sin `RECORD_EXCLUDED`), `differs_from_repository`, `differs_from_body`,
+  `unknown_file`, `unknown_folder`, `no_script`, `ambiguous_title`, `invalid_json`, `invalid_script`,
+  `invalid_voice`, `secret_like_value`, `secret_like_name`, `not_utf8`, `too_large`, `not_a_file`, `unreadable`,
+  `broken_link`, `outside_source` y, si la escritura falla, su código de error (cuenta en `failures`).
+- Avisos: `RECORD_EXCLUDED`, `IMPORT_CONFLICT`, `IMPORT_INCOMPLETE`, `SCRIPT_NEEDS_ATTENTION`, `FIELD_DROPPED`.
+  Sale con 0 aunque haya avisos.
+- Códigos: `PROJECT_NOT_FOUND` (4), `LEGACY_SOURCE_INVALID` (3; sin `videos/`), `SOURCE_OVERLAPS_STORE` (3),
+  `INVALID_TRANSITION` (5; proyecto archivado, salvo en el ensayo).
 
 ## Cerebro (E03)
 
@@ -462,7 +485,10 @@ de la respuesta en `voice/`, `details.recovery_path`.
 `at_s`; `heard[]`; `word`, solo en `slow_word`), `reviewer`, `model_sha256` (la de `model.onnx`). Sin fechas: la misma
 toma da los mismos bytes.
 
-**Tomas** (historia 4.5). `voice take --execute` admite `--max-takes` de 1 a 3 (3 sin ella; otro valor, `USAGE_ERROR`).
+**Tomas** (historia 4.5). `voice take --execute` admite `--max-takes` de 1 a 3 (otro valor, `USAGE_ERROR`). Sin ella
+son 3, o 1 en un vídeo importado (con `legacy.source`; historia 4.9), y entonces `plan` añade
+`max_takes_reason: imported_video`. En un vídeo `archived`, con o sin `--execute`: `INVALID_TRANSITION` (5), con
+`details.from` y `details.allowed: []`, sin reservar nada.
 La toma 1 usa la semilla del guion, o ninguna; la toma n, esa semilla (o 0) más n-1. Cada una es la voz entera:
 deja `voice/take-0n.wav`, y `timings.json` y `review.json` son de la última revisada, que es la que vale
 (`review.take`). `plan` añade `max_takes`; `takes[]`, `cached` y `missing` son de la primera toma y

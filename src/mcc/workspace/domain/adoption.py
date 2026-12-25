@@ -5,19 +5,28 @@ permission that was revoked is not granted again, and publishing is never enable
 """
 
 import json
+import re
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
+from mcc.shared.domain.errors import MANIFEST_INVALID, CommandError
 from mcc.workspace.domain import permissions
 
 VIDEO_IMPORTED: Final = "video.imported"
 KNOWLEDGE_IMPORTED: Final = "knowledge.imported"
 PUBLICATION_RECORDED: Final = "video.publication_recorded"
 MEASUREMENTS_IMPORTED: Final = "video.measurements_imported"
-# How much each legacy publication state commits; the last two are never taken back.
-_PUBLICATION_RANK: Final = {"none": 0, "queued": 1, "sent_unknown": 2, "published": 3}
+# How much each legacy publication state commits; the last three are never taken back.
+# `unknown` is that of a video no record speaks of: not knowing is not "never went out".
+_PUBLICATION_RANK: Final = {
+    "none": 0,
+    "queued": 1,
+    "unknown": 2,
+    "sent_unknown": 3,
+    "published": 4,
+}
 # How many revisions of a video are only the migration writing down a publication.
 REFRESHES: Final = "refreshes"
 # Where the first version of an adopted video is copied to, inside its folder.
@@ -93,6 +102,8 @@ class VideoSeed:
     delivered: bool
     # The grant of the project seed, for a dry run over a project that does not exist yet.
     grant: GrantSeed | None
+    # Nothing has been produced: it comes in as an idea, with no file and nothing approved.
+    idea: bool = False
 
 
 @dataclass(frozen=True)
@@ -131,23 +142,74 @@ class AdoptedVideo:
     previous_publication: str | None = None
 
 
+# What may be added next to the manifests: the inputs of a video, the typeface of the
+# project and, outside it, a voice already paid. Nothing else can be written through here.
+_VIDEO_INPUT: Final = re.compile(
+    r"videos/\d{8}-[a-z0-9]+(?:-[a-z0-9]+)*/(?:script\.json|scenes\.js)", re.ASCII
+)
+_FONT: Final = "library/assets/f.woff2"
+_VOICE: Final = re.compile(r"voice-cache/(?:fernando|tony)-[0-9a-f]{16}\.json", re.ASCII)
+
+
+def is_voice_file(path: str) -> bool:
+    """Whether it goes to the cache that every project shares."""
+    return _VOICE.fullmatch(path) is not None
+
+
+def is_project_file(path: str) -> bool:
+    return path == _FONT or _VIDEO_INPUT.fullmatch(path) is not None
+
+
+@dataclass(frozen=True)
+class StoredVideo:
+    folder: str
+    video_id: str
+    title: str
+    status: str
+    # The legacy record it was adopted from; None for one made here.
+    source: str | None
+
+
+@dataclass(frozen=True)
+class AddedFile:
+    """`outcome` is `copied`, `identical` or `conflict`: another content is there, and stays."""
+
+    outcome: str
+    changed: bool
+    synced: bool = True
+
+
 def with_publication(stored: Mapping[str, Any], seen: Mapping[str, Any]) -> dict[str, Any] | None:
     """`legacy` with what the source now says was published; None if that adds nothing.
 
     A publication is a fact about the outside world: what went out, or may have, stays.
     """
     before, after = stored.get("publication"), seen["publication"]
-    rank = _PUBLICATION_RANK.get(str(before))
+    new_rank = _rank(after)
+    rank = None if before is None else _rank(before)
     if rank is None:
-        if _PUBLICATION_RANK[after] < _PUBLICATION_RANK["sent_unknown"]:
+        if new_rank < _PUBLICATION_RANK["unknown"]:
             after = before
-    elif rank >= _PUBLICATION_RANK["sent_unknown"] and _PUBLICATION_RANK[after] < rank:
+    elif rank >= _PUBLICATION_RANK["unknown"] and new_rank < rank:
         after = before
     facts = {name: seen[name] for name in ("url", "published_on") if seen.get(name)}
     updated = dict(stored) | {"publication": after} | facts
     if updated == dict(stored):
         return None
     return updated | {REFRESHES: stored.get(REFRESHES, 0) + 1}
+
+
+def _rank(publication: object) -> int:
+    """A state that this version does not know stops the write: it could be a publication."""
+    rank = _PUBLICATION_RANK.get(publication) if isinstance(publication, str) else None
+    if rank is None:
+        raise CommandError(
+            MANIFEST_INVALID,
+            "Un vídeo dice un estado de publicación que no se conoce; no se cambia.",
+            "Revisa `legacy.publication` de su `video.json` o actualiza `mcc`.",
+            details={"field": "legacy.publication"},
+        )
+    return rank
 
 
 def changed_by_mcc(video: Mapping[str, Any]) -> bool:

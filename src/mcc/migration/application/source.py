@@ -38,6 +38,10 @@ class LegacySource(Protocol):
         """None if there is no such file."""
         ...
 
+    def content(self, path: str, limit: int) -> bytes | None:
+        """The bytes of a file of at most `limit`; None if there is no such file."""
+        ...
+
     def data(self, path: str) -> object:
         """The JSON of a file; None if there is no such file."""
         ...
