@@ -23,12 +23,13 @@ from mcc.shared.api import (
 )
 from mcc.storage.adapters.inbound.sync_commands import sync_app
 from mcc.storage.adapters.outbound.base_models import sync_base_schema
-from mcc.storage.adapters.outbound.local_tree import LocalTree
+from mcc.storage.adapters.outbound.local_tree import LocalTree, ScratchTree
 from mcc.storage.adapters.outbound.rclone import RcloneCloud, RcloneTool
 from mcc.storage.application import report
 from mcc.storage.application.health import RcloneConfigCheck, RcloneVersionCheck, RemotesCheck
 from mcc.storage.application.pull import Hooks, PullOrder, cloud_manifest, pull
 from mcc.storage.application.push import Order, push
+from mcc.storage.application.resolve import Resolved, ResolveHooks, ResolveOrder, resolve
 from mcc.storage.application.status import (
     COMMON,
     COMMON_PARTS,
@@ -52,6 +53,7 @@ from mcc.workspace.api import (
     note_change,
     project_hold,
     project_ids,
+    scratch_folder,
     store_lock,
     sync_settings,
 )
@@ -210,16 +212,6 @@ def sync_commands(
                 first,
             )
 
-            def turn(path: str) -> AbstractContextManager[None]:
-                pieces = path.split("/")
-                if common and pieces[0] == "accounts" and len(pieces) > 2:
-                    return account_hold(pieces[1])
-                if not common and (video := _video_id(local, project_id, pieces)):
-                    return _video_turn(project_id, video)
-                if not common and path.endswith(_WRITTEN):
-                    return project_hold(project_id)
-                return nullcontext()
-
             def prepare() -> None:
                 identify_store(project_id)
 
@@ -241,11 +233,63 @@ def sync_commands(
             notes += (
                 _common_notes(settings) if common else _pull_notes(settings, cloud, local, remote)
             )
+            turn = partial(_turn, local, project_id, common)
             hooks = Hooks(turn, partial(check_incoming, project_id), prepare, record, publication)
             result = pull(order, cloud, local, hooks)
         return replace(result, warnings=(*result.warnings, *notes))
 
-    return sync_app(status, push_command, pull_command)
+    def resolve_command(
+        project_id: str,
+        common: bool,
+        path: str,
+        keep: str | None,
+        plan_id: str | None,
+        execute: bool,
+        source: str | None,
+        request_id: str,
+    ) -> CommandResult:
+        settings, remote = configured(project_id)
+        tool = RcloneTool(env)
+        cloud = RcloneCloud(tool, remote)
+        local = LocalTree(settings.store)
+        unit = COMMON if common else project_id
+        order = ResolveOrder(
+            unit,
+            COMMON_PARTS if common else project_parts(project_id),
+            remote,
+            settings.include_raw and not common,
+            path,
+            keep,
+            plan_id,
+            execute,
+            source,
+            _run_id(request_id),
+            settings.host_id,
+        )
+        scratch = ScratchTree(scratch_folder(project_id))
+
+        def record(done: Resolved) -> tuple[WarningInfo, ...]:
+            change = ProjectChange(
+                "sync.conflict_resolved",
+                done.path,
+                f"local:{done.local_sha256} remote:{done.remote_sha256}",
+                done.keep,
+                Actor.OWNER if done.source else Actor.AGENT,
+                request_id,
+                reason="; ".join(done.files),
+                source=done.source,
+            )
+            return note_change(project_id, change)
+
+        cloud.check_type()
+        with locked(project_id, unit, execute) as handle:
+            if handle is not None:
+                tool.inherit(handle)
+            turn = partial(_turn, local, project_id, common)
+            hooks = ResolveHooks(turn, partial(check_incoming, project_id), publication, record)
+            return resolve(order, cloud, local, scratch, hooks)
+
+    return sync_app(status, push_command, pull_command, resolve_command)
 
 
 def _project_notes(
@@ -268,6 +312,20 @@ def _project_notes(
     if settings.paused:
         notes.append(_PAUSE)
     return notes
+
+
+def _turn(
+    local: LocalFiles, project_id: str, common: bool, path: str
+) -> AbstractContextManager[None]:
+    """The turn of whoever writes that path, held while a file is put in place or copied."""
+    pieces = path.split("/")
+    if common and pieces[0] == "accounts" and len(pieces) > 2:
+        return account_hold(pieces[1])
+    if not common and (video := _video_id(local, project_id, pieces)):
+        return _video_turn(project_id, video)
+    if not common and path.endswith(_WRITTEN):
+        return project_hold(project_id)
+    return nullcontext()
 
 
 def _video_id(local: LocalFiles, project_id: str, pieces: list[str]) -> str | None:
