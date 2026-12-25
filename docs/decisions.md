@@ -441,6 +441,21 @@ posteriores están en
 
     Los puntos 1 y 2 se siguen en `bug-imported-videos-stuck.md`.
 
+- 2026-12-25 — Historia 6.2, primera PR: reglas puras, esquema de la base y `mcc project set-sync` (pendiente de que el
+  arquitecto confirme lo añadido a contracts-outline.md). `mcc sync status` llega con la segunda.
+  - La carpeta del remoto no admite partes llamadas `projects`, `accounts`, `shared` ni `_versions`: con ellas, la carpeta de un
+    proyecto podría quedar dentro de la que sincroniza otro (INV-13). Tampoco partes que empiecen por `.`.
+  - `set-sync` todavía no comprueba que el remoto exista ni que sea de tipo `drive` (E06-REQ-01.4): hace falta rclone. La
+    segunda PR lo comprueba antes de usarlo y vuelve a validar la forma, porque `project.yaml` puede editarse a mano.
+  - `set-sync` sin `--include-raw` deja de incluir los originales. Cada cambio se anota en el historial como
+    `project.sync_changed`, con el `--source` de los originales y sin el remoto.
+  - Un proyecto archivado solo admite `--off`.
+  - Una ruta excluida en un lado lo está en los dos, con todo lo que cuelga de ella: un enlace o un archivo con clave en
+    local no se toma por «solo en la nube».
+  - La regla de los `.jsonl` va antes que la base: un registro recortado nunca reemplaza al entero.
+  - Las exclusiones por nombre no miran mayúsculas. Una ruta cuyo nombre parece una clave se excluye y se muestra como
+    `[oculto]`.
+
 ## Resultados de spikes
 
 Cada spike añade aquí su fecha, lo que se probó, el resultado y la decisión que sale de él.

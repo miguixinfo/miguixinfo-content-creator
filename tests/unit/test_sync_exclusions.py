@@ -1,0 +1,82 @@
+"""E06-REQ-05: what never takes part in a synchronization, and why."""
+
+import pytest
+
+from mcc.storage.api import Reason, holds_secret, path_exclusion, scans_content, shown_path
+
+# In two pieces, so that no scanner takes it for a real one.
+KEY = "sk_" + "a1b2c3d4e5f6a7b8c9d0e1f2"
+
+
+@pytest.mark.parametrize(
+    ("path", "reason"),
+    [
+        (".mcc/sync/viajes.json", Reason.HIDDEN),
+        ("videos/x/.x.tmp", Reason.HIDDEN),
+        (".mcc-add.x", Reason.HIDDEN),
+        (".env", Reason.HIDDEN),
+        ("a.partial", Reason.PARTIAL),
+        ("videos/a.tmp", Reason.TEMPORARY),
+        ("a.sqlite", Reason.DATABASE),
+        ("a.sqlite-wal", Reason.DATABASE),
+        ("rclone.conf", Reason.CREDENTIALS_FILE),
+        ("x/RCLONE.CONF", Reason.CREDENTIALS_FILE),
+        ("x.pem", Reason.CREDENTIALS_FILE),
+        ("x.KEY", Reason.CREDENTIALS_FILE),
+        ("client_secret_123.json", Reason.CREDENTIALS_FILE),
+        ("library/proxies/a.mp4", Reason.PROXIES),
+        ("library/raw/b1/a.mp4", Reason.RAW),
+        (f"notas/{KEY}.txt", Reason.SECRET_NAME),
+        ("../x", Reason.UNSAFE_PATH),
+        ("a/../../x", Reason.UNSAFE_PATH),
+        ("/etc/passwd", Reason.UNSAFE_PATH),
+        ("a//b", Reason.UNSAFE_PATH),
+        ("a\nb", Reason.UNSAFE_PATH),
+        ("a\x00b", Reason.UNSAFE_PATH),
+        ("a\udcffb", Reason.UNSAFE_PATH),
+        ("", Reason.UNSAFE_PATH),
+    ],
+)
+def test_excluded_by_its_name(path: str, reason: Reason) -> None:
+    assert path_exclusion(path, include_raw=False) is reason
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["project.yaml", "videos/a/renders/v001-proxy.mp4", "library/assets/logo.png", "a.tmpl"],
+)
+def test_what_takes_part(path: str) -> None:
+    assert path_exclusion(path, include_raw=False) is None
+
+
+def test_originals_take_part_only_when_asked() -> None:
+    assert path_exclusion("library/raw/b1/a.mp4", include_raw=True) is None
+
+
+@pytest.mark.parametrize(
+    ("path", "size", "expected"),
+    [
+        ("videos/a/script.json", 10, True),
+        ("a.JSONL", 10, True),
+        ("project.yaml", 10, True),
+        ("a.md", 8 * 1024 * 1024, True),
+        ("a.md", 8 * 1024 * 1024 + 1, False),
+        ("a.js", 1, True),
+        ("a.txt", 1, True),
+        ("a.mp4", 1, False),
+        ("shared/voice-cache/a.json", 10, False),
+    ],
+)
+def test_which_content_is_read_for_a_key(path: str, size: int, expected: bool) -> None:
+    assert scans_content(path, size) is expected
+
+
+def test_a_key_in_the_content_is_noticed() -> None:
+    assert holds_secret(f"di: {KEY}".encode())
+    assert holds_secret(b"\xff" + KEY.encode())
+    assert not holds_secret(b'{"credential_ref": "INSTAGRAM_MAIN"}')
+
+
+def test_a_path_that_looks_like_a_key_is_not_repeated() -> None:
+    assert shown_path(f"a/{KEY}") == "[oculto]"
+    assert shown_path("a/b.txt") == "a/b.txt"

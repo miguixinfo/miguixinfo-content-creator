@@ -552,7 +552,14 @@ def project_commands() -> typer.Typer:
     ) -> CommandResult:
         return _permissions().set_budget(order, provider, unit, daily, monthly, source)
 
-    return project_app(create, list_all, show, validate, change, add_account, authorize, set_budget)
+    def set_sync(
+        order: Order, remote: str | None, include_raw: bool, off: bool, source: str | None
+    ) -> CommandResult:
+        return _permissions().set_sync(order, remote, include_raw, off, source)
+
+    return project_app(
+        create, list_all, show, validate, change, add_account, authorize, set_budget, set_sync
+    )
 
 
 def _new_store() -> dict[str, Any]:

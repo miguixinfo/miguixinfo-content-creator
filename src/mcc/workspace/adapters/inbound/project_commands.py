@@ -27,6 +27,7 @@ def project_app(
     add_account: Callable[[Order, str], CommandResult],
     authorize: Callable[[Order, str, Mode | None, list[str], bool, str], CommandResult],
     set_budget: Callable[[Order, str, str, float, float, str], CommandResult],
+    set_sync: Callable[[Order, str | None, bool, bool, str | None], CommandResult],
 ) -> typer.Typer:
     app = typer.Typer(rich_markup_mode=None, help="Proyectos del almacén.")
 
@@ -150,6 +151,28 @@ def project_app(
         """Registra el tope de gasto de un servicio."""
         order = Order(project_id, actor, _request_id(context), dry_run)
         return set_budget(order, provider, unit, daily, monthly, source)
+
+    @app.command("set-sync")
+    def set_sync_command(
+        context: typer.Context,
+        project_id: ProjectId,
+        remote: Annotated[
+            str | None, typer.Option("--remote", help="Remoto y carpeta: <nombre>:<carpeta>.")
+        ] = None,
+        include_raw: Annotated[
+            bool, typer.Option("--include-raw", help="Sube también los originales.")
+        ] = False,
+        source: Annotated[
+            str | None,
+            typer.Option("--source", help="Mensaje de Miguel que decide subir los originales."),
+        ] = None,
+        off: Annotated[bool, typer.Option("--off", help="Desconecta el proyecto.")] = False,
+        actor: Author = Actor.AGENT,
+        dry_run: DryRun = False,
+    ) -> CommandResult:
+        """Conecta un proyecto con su copia en la nube, o lo desconecta."""
+        order = Order(project_id, actor, _request_id(context), dry_run)
+        return set_sync(order, remote, include_raw, off, source)
 
     return app
 

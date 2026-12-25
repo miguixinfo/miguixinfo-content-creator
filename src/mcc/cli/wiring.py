@@ -30,6 +30,7 @@ from mcc.shared.wiring import (
     project_root,
     serialize_envelope,
 )
+from mcc.storage import wiring as storage
 from mcc.studio import wiring as studio
 from mcc.voice import wiring as voice
 from mcc.workspace import wiring as workspace
@@ -79,6 +80,7 @@ def _module_documents() -> tuple[SchemaDocument, ...]:
         *workspace.contract_documents(),
         *brain.contract_documents(),
         *integrations.contract_documents(),
+        *storage.contract_documents(),
         *voice.contract_documents(),
         *studio.contract_documents(),
         *publishing.contract_documents(),

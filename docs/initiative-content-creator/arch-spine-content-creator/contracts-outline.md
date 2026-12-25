@@ -79,7 +79,7 @@ Progreso en stderr: `{"type":"progress","stage":"render","pct":42,"request_id":"
 | Grupo | Órdenes | Épica |
 |---|---|---|
 | Sistema | `doctor`, `status`, `config show`, `schema export`, `index rebuild` | E01, E02 |
-| Proyecto | `project create, list, show, validate, add-account, authorize [--revoke], set-budget, pause, resume, archive`; `account create, show` | E02, E05 |
+| Proyecto | `project create, list, show, validate, add-account, authorize [--revoke], set-budget, set-sync, pause, resume, archive`; `account create, show` | E02, E05 |
 | Vídeo | `video create, list, show, transition, set-hypothesis, add-fact, approve, reject, archive`; `asset resolve` | E02 |
 | Cerebro | `brain context, index, compare, grade, new` | E03 |
 | Estudio | `script validate`; `voice take, review`; `video compose, frames, render, trim`; `budget status, approve` | E04 |
@@ -704,7 +704,13 @@ class StorageBackend(Protocol):
     def download(self, project_id: str, files: Sequence[FileRef], versions_dir: str) -> TransferReport: ...
 ```
 
-La comparación a tres bandas es dominio, no del adaptador:
+`mcc project set-sync <proyecto> --remote <nombre>:<carpeta> [--include-raw --source <mensaje>] | --off` escribe `sync` en
+`project.yaml`. El nombre lleva letras, números, `_` o `-`; la carpeta, partes separadas por `/` con letras, números,
+espacios, `_`, `-` o `.`, que no empiezan por `.` ni se llaman `projects`, `accounts`, `shared` o `_versions`. Otra cosa sale
+con `SYNC_REMOTE_INVALID` (3). La base cumple `schemas/sync-base.schema.json`.
+
+La comparación a tres bandas es dominio, no del adaptador. Un `.jsonl` cuya versión larga empieza por todos los bytes de la
+corta toma la larga, diga lo que diga la base; una voz de `shared/voice-cache/` distinta en cada lado se queda en los dos:
 
 | Local frente a base | Remoto frente a base | Resultado |
 |---|---|---|
