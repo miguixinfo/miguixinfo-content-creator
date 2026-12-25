@@ -96,3 +96,29 @@ Los requisitos son literales del PRD; la PO solo añade la etiqueta `(OKR-N)` al
 ## Notes
 
 - Decision: 2026-12-23. Se añaden E01 y E05 a las dependencias del PRD (E03 y E04): las skills se validan con `mcc skills lint` (E01) y la arquitectura dice que los subagentes de E08 mejoran `mcc-daily-routine`, que nace en E05. No cambia el orden.
+- Decision: 2026-12-25. La historia 5 se construye después de la 2 y la 4: los subagentes citan `mcc trends list` y `mcc video cite`, y la comprobación rechaza una orden que no existe.
+- Decision: 2026-12-25. La historia 7 pasa a `hitl: true`: Miguel aprueba la primera semana de dos proyectos y dice si los guiones suenan naturales. Es la única prueba con modelo y contenido real de la épica.
+- Decision: 2026-12-25. Quien lee la web no ejecuta ni escribe, y quien ejecuta no lee la web. Los hallazgos pasan a `mcc` en un archivo con esquema.
+- Decision: 2026-12-25. En la CI no se llama a ningún modelo. Se comprueban los límites de cada subagente, las órdenes y archivos que cita y las reglas de `mcc`. Que el texto guíe bien al agente se prueba a mano, sin créditos, y se anota en la PR.
+- Dato: medido el 2026-12-25, la red del entorno de nube rechaza Wikipedia, GDELT, Google Trends y los RSS probados. Sin que Miguel los permita, las historias 2 y 3 se construyen con servidores falsos pero no buscan nada real (historia 1).
+- Open question: ¿permite Miguel solo los sitios de las fuentes, o cualquier web? Con la lista corta, `fact-checker` no puede abrir muchas de las fuentes que contrasta. Valor de trabajo: lista corta más los sitios oficiales de cada nicho. La cierra Miguel en la historia 1.
+- Open question: OQ-6, ¿qué segundo nicho se prueba? Valor de trabajo: un proyecto inventado, sin cuenta. La cierra Miguel antes de la historia 7.
+- Open question: con encargo permanente, ¿puede la rutina seguir con la semana propuesta si Miguel no contesta? Valor de trabajo: no; espera y usa la reserva. La cierra Miguel antes de la historia 7.
+- Assumption: buscar tendencias pide `--execute`, como toda llamada real a una red (decisión de E05). El arquitecto lo confirma.
+- Assumption: la pausa detiene también buscar señales y proponer o aprobar semanas; hasta ahora solo impedía enviar y gastar. El arquitecto lo confirma.
+- Assumption: `trend-scout` y `fact-checker` pierden las órdenes que les daba la arquitectura, y `creative-director` propone pero no reparte el trabajo. El arquitecto actualiza la tabla de subagentes.
+- Assumption: `script` → `production` y `voice take --execute` piden un guion revisado, salvo en vídeos importados. El arquitecto lo lleva a la tabla de estados.
+- Assumption: `calendar.yaml` lo escribe `mcc` y vive en `mcc.workspace`. La arquitectura nombra el archivo, pero no su dueño ni sus campos.
+- Assumption: las historias añaden órdenes que contracts-outline.md no nombra: `trends add`, `project set-feed`, `project exclude-topic`, `video cite`, `script review` y `calendar propose`, `show` y `approve`. El arquitecto las confirma.
+- Assumption: E06 guarda en `_versions/` lo que se reemplaza, también las señales de YouTube que hay que borrar a los 30 días. El arquitecto decide si `trends/` queda fuera.
+
+### Preguntas para Miguel
+
+Se pueden contestar desde el móvil. La primera desbloquea la historia 1; las demás, la 7.
+
+1. ¿Permites en el entorno de la nube los sitios de las fuentes de tendencias, y creas una clave gratuita de la API de YouTube? El agente te da los pasos. ¿Prefieres una lista corta de sitios o que pueda abrir cualquier web?
+2. ¿Qué segundo nicho quieres probar, aunque sea sin cuenta? (OQ-6)
+3. En @gravedad.opcional, si propongo la semana y no contestas, ¿sigo con ella o espero? Mientras no lo digas, espero.
+4. ¿Cada cuánto quieres ver ideas: una semana de golpe, o tres o cuatro días? Valor de trabajo: una semana, cuando quedan menos de 3 días.
+5. ¿Qué temas no quieres tocar en ningún proyecto?
+6. ¿Hay dos o tres cuentas cuya forma de hablar te guste, y alguna que no? Basta con los enlaces.
