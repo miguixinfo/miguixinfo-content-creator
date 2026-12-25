@@ -7,6 +7,7 @@ no variable can add a filter, a flag or a remote. What it writes to stderr is re
 tell the kind of failure, and is never repeated or logged: it may hold a token.
 """
 
+import ctypes
 import json
 import os
 import re
@@ -16,9 +17,10 @@ import signal
 import stat
 import subprocess
 import sys
+import threading
 import time
-from collections.abc import Iterator, Mapping
-from contextlib import suppress
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, Final
 
@@ -54,6 +56,10 @@ _REFUSED: Final = re.compile(
 _NOT_FOUND: Final = 3
 _VERSION: Final = re.compile(r"v?[0-9]{1,6}(?:\.[0-9]{1,6}){1,3}(?![.0-9])")
 _CHUNK: Final = 1024 * 1024
+_ENDING: Final = (signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
+_PR_SET_PDEATHSIG: Final = 1
+# Loaded before any fork: little may be done between it and the program of the child.
+_LIBC: Final = ctypes.CDLL(None) if sys.platform == "linux" else None
 
 
 class RcloneTool:
@@ -62,6 +68,12 @@ class RcloneTool:
     def __init__(self, env: Mapping[str, str], timeout: float = TIMEOUT_SECONDS) -> None:
         self._env = {name: env[name] for name in _KEPT_VARIABLES if name in env}
         self._timeout = timeout
+        self._inherited: tuple[int, ...] = ()
+
+    def inherit(self, handle: int) -> None:
+        """What is started from now on keeps that file open, and so its lock, even if `mcc`
+        is killed and it is not."""
+        self._inherited = (handle,)
 
     def command(self, *arguments: str) -> list[str]:
         found = shutil.which("rclone", path=self._env.get("PATH")) or shutil.which(
@@ -81,6 +93,8 @@ class RcloneTool:
                 env=self._env,
                 # A group of its own, so that what a wrapper starts is stopped with it.
                 process_group=0,
+                pass_fds=self._inherited,
+                preexec_fn=_dying_with(os.getpid()),
             )
         except OSError as error:
             raise _missing() from error
@@ -88,7 +102,8 @@ class RcloneTool:
     def run(self, *arguments: str, timeout: float | None = None) -> tuple[int, str, str]:
         process = self.start(self.command(*arguments), subprocess.PIPE)
         try:
-            out, errors = process.communicate(timeout=timeout or self._timeout)
+            with _stopped_on_signal(process):
+                out, errors = process.communicate(timeout=timeout or self._timeout)
         except subprocess.TimeoutExpired as error:
             raise _too_slow() from error
         finally:
@@ -103,23 +118,24 @@ class RcloneTool:
         process = self.start(self.command(*arguments), subprocess.DEVNULL)
         deadline = time.monotonic() + self._timeout
         try:
-            assert process.stdout is not None
-            # Never a read that blocks: a child may keep the pipe open after its parent.
-            with selectors.DefaultSelector() as ready:
-                ready.register(process.stdout, selectors.EVENT_READ)
-                while True:
-                    left = deadline - time.monotonic()
-                    if left <= 0 or not ready.select(left):
-                        raise _too_slow()
-                    if not (chunk := os.read(process.stdout.fileno(), _CHUNK)):
-                        break
-                    yield chunk
-            try:
-                code = process.wait(max(0.0, deadline - time.monotonic()))
-            except subprocess.TimeoutExpired as error:
-                raise _too_slow() from error
-            if code != 0:
-                raise _unavailable("rclone no ha podido leer un archivo de la nube.")
+            with _stopped_on_signal(process):
+                assert process.stdout is not None
+                # Never a read that blocks: a child may keep the pipe open after its parent.
+                with selectors.DefaultSelector() as ready:
+                    ready.register(process.stdout, selectors.EVENT_READ)
+                    while True:
+                        left = deadline - time.monotonic()
+                        if left <= 0 or not ready.select(left):
+                            raise _too_slow()
+                        if not (chunk := os.read(process.stdout.fileno(), _CHUNK)):
+                            break
+                        yield chunk
+                try:
+                    code = process.wait(max(0.0, deadline - time.monotonic()))
+                except subprocess.TimeoutExpired as error:
+                    raise _too_slow() from error
+                if code != 0:
+                    raise _unavailable("rclone no ha podido leer un archivo de la nube.")
         finally:
             _stop(process)
 
@@ -185,11 +201,11 @@ class RcloneCloud:
     def list_folder(self, folder: str) -> tuple[RemoteFile, ...] | None:
         return self._list(folder)
 
-    def upload(self, source: str, folder: str, path: str, versions: str | None) -> None:
+    def upload(self, source: str, folder: str, path: str, versions: str, *, replace: bool) -> None:
         # `--immutable` refuses to overwrite; `--ignore-times` never skips by size and date.
-        keep = ["--immutable"]
-        if versions is not None:
-            keep = ["--ignore-times", f"--backup-dir={self._path(versions)}"]
+        # `--backup-dir` goes always: it keeps whatever is found there.
+        how = "--ignore-times" if replace else "--immutable"
+        keep = [how, f"--backup-dir={self._path(versions)}"]
         code, _, errors = self._tool.run(
             "copyto",
             *_FLAGS,
@@ -240,6 +256,44 @@ class RcloneCloud:
                 return True
             above += part if above.endswith(":") else f"/{part}"
         return False
+
+
+def _dying_with(parent: int) -> Callable[[], None] | None:
+    """Best effort, Linux only: the system kills the child if `mcc` dies without stopping it.
+    A Mac has nothing like it, and there only the push lock that the child holds protects."""
+    if _LIBC is None:
+        return None
+
+    def tie() -> None:
+        _LIBC.prctl(_PR_SET_PDEATHSIG, signal.SIGKILL)
+        if os.getppid() != parent:
+            os._exit(1)
+
+    return tie
+
+
+@contextmanager
+def _stopped_on_signal(process: subprocess.Popen[bytes]) -> Iterator[None]:
+    """A signal that would end `mcc` first stops the group of its child."""
+
+    def end(number: int, _frame: object) -> None:
+        if process.returncode is None:
+            with suppress(ProcessLookupError, PermissionError):
+                os.killpg(process.pid, signal.SIGKILL)
+        signal.signal(number, signal.SIG_DFL)
+        os.kill(os.getpid(), number)
+
+    taken = []
+    if threading.current_thread() is threading.main_thread():
+        # One that is ignored, as under `nohup`, stays ignored.
+        taken = [n for n in _ENDING if signal.getsignal(n) is signal.SIG_DFL]
+    try:
+        for number in taken:
+            signal.signal(number, end)
+        yield
+    finally:
+        for number in taken:
+            signal.signal(number, signal.SIG_DFL)
 
 
 def _stop(process: subprocess.Popen[bytes]) -> None:

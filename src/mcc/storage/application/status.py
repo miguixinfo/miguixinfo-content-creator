@@ -28,7 +28,7 @@ from mcc.storage.domain.compare import (
 from mcc.storage.domain.exclusions import (
     VOICE_CACHE,
     Reason,
-    holds_secret,
+    SecretScan,
     path_exclusion,
     path_key,
     scans_content,
@@ -67,9 +67,9 @@ class CloudBackend(Protocol):
         """The files of that folder, none below it; None only if it surely is not there."""
         ...
 
-    def upload(self, source: str, folder: str, path: str, versions: str | None) -> None:
-        """Copy the local file `source` to `path`. With no `versions`, only where there is
-        nothing; with it, what is there is kept in that folder before it is replaced."""
+    def upload(self, source: str, folder: str, path: str, versions: str, *, replace: bool) -> None:
+        """Copy the local file `source` to `path`. What is there is kept in `versions` before
+        it is replaced; without `replace`, it is also asked not to replace anything."""
         ...
 
 
@@ -229,14 +229,14 @@ def _add_remote(
 def _hash_remote(cloud: CloudBackend, part: Part, file: RemoteFile, path: str) -> tuple[str, bool]:
     """E06-REQ-02.10: read it, without keeping a copy. Also whether it holds a key."""
     digest, size = hashlib.sha256(), 0
-    kept: list[bytes] | None = [] if scans_content(path, file.size_bytes) else None
+    scan = SecretScan(path) if scans_content(path) else None
     for chunk in cloud.read(part.folder, file.path):
         digest.update(chunk)
         size += len(chunk)
         if size > file.size_bytes:
             break
-        if kept is not None:
-            kept.append(chunk)
+        if scan is not None:
+            scan.feed(chunk)
     if size != file.size_bytes:
         raise CommandError(
             PROVIDER_UNAVAILABLE,
@@ -244,7 +244,7 @@ def _hash_remote(cloud: CloudBackend, part: Part, file: RemoteFile, path: str) -
             "Repite la orden.",
             retryable=True,
         )
-    return digest.hexdigest(), kept is not None and holds_secret(b"".join(kept), path)
+    return digest.hexdigest(), scan is not None and scan.found()
 
 
 def remote_state(cloud: CloudBackend, folder: str, path: str) -> FileState | None:

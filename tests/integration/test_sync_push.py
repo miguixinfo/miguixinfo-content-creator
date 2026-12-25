@@ -2,13 +2,22 @@
 
 import hashlib
 import json
+import os
 import re
+import signal
+import subprocess
+import sys
+import time
+import uuid
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from tests.integration.test_project import create, snapshot, store
+from mcc.storage.adapters.outbound import local_tree
+from mcc.storage.adapters.outbound.local_tree import LocalTree
+from tests.integration.test_project import MCC, create, snapshot, store
 from tests.integration.test_sync_status import KEY, Cloud, cloud, codes, write
 
 __all__ = ["cloud", "store"]
@@ -88,9 +97,9 @@ def test_the_plan_is_the_default_and_writes_nothing(cloud: Cloud) -> None:
     data = document["data"]
     assert data["changed"] is False
     assert document["meta"]["executed"] is False
-    files = {item["path"]: (item["action"], item["size_bytes"]) for item in data["files"]}
+    files = {item["path"]: (item["action"], item["size_bytes"]) for item in data["plan"]["files"]}
     assert files["notes.md"] == ("add", 5)
-    assert data["total_bytes"] == sum(size for _, size in files.values())
+    assert data["plan"]["total_bytes"] == sum(size for _, size in files.values())
     assert codes(document) == ["REMOTE_FOLDER_ABSENT"]
     assert (snapshot(cloud.store), snapshot(cloud.fake.root)) == before
     assert snapshot(cloud.home) == state
@@ -145,7 +154,7 @@ def test_a_first_push_in_the_safe_order_and_then_nothing(cloud: Cloud) -> None:
 
     again = pushed(cloud)
 
-    assert (again["changed"], again["files"]) == (False, [])
+    assert (again["changed"], again["plan"]["files"]) == (False, [])
     assert uploads(cloud) == order
     assert base(cloud)["revision"] == revision
 
@@ -157,7 +166,9 @@ def test_a_replaced_file_stays_in_versions_every_time(cloud: Cloud) -> None:
     for content in ("two", "three"):
         cloud.local("notes.md", content)
         data = pushed(cloud)
-        assert [(f["path"], f["action"]) for f in data["files"]] == [("notes.md", "replace")]
+        assert [(f["path"], f["action"]) for f in data["plan"]["files"]] == [
+            ("notes.md", "replace")
+        ]
         assert re.fullmatch(r"_versions/\d{8}T\d{6}Z-[0-9a-f]{32}", data["versions"])
         kept = cloud.fake.root / BASE / data["versions"] / "projects" / "viajes" / "notes.md"
         assert kept.is_file()
@@ -169,16 +180,27 @@ def test_a_replaced_file_stays_in_versions_every_time(cloud: Cloud) -> None:
 
 def test_the_upload_commands(cloud: Cloud) -> None:
     first_push(cloud)
+    first = [call for call in cloud.fake.calls() if call[0] == "copyto"]
     cloud.local("notes.md", "two")
     data = pushed(cloud)
 
     copies = [call for call in cloud.fake.calls() if call[0] == "copyto"]
-    staged = str(cloud.store / ".mcc" / "outgoing" / "viajes")
     target = "mccdrive:contenido/projects/viajes/notes.md"
-    add = next(call for call in copies if call[-1] == target)
-    assert add == ["copyto", *FLAGS, "--immutable", "--", staged, target]
+    add = next(call for call in first if call[-1] == target)
+    replace = copies[-1]
+    outgoing = cloud.store / ".mcc" / "outgoing"
+    for call in (add, replace):
+        assert re.fullmatch(r"viajes\.[0-9a-f]{32}", Path(call[-2]).name)
+        assert Path(call[-2]).parent == outgoing
+    assert len({call[-2] for call in copies}) == len(copies)
+    backup = add[-4]
+    assert re.fullmatch(
+        r"--backup-dir=mccdrive:contenido/_versions/\d{8}T\d{6}Z-[0-9a-f]{32}/projects/viajes",
+        backup,
+    )
+    assert add == ["copyto", *FLAGS, "--immutable", backup, "--", add[-2], target]
     backup = f"--backup-dir=mccdrive:contenido/{data['versions']}/projects/viajes"
-    assert copies[-1] == ["copyto", *FLAGS, "--ignore-times", backup, "--", staged, target]
+    assert replace == ["copyto", *FLAGS, "--ignore-times", backup, "--", replace[-2], target]
     used = {call[0] for call in cloud.fake.calls()}
     assert used <= {"listremotes", "lsjson", "cat", "copyto"}
     for call in cloud.fake.calls():
@@ -251,7 +273,7 @@ def test_a_log_is_only_replaced_by_its_continuation(cloud: Cloud) -> None:
     assert there(cloud, "spend/202612-h.jsonl").read_bytes() == b"1\n2\n"
     cloud.local("spend/202612-h.jsonl", "1\n")  # shorter: the other side continues it
     data = pushed(cloud)
-    assert data["files"] == []
+    assert data["plan"]["files"] == []
     assert there(cloud, "spend/202612-h.jsonl").read_bytes() == b"1\n2\n"
 
 
@@ -364,6 +386,7 @@ def test_a_backup_that_cannot_be_found_stops_the_replacements(cloud: Cloud) -> N
 
     assert (exit_code, document["error"]["code"]) == (8, "SYNC_VERIFY_FAILED")
     assert pending(document["data"]) == {"a.md": "version_not_kept", "notes.md": "not_attempted"}
+    assert document["data"]["changed"] is True
     assert there(cloud, "notes.md").read_bytes() == b"one"
 
 
@@ -405,7 +428,7 @@ def test_a_file_that_changes_here_while_it_travels(cloud: Cloud) -> None:
     assert (exit_code, document["error"]["code"]) == (5, "REVISION_CONFLICT")
     assert pending(document["data"])[f"{VIDEO}/video.json"] == "held"
     # What travelled was verified: the next time it is a change of this side alone.
-    assert pushed(cloud)["files"][0]["action"] == "replace"
+    assert pushed(cloud)["plan"]["files"][0]["action"] == "replace"
     assert there(cloud, f"{VIDEO}/render.bin").read_bytes() == b"newer"
 
 
@@ -480,7 +503,7 @@ def test_cut_between_the_upload_and_the_base(cloud: Cloud) -> None:
 
     data = pushed(cloud)
 
-    assert (data["changed"], data["files"]) == (False, [])
+    assert (data["changed"], data["plan"]["files"]) == (False, [])
     assert base(cloud)["files"]["notes.md"]["sha256"] == sha(b"two")
     cloud.local("notes.md", "three")
     assert pushed(cloud)["changed"] is True
@@ -495,14 +518,18 @@ def test_cut_between_the_backup_and_the_upload(cloud: Cloud) -> None:
     exit_code, document = push(cloud)
 
     assert (exit_code, document["error"]["code"]) == (8, "PROVIDER_UNAVAILABLE")
-    assert pending(document["data"]) == {"notes.md": "not_attempted"}
+    data = document["data"]
+    kept = f"{data['versions']}/projects/viajes/notes.md"
+    assert data["changed"] is True
+    assert data["pending"] == [{"path": "notes.md", "reason": "attempted_failed", "kept_in": kept}]
+    assert kept in document["error"]["hint"]
     assert not there(cloud, "notes.md").exists()
     assert versions(cloud) == [b"one"]
     cloud.fake.configure(fail={})
 
     data = pushed(cloud)
 
-    assert [(f["path"], f["action"]) for f in data["files"]] == [("notes.md", "add")]
+    assert [(f["path"], f["action"]) for f in data["plan"]["files"]] == [("notes.md", "add")]
     assert there(cloud, "notes.md").read_bytes() == b"two"
     # Once it arrived, a deletion in the cloud is a deletion again.
     assert json.loads((cloud.store / ".mcc/sync/viajes.replacing.json").read_text()) == {}
@@ -579,3 +606,260 @@ def test_the_same_for_a_person(cloud: Cloud) -> None:
     assert "replace notes.md (3 bytes)" in plan
     assert "Subidos 1 de 1" in done
     assert "No hay nada que subir." in none
+
+
+@pytest.mark.parametrize("ignored", [True, False])
+def test_an_add_over_a_file_that_just_appeared_is_a_conflict(cloud: Cloud, ignored: bool) -> None:
+    first_push(cloud)
+    cloud.local("b.md", "mine")
+    cloud.local("c.md", "other")
+    cloud.fake.configure(ignore_immutable=ignored)
+    hook(cloud, "copyto", "b.md", write={str(there(cloud, "b.md")): "THEIRS"})
+
+    exit_code, document = push(cloud)
+
+    assert (exit_code, document["error"]["code"]) == (5, "SYNC_CONFLICT")
+    data = document["data"]
+    assert pending(data) == {"b.md": "cloud_conflict"}
+    assert "b.md" not in base(cloud)["files"]
+    assert "c.md" in data["uploaded"]
+    if ignored:
+        kept = data["pending"][0]["kept_in"]
+        assert kept == f"{data['versions']}/projects/viajes/b.md"
+        assert (cloud.fake.root / BASE / kept).read_bytes() == b"THEIRS"
+    else:
+        assert "kept_in" not in data["pending"][0]
+        assert there(cloud, "b.md").read_bytes() == b"THEIRS"
+
+
+def test_other_bytes_moved_away_by_a_replacement_are_a_conflict(cloud: Cloud) -> None:
+    first_push(cloud)
+    cloud.local("notes.md", "mine")
+    hook(cloud, "copyto", "notes.md", write={str(there(cloud, "notes.md")): "THEIRS"})
+
+    exit_code, document = push(cloud)
+
+    assert (exit_code, document["error"]["code"]) == (5, "SYNC_CONFLICT")
+    assert document["data"]["changed"] is True
+    assert versions(cloud) == [b"THEIRS"]
+    assert base(cloud)["files"]["notes.md"]["sha256"] == sha(b"one")
+
+
+def test_an_add_that_fails_and_leaves_nothing(cloud: Cloud) -> None:
+    first_push(cloud)
+    cloud.local("b.md", "mine")
+    cloud.fake.configure(fail={"upload": {"match": "b.md"}})
+
+    exit_code, document = push(cloud)
+
+    assert (exit_code, document["error"]["code"]) == (8, "PROVIDER_UNAVAILABLE")
+    assert document["data"]["changed"] is False
+    assert document["data"]["pending"] == [{"path": "b.md", "reason": "attempted_failed"}]
+
+
+def test_a_replacement_whose_outcome_cannot_be_looked_at(cloud: Cloud) -> None:
+    first_push(cloud)
+    cloud.local("notes.md", "two")
+    cloud.fake.configure(
+        fail={"upload": {"match": "notes.md"}},
+        hooks=[{"command": "copyto", "match": "notes.md", "write": {}}],
+    )
+    # The cloud stops answering once the upload has been asked for.
+    fake = cloud.fake.folder / "rclone"
+    fake.write_text(
+        fake.read_text("utf-8").replace(
+            "command = args[0]\n",
+            "command = args[0]\n"
+            'if command == "lsjson" and any(h.get("done") for h in config.get("hooks", [])):\n'
+            "    sys.exit(1)\n",
+        ),
+        encoding="utf-8",
+    )
+
+    exit_code, document = push(cloud)
+
+    assert exit_code == 8
+    assert document["data"]["changed"] is True
+    assert pending(document["data"]) == {"notes.md": "attempted_failed"}
+    assert document["data"]["pending"][0]["kept_in"].endswith("/notes.md")
+
+
+def test_a_replacement_note_that_does_not_match_is_not_believed(cloud: Cloud) -> None:
+    first_push(cloud)
+    note = cloud.store / ".mcc" / "sync" / "viajes.replacing.json"
+    write(note, json.dumps({"notes.md": sha(b"something else")}))
+    there(cloud, "notes.md").unlink()
+    cloud.local("notes.md", "two")
+
+    exit_code, document = push(cloud)
+
+    assert (exit_code, document["error"]["code"]) == (5, "SYNC_CONFLICT")
+
+
+def test_a_replacement_note_says_nothing_while_the_cloud_has_the_file(cloud: Cloud) -> None:
+    first_push(cloud)
+    note = cloud.store / ".mcc" / "sync" / "viajes.replacing.json"
+    write(note, json.dumps({"notes.md": sha(b"one")}))
+    cloud.local("notes.md", "two")
+
+    data = pushed(cloud)
+
+    assert [(f["path"], f["action"]) for f in data["plan"]["files"]] == [("notes.md", "replace")]
+
+
+def test_a_plan_does_not_write_the_base_for_what_is_equal(cloud: Cloud) -> None:
+    cloud.connect()
+    cloud.local("notes.md", "same")
+    cloud.remote("notes.md", "same")
+
+    assert push(cloud, execute=False)[0] == 0
+
+    assert not (cloud.store / ".mcc").exists() or not (cloud.store / ".mcc" / "sync").exists()
+
+
+def test_a_file_withheld_for_a_key_is_told_and_holds_its_video(cloud: Cloud) -> None:
+    cloud.connect()
+    cloud.local(f"{VIDEO}/script.md", f"di {KEY}")
+    cloud.local(f"{VIDEO}/video.json", "{}")
+    cloud.local("videos/20261202-otro/video.json", "{}")
+    cloud.local("ajustes.yml", f"token: {KEY}")
+    cloud.local("largo.txt", "word " * (2 * 1024 * 1024) + KEY)
+    withheld = ["ajustes.yml", "largo.txt", f"{VIDEO}/script.md"]
+
+    plan = push(cloud, "--new-folder", execute=False)[1]
+    exit_code, document = push(cloud, "--new-folder")
+
+    assert exit_code == 0
+    for found in (plan, document):
+        assert "SYNC_FILE_WITHHELD" in codes(found)
+        assert found["data"]["withheld"] == withheld
+        assert pending(found["data"]) == {f"{VIDEO}/video.json": "withheld_reference"}
+        assert KEY not in json.dumps(found)
+    assert not there(cloud, f"{VIDEO}/video.json").exists()
+    assert there(cloud, "videos/20261202-otro/video.json").is_file()
+    assert there(cloud, "project.yaml").is_file()
+    for path in withheld:
+        assert not there(cloud, path).exists()
+    text = cloud.mcc("sync", "push", "--project", "viajes", "--human").stdout
+    assert all(path in text for path in withheld)
+    assert KEY not in text
+
+
+def test_only_the_copies_of_this_project_are_cleaned_and_only_by_a_run(cloud: Cloud) -> None:
+    first_push(cloud)
+    outgoing = cloud.store / ".mcc" / "outgoing"
+    mine = write(outgoing / "viajes.cut", "half")
+    other = write(outgoing / "viajes-dos.cut", "half")
+
+    pushed(cloud, execute=False)
+    assert mine.exists()
+    pushed(cloud)
+
+    assert not mine.exists()
+    assert other.exists()
+
+
+def test_a_copy_to_upload_is_never_written_over(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write(tmp_path / "a.md", "first")
+    tree = LocalTree(str(tmp_path))
+    monkeypatch.setattr(local_tree, "uuid4", lambda: uuid.UUID(int=1))
+    staged = tree.stage(("a.md",), "a.md", "viajes")
+    write(tmp_path / "a.md", "second")
+
+    with pytest.raises(FileExistsError):
+        tree.stage(("a.md",), "a.md", "viajes")
+
+    assert Path(staged.source).read_bytes() == b"first"
+
+
+def alive(pid: int) -> bool:
+    try:
+        status = Path(f"/proc/{pid}/stat").read_text()
+    except OSError:
+        return False
+    return status.rpartition(")")[2].split()[0] != "Z"
+
+
+def gone(pid: int) -> bool:
+    deadline = time.monotonic() + 10
+    while alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.02)
+    return not alive(pid)
+
+
+def hung_push(cloud: Cloud, tmp_path: Path, number: int, *, helper: bool) -> tuple[int, list[int]]:
+    """A push stopped by a signal while it uploads; the pids of rclone and of its helper."""
+    told = tmp_path / "pids"
+    hook(cloud, "copyto", "notes.md", hang=str(told), helper=helper)
+    env = {
+        name: value for name, value in os.environ.items() if not name.startswith(("MCC_", "XDG_"))
+    }
+    env |= {"HOME": str(cloud.home), "PATH": cloud.path, "MCC_CONTENT_ROOT": str(cloud.store)}
+    process = subprocess.Popen(
+        [MCC, "sync", "push", "--project", "viajes", "--execute"],
+        cwd=cloud.home,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        deadline = time.monotonic() + 30
+        while not told.exists():
+            assert process.poll() is None and time.monotonic() < deadline
+            time.sleep(0.02)
+        process.send_signal(number)
+        return process.wait(30), json.loads(told.read_text())
+    finally:
+        process.kill()
+
+
+linux = pytest.mark.skipif(sys.platform != "linux", reason="reads /proc and needs prctl")
+
+
+@linux
+@pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGHUP])
+def test_a_signal_that_ends_mcc_stops_rclone_and_what_it_started(
+    cloud: Cloud, tmp_path: Path, number: int
+) -> None:
+    first_push(cloud)
+    cloud.local("notes.md", "two")
+
+    code, pids = hung_push(cloud, tmp_path, number, helper=True)
+
+    assert code == -number
+    assert all(gone(pid) for pid in pids)
+
+
+@linux
+def test_a_killed_mcc_takes_rclone_with_it(cloud: Cloud, tmp_path: Path) -> None:
+    first_push(cloud)
+    cloud.local("notes.md", "two")
+
+    code, pids = hung_push(cloud, tmp_path, signal.SIGKILL, helper=False)
+
+    assert code == -signal.SIGKILL
+    assert gone(pids[0])
+
+
+@linux
+def test_what_is_left_of_a_killed_push_keeps_the_next_one_out(cloud: Cloud, tmp_path: Path) -> None:
+    first_push(cloud)
+    cloud.local("notes.md", "two")
+    _, pids = hung_push(cloud, tmp_path, signal.SIGKILL, helper=True)
+    before = uploads(cloud)
+    try:
+        exit_code, document = push(cloud)
+
+        assert document["error"]["code"] == "WRITE_LOCKED", exit_code
+        assert uploads(cloud) == before
+        assert push(cloud, execute=False)[0] == 0
+    finally:
+        for pid in pids:
+            with suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+
+    assert gone(pids[1])
+    assert pushed(cloud)["uploaded"] == ["notes.md"]
+    assert list((cloud.store / ".mcc" / "outgoing").iterdir()) == []

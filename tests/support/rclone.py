@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 _SCRIPT = """
-import hashlib, json, os, sys
+import hashlib, json, os, subprocess, sys, time
 from pathlib import Path
 
 here = Path(__file__).resolve().parent
@@ -50,6 +50,21 @@ else:
                     Path(file).write_bytes(text.encode("utf-8"))
                 for file in hook.get("remove", []):
                     Path(file).unlink()
+                if "hang" in hook:
+                    # Says who it is, and may leave a helper behind, as a wrapper would.
+                    pids = [os.getpid()]
+                    if hook.get("helper"):
+                        quiet = subprocess.DEVNULL
+                        sleeper = [sys.executable, "-c", "import time; time.sleep(60)"]
+                        helper = subprocess.Popen(
+                            sleeper, stdout=quiet, stderr=quiet, close_fds=False
+                        )
+                        pids.append(helper.pid)
+                    (here / "fake.json").write_text(json.dumps(config), encoding="utf-8")
+                    Path(hook["hang"] + ".part").write_text(json.dumps(pids))
+                    os.replace(hook["hang"] + ".part", hook["hang"])
+                    time.sleep(60)
+                    sys.exit(1)
                 if hook.get("kill"):
                     (here / "fake.json").write_text(json.dumps(config), encoding="utf-8")
                     os.kill(os.getppid(), 9)
@@ -96,7 +111,8 @@ else:
         target = Path(config["remotes"][other]["root"]) / rest
         failure = config.get("fail", {}).get("upload")
         content = source.read_bytes()
-        if target.is_file() and "--immutable" in args and target.read_bytes() != content:
+        immutable = "--immutable" in args and not config.get("ignore_immutable")
+        if target.is_file() and immutable and target.read_bytes() != content:
             fail(1, "immutable file modified")
         for arg in args:
             if arg.startswith("--backup-dir=") and target.is_file():

@@ -738,12 +738,15 @@ Cada clase de `summary.differences` da `files` y `bytes`, del lado que se copiar
 Hoy el puerto es `CloudBackend` (`check_type`, `list_files`, `list_folder`, `read`, `upload`); `pull` llega después.
 
 `mcc sync push --project <proyecto> [--execute] [--new-folder]` sube lo que solo cambió en local; sin `--execute` da el
-plan y no escribe nada. `data`: `unit`, `changed`, `files` (`path`, `action` `add` o `replace`, `size_bytes`),
-`total_bytes`, `uploaded`, `pending` (`path`, `reason`), `kept_originals`, `not_pushed`, `conflicts`, `excluded` y
+plan y no escribe nada. `data`: `unit`, `changed` (algo ha cambiado en la nube, también si la orden falla), `plan`
+(`files` con `path`, `action` `add` o `replace` y `size_bytes`; `total_bytes`), `uploaded`, `pending` (`path`, `reason` y,
+si hay otros bytes guardados, `kept_in`), `withheld`, `kept_originals`, `not_pushed`, `conflicts`, `excluded` y
 `versions`. Con `ok: false`, `data` es el mismo, con sus avisos en `data.warnings`. Los motivos de `pending` son
-`not_attempted`, `held`, `unterminated_line`, `changed_local`, `changed_remote`, `secret_content`, `verify_failed` y
-`version_not_kept`. Fallos: `SYNC_NOT_CONFIGURED`, `SYNC_SECRET_FOUND` y `CONTENT_ROOT_NOT_WRITABLE` (3),
-`SYNC_CONFLICT`, `SYNC_REMOTE_ABSENT` y `REVISION_CONFLICT` (5) y `SYNC_VERIFY_FAILED` (8).
+`not_attempted`, `held`, `withheld_reference`, `unterminated_line`, `changed_local`, `changed_remote`, `secret_content`,
+`attempted_failed`, `cloud_conflict`, `verify_failed` y `version_not_kept`. El aviso `SYNC_FILE_WITHHELD` dice que hay
+archivos que no viajan por parecer llevar una clave. Fallos: `SYNC_NOT_CONFIGURED`, `SYNC_SECRET_FOUND` y
+`CONTENT_ROOT_NOT_WRITABLE` (3), `SYNC_CONFLICT`, `SYNC_REMOTE_ABSENT`, `REVISION_CONFLICT` y `WRITE_LOCKED` (5) y
+`SYNC_VERIFY_FAILED` y `PROVIDER_UNAVAILABLE` (8).
 
 El remoto por proyecto es `<remote>/projects/<project_id>`. Las carpetas `accounts/` y `shared/` se sincronizan como
 una unidad propia con el identificador reservado `_common`. Las versiones reemplazadas van a

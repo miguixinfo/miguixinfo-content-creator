@@ -3,7 +3,8 @@
 Only what changed here alone travels. Before a file is replaced, the cloud is asked again for
 what it has, and rclone keeps that in `_versions/`. Each file is uploaded from a copy whose
 hash and content were just checked, and is written in the base only once the cloud lists it
-with that hash. Nothing is deleted, and no file of a project is ever written here.
+with that hash. Every upload, also an add, says where to keep what it finds at its path.
+Nothing is deleted, and no file of a project is ever written here.
 """
 
 from collections.abc import Callable
@@ -34,13 +35,16 @@ from mcc.storage.application.status import (
     remote_state,
 )
 from mcc.storage.domain.compare import Base, Change, Difference, FileState
-from mcc.storage.domain.exclusions import path_key, shown_path
+from mcc.storage.domain.exclusions import Reason, path_key, shown_path
 
 _CONFLICTS = (Change.CONFLICT, Change.REMOTE_DUPLICATE)
 # The same code of a warning as for the manifests.
 WRITE_NOT_SYNCED = "WRITE_NOT_SYNCED"
 _MANIFEST = "project.yaml"
 _LOGS = ("events/", "spend/")
+_SECRETS = (Reason.SECRET_CONTENT, Reason.SECRET_NAME)
+# The `video.json` of a video with a file left out: it does not hold the rest of the project.
+_WITHHELD = "withheld_reference"
 # Why a file of the plan did not arrive, and what the order says about it, the worst first.
 _FAILURES = (
     (
@@ -49,6 +53,15 @@ _FAILURES = (
             SYNC_VERIFY_FAILED,
             "La nube no tiene lo que se esperaba después de subir. No se da por bueno.",
             "Míralo con `mcc sync status`; lo que había antes está en `_versions/`.",
+        ),
+    ),
+    (
+        ("cloud_conflict",),
+        ErrorInfo(
+            SYNC_CONFLICT,
+            "En la nube había otro archivo donde se iba a subir: es un conflicto.",
+            "Nada se ha perdido: está en su sitio o donde diga `kept_in`. Compáralos antes de "
+            "seguir.",
         ),
     ),
     (
@@ -85,10 +98,14 @@ class Outbox(LocalFiles, Protocol):
     """What `push` writes on this machine: only under `.mcc/` of the store."""
 
     def stage(self, parts: tuple[str, ...], path: str, unit: str) -> Staged:
-        """A copy of that file, hashed and searched for keys. `OSError` if it cannot."""
+        """A new copy of that file, hashed and searched for keys. `OSError` if it cannot."""
         ...
 
-    def discard(self, unit: str) -> None: ...
+    def discard(self, source: str) -> None: ...
+
+    def sweep(self, unit: str) -> None:
+        """Removes the copies that cut runs left; only with the push lock of that unit."""
+        ...
 
     def state(self, parts: tuple[str, ...]) -> FileState | None: ...
 
@@ -148,6 +165,10 @@ class _Run:
         self.pending: dict[str, str] = {}
         self.uploaded: list[str] = []
         self.kept: list[str] = []
+        # Where other bytes are kept, by path; and whether the cloud changed without a success.
+        self.kept_in: dict[str, str] = {}
+        self.altered = False
+        self.withheld = sorted(e.path for e in looked.comparison.excluded if e.reason in _SECRETS)
         self.plan: list[Difference] = []
         for difference in looked.comparison.differences:
             if difference.change is not Change.PUSH:
@@ -174,9 +195,15 @@ class _Run:
                 self._parts(difference.path)
             ):
                 self.pending[difference.path] = "unterminated_line"
+        videos = {_video(path) for path in self.withheld} - {None}
+        for difference in self.plan:
+            video = _video(difference.path)
+            if video in videos and difference.path == f"{video}/video.json":
+                self.pending[difference.path] = _WITHHELD
         if not self.order.execute:
             return self._result()
         try:
+            self.local.sweep(self.order.unit)
             self._record_equal()
             self._copy()
         except (CommandError, OSError) as cause:
@@ -184,7 +211,10 @@ class _Run:
             for difference in self.plan:
                 if difference.path not in self.uploaded:
                     self.pending.setdefault(difference.path, "not_attempted")
-            stopped = ErrorInfo(error.code, error.message, error.hint, error.retryable)
+            hint = error.hint
+            for path, kept in self.kept_in.items():
+                hint += f" La versión anterior de «{printable(shown_path(path))}» está en `{kept}`."
+            stopped = ErrorInfo(error.code, error.message, hint, error.retryable)
             raise self._failed(stopped) from cause
         self._save()
         for reasons, failure in _FAILURES:
@@ -257,10 +287,7 @@ class _Run:
             if self._held(path):
                 self.pending[path] = "held"
                 continue
-            try:
-                reason = self._upload(difference)
-            finally:
-                self.local.discard(self.order.unit)
+            reason = self._upload(difference)
             if reason:
                 self.pending[path] = reason
             # A replacement whose old version cannot be found: nothing else is replaced.
@@ -273,7 +300,7 @@ class _Run:
     def _held(self, path: str) -> bool:
         """A manifest does not travel without what it speaks of (E06-REQ-03.4, 03.5)."""
         if path == _MANIFEST:
-            return bool(self.pending)
+            return any(reason != _WITHHELD for reason in self.pending.values())
         video = _video(path)
         return (
             video is not None
@@ -286,33 +313,25 @@ class _Run:
         path, expected = difference.path, difference.remote
         parts, folder = self._parts(path), self.order.part.folder
         # Only what is rewritten or added to in place needs the turn: a render may take long.
-        written = path.endswith((".yaml", ".json", ".jsonl"))
+        written = path.endswith((".yaml", ".yml", ".json", ".jsonl"))
         try:
             with self.turn() if written else nullcontext():
                 staged = self.local.stage(parts, path, self.order.unit)
         except FileNotFoundError:
             return "changed_local"
-        if staged.secret:
-            return "secret_content"
-        if staged.state != difference.local:
-            return "changed_local"
-        now = remote_state(self.cloud, folder, path)
-        if now != staged.state:
-            if now != expected:
-                return "changed_remote"
-            versions = None
-            if expected is not None:
-                versions = _parent(f"_versions/{self.order.run_id}/{folder}/{path}")
-                if path in self.files:
-                    # Cut between the backup and the upload, its absence is ours.
-                    self.replacing[path] = self.files[path].sha256
-                    self.local.write_replacing(self.order.unit, self.replacing)
-            self.cloud.upload(staged.source, folder, path, versions)
-            if remote_state(self.cloud, folder, path) != staged.state:
-                return "verify_failed"
-            name = path.rsplit("/", 1)[-1]
-            if versions is not None and remote_state(self.cloud, versions, name) != expected:
-                return "version_not_kept"
+        try:
+            if staged.secret:
+                return "secret_content"
+            if staged.state != difference.local:
+                return "changed_local"
+            now = remote_state(self.cloud, folder, path)
+            if now != staged.state:
+                if now != expected:
+                    return "changed_remote"
+                if reason := self._send(staged, path, expected):
+                    return reason
+        finally:
+            self.local.discard(staged.source)
         self.uploaded.append(path)
         self.files[path] = staged.state
         self._save()
@@ -322,6 +341,62 @@ class _Run:
         if not path.endswith(".jsonl") and self.local.state(parts) != staged.state:
             return "changed_local"
         return None
+
+    def _send(self, staged: Staged, path: str, expected: FileState | None) -> str | None:
+        """Upload, and look at what the cloud has at the path and what it moved away.
+
+        Also an add says where to keep what it may find: `--immutable` alone is not trusted.
+        """
+        folder, name = self.order.part.folder, path.rsplit("/", 1)[-1]
+        versions = _parent(f"_versions/{self.order.run_id}/{folder}/{path}")
+        if expected is not None and path in self.files:
+            # Cut between the backup and the upload, its absence is ours.
+            self.replacing[path] = self.files[path].sha256
+            self.local.write_replacing(self.order.unit, self.replacing)
+        try:
+            self.cloud.upload(staged.source, folder, path, versions, replace=expected is not None)
+            arrived = remote_state(self.cloud, folder, path)
+            kept = remote_state(self.cloud, versions, name)
+        except CommandError:
+            if self._after_failure(staged, path, versions, expected):
+                return "cloud_conflict"
+            raise
+        if kept not in (None, expected, staged.state):
+            reason = "cloud_conflict"
+        elif arrived != staged.state:
+            reason = "verify_failed"
+        elif expected is not None and kept is None:
+            reason = "version_not_kept"
+        else:
+            return None
+        self.altered = True
+        if kept is not None:
+            self.kept_in[path] = f"{versions}/{name}"
+        return reason
+
+    def _after_failure(
+        self, staged: Staged, path: str, versions: str, expected: FileState | None
+    ) -> bool:
+        """Notes what a failed upload did to the cloud. True if it failed because someone
+        else's file is there, untouched; otherwise the failure is to be told as it is."""
+        name = path.rsplit("/", 1)[-1]
+        try:
+            now = remote_state(self.cloud, self.order.part.folder, path)
+            kept = remote_state(self.cloud, versions, name)
+        except CommandError:
+            # It cannot be told: it is taken to have changed.
+            self.pending[path] = "attempted_failed"
+            self.altered = True
+            if expected is not None:
+                self.kept_in[path] = f"{versions}/{name}"
+            return False
+        if kept is None and now not in (None, expected, staged.state):
+            return True
+        self.pending[path] = "attempted_failed"
+        self.altered = self.altered or kept is not None or now != expected
+        if kept is not None:
+            self.kept_in[path] = f"{versions}/{name}"
+        return False
 
     def _parts(self, path: str) -> tuple[str, ...]:
         return (*self.order.part.local, *path.split("/"))
@@ -349,17 +424,24 @@ class _Run:
         return {
             "configured": True,
             "unit": self.order.unit,
-            "changed": bool(self.uploaded),
-            "files": files,
-            "total_bytes": sum(d.local.size_bytes for d in self.plan if d.local),
+            "changed": bool(self.uploaded) or self.altered,
+            "plan": {
+                "files": files,
+                "total_bytes": sum(d.local.size_bytes for d in self.plan if d.local),
+            },
             "uploaded": self.uploaded,
-            "pending": [{"path": p, "reason": r} for p, r in sorted(self.pending.items())],
+            "pending": [
+                {"path": p, "reason": r}
+                | ({"kept_in": self.kept_in[p]} if p in self.kept_in else {})
+                for p, r in sorted(self.pending.items())
+            ],
+            "withheld": [shown_path(path) for path in self.withheld],
             "kept_originals": self.kept,
             "not_pushed": others,
             "conflicts": conflicts,
             "excluded": [{"path": e.path, "reason": e.reason.value} for e in comparison.excluded],
             "versions": f"_versions/{self.order.run_id}"
-            if any(d.remote for d in self.plan)
+            if self.kept_in or any(d.remote for d in self.plan)
             else None,
         }
 
@@ -371,6 +453,14 @@ class _Run:
                     "SYNC_LINE_PENDING",
                     "Hay registros que no acaban en fin de línea: no se suben, ni los "
                     "manifiestos que dependen de ellos, hasta que estén enteros.",
+                )
+            )
+        if self.withheld:
+            found.append(
+                WarningInfo(
+                    "SYNC_FILE_WITHHELD",
+                    "Hay archivos que no viajan porque parecen llevar una clave (`data.withheld`), "
+                    "ni el `video.json` de sus vídeos.",
                 )
             )
         if self.kept:
@@ -391,17 +481,17 @@ class _Run:
 
     def _text(self) -> str:
         data = self._data()
+        files, total = data["plan"]["files"], data["plan"]["total_bytes"]
         lines = []
-        if not data["files"]:
+        if not files:
             lines.append("No hay nada que subir.")
         else:
             verb = "Plan (no se copia nada sin `--execute`)"
             if self.order.execute:
-                verb = f"Subidos {len(self.uploaded)} de {len(data['files'])}"
-            lines.append(f"{verb}: {len(data['files'])} archivos, {data['total_bytes']} bytes.")
+                verb = f"Subidos {len(self.uploaded)} de {len(files)}"
+            lines.append(f"{verb}: {len(files)} archivos, {total} bytes.")
         lines += [
-            f"  {f['action']} {printable(f['path'])} ({f['size_bytes']} bytes)"
-            for f in data["files"]
+            f"  {f['action']} {printable(f['path'])} ({f['size_bytes']} bytes)" for f in files
         ]
         for title, key, field in (
             ("Sin subir", "pending", "reason"),
@@ -410,7 +500,13 @@ class _Run:
         ):
             if data[key]:
                 lines.append(f"{title}:")
-                lines += [f"  {printable(shown_path(i['path']))} ({i[field]})" for i in data[key]]
+                for item in data[key]:
+                    kept = item.get("kept_in")
+                    where = f", guardado en {printable(shown_path(kept))}" if kept else ""
+                    lines.append(f"  {printable(shown_path(item['path']))} ({item[field]}{where})")
+        if data["withheld"]:
+            lines.append("No viajan, parecen llevar una clave:")
+            lines += [f"  {printable(path)}" for path in data["withheld"]]
         return "\n".join(lines)
 
     def _result(self) -> CommandResult:

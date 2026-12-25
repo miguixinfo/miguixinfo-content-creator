@@ -38,9 +38,9 @@ from mcc.storage.application.status import (
 from mcc.workspace.api import (
     SyncSettings,
     configured_store,
+    inheritable_store_lock,
     project_hold,
     project_ids,
-    store_lock,
     sync_settings,
 )
 
@@ -107,7 +107,8 @@ def sync_commands(env: Mapping[str, str]) -> typer.Typer:
                 "Conéctalo con `mcc project set-sync`.",
                 details={"project_id": project_id},
             )
-        cloud = RcloneCloud(RcloneTool(env), settings.remote)
+        tool = RcloneTool(env)
+        cloud = RcloneCloud(tool, settings.remote)
         local = LocalTree(settings.store)
         stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
         order = Order(
@@ -119,15 +120,18 @@ def sync_commands(env: Mapping[str, str]) -> typer.Typer:
             new_folder,
             f"{stamp}-{request_id}",
         )
-        # One push of a project at a time on this machine. A plan takes no turn: it writes
-        # nothing, not even a lock.
+        # One push of a project at a time on this machine; rclone inherits the lock, so one
+        # left running after `mcc` was killed still holds it. A plan takes no turn: it
+        # writes nothing, not even a lock.
         lock = (
-            store_lock(project_id, f"sync/{project_id}", timeout=_PUSH_TURN_S)
+            inheritable_store_lock(project_id, f"sync/{project_id}", timeout=_PUSH_TURN_S)
             if execute
             else nullcontext()
         )
         cloud.check_type()
-        with lock:
+        with lock as handle:
+            if handle is not None:
+                tool.inherit(handle)
             # Looked before anything is copied: a failure here must not hide what was.
             notes = _project_notes(project_id, settings, cloud, local)
             result = push(order, cloud, local, lambda: project_hold(project_id))

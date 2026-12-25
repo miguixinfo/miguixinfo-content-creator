@@ -109,6 +109,7 @@ __all__ = [
     "footage_library",
     "health_checks",
     "index_commands",
+    "inheritable_store_lock",
     "note_change",
     "project_commands",
     "project_ids",
@@ -441,9 +442,22 @@ def store_lock(project_id: str, name: str, *, timeout: float) -> AbstractContext
     Asked in the name of a project. Not the turn of the project: a paid call inside it
     takes that one.
     """
+    locks, key = _store_turn(project_id, name, timeout)
+    return locks.hold(key)
+
+
+def inheritable_store_lock(
+    project_id: str, name: str, *, timeout: float
+) -> AbstractContextManager[int]:
+    """As `store_lock`, giving its file for a child process to keep it held."""
+    locks, key = _store_turn(project_id, name, timeout)
+    return locks.hold_open(key)
+
+
+def _store_turn(project_id: str, name: str, timeout: float) -> tuple[FileLocks, str]:
     manifests, settings = _projects().open_project(project_id, writes=True)
     key = f"store-lock:{manifests.root().path('')}:{name}"
-    return FileLocks(_value(settings[STATE_DIR]), timeout).hold(key)
+    return FileLocks(_value(settings[STATE_DIR]), timeout), key
 
 
 def shared_folder(project_id: str, name: str, *, writes: bool) -> str:
