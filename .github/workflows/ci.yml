@@ -35,7 +35,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
       - run: make contracts
 
-  # The compositions of the studio in a real Chrome, with the network blocked.
+  # The compositions of the studio in a real Chrome, with the network blocked, and real renders.
   studio:
     runs-on: ubuntu-latest
     steps:
@@ -46,8 +46,13 @@ jobs:
         with:
           node-version: "22.24.0"
       - run: npm ci --prefix studio
+      # The real renders need ffmpeg and ffprobe.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       # The Chrome of the runner's image: nothing is downloaded.
       - run: make studio
+        env:
+          MCC_CHROME_PATH: /usr/bin/google-chrome
+      - run: make render-tests
         env:
           MCC_CHROME_PATH: /usr/bin/google-chrome
 

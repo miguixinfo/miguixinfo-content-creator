@@ -28,8 +28,8 @@ hooks:
 studio:
 	uv run --locked pytest -m chrome tests/chrome
 
-# Real renders with HyperFrames. They need what `studio` needs and also ffmpeg and ffprobe, so they run
-# on this machine only: the `studio` CI job has no ffmpeg yet (docs/decisions.md, story 4.8).
+# Real renders with HyperFrames. They need what `studio` needs and also ffmpeg and ffprobe.
+# The `studio` CI job runs them too.
 render-tests:
 	uv run --locked pytest -m render tests/render
 
