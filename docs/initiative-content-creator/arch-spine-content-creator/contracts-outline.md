@@ -768,7 +768,8 @@ Con conflictos, `push` y `pull` salen con `SYNC_CONFLICT` (5) y `data.conflicts`
 `mcc sync resolve <ruta> --project <proyecto> [--common] [--keep local|remote] [--plan <plan_id>] [--execute]
 [--source <mensaje>]` resuelve un archivo en conflicto o la carpeta de un vídeo. Sin `--execute` no cambia nada y deja la
 copia de la nube en `MCC_SCRATCH_DIR/sync/`. `RESOLVE_REFUSED` también si la elección devolvería una aprobación o un
-vídeo retirado, o si es `project.yaml` y algún vídeo aún puede retirarlo. `data`: `unit`, `changed`, `path`, `keep`, `plan` (`plan_id` y `files` con
+vídeo retirado o sustituido, si es `project.yaml` y algún vídeo aún puede retirarlo, o si una resolución con el otro
+lado quedó a medias. `AUTHORIZATION_REQUIRED` si permite más o acerca una publicación al envío. `data`: `unit`, `changed`, `path`, `keep`, `plan` (`plan_id` y `files` con
 `path`, `change`, `local` y `remote` —`sha256`, `size_bytes`, `path`— y `fields`), `needs_source`, `history`, `resolved`,
 `kept` y `remaining_conflicts`. Para un registro, `data.lines` (`path`, `missing_local`, `missing_remote`). Fallos:
 `USAGE_ERROR` (2), `PATH_OUTSIDE_PROJECT` y `SYNC_SECRET_FOUND` (3), `RESOLVE_REFUSED`, `REVISION_CONFLICT`,

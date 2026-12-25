@@ -1,11 +1,17 @@
 """INV-6 and `mcc sync resolve`: no choice gives back what was withdrawn on another machine.
 Several machines and the real `send_permission`."""
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
 
+from mcc.storage.domain import choice
 from mcc.workspace.api import Impediment
+from mcc.workspace.application import accounts
+from mcc.workspace.application import send_permission as asking
+from mcc.workspace.application.projects import Projects
+from tests.integration import test_approval as approvals
 from tests.integration import test_send_permission as sending
 from tests.integration import test_video as videos
 from tests.integration.test_sync_conflict_permissions import (
@@ -211,3 +217,123 @@ def test_a_wider_project_does_not_pass_an_archive_that_has_not_travelled(
     sync(fleet.use("tres"), "pull", "--execute")
 
     assert_blocked_everywhere(fleet, video_id)
+
+
+def resolve_unasked(m: Machine, path: str, keep: str, *extra: str) -> tuple[int, dict[str, Any]]:
+    """Like `resolve`, but without the message of the owner."""
+    args = ("sync", "resolve", path, "--project", "uno", "--keep", keep, *extra)
+    exit_code, document = m.run(*args)
+    if exit_code:
+        return exit_code, document
+    return m.run(*args, "--plan", document["data"]["plan"]["plan_id"], "--execute")
+
+
+def test_an_approval_voided_by_a_newer_one_does_not_come_back(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fleet = Fleet(machine, monkeypatch)
+    video_id = shared_video(fleet)
+    two = fleet.use("dos")
+    approvals.render_file(two, "v002.mp4", b"the second render " * 100)
+    render_id = approvals.register(video_id, "v002.mp4")["render"]["render_id"]
+    if videos.read(videos.manifest(two))["status"] != "review":
+        videos.put(two, "review")
+    two.ok(*approvals.approve(video_id, render_id))
+    sync(two, "push", "--execute")
+    one = fleet.use("nube")
+    videos.edit(videos.manifest(one), title="nube")
+    before = cloud_bytes(fleet, f"{FOLDER}/video.json")
+
+    exit_code, document = resolve_unasked(one, FOLDER, "local")
+
+    assert (exit_code, document["error"]["code"]) == (5, "RESOLVE_REFUSED"), document
+    assert cloud_bytes(fleet, f"{FOLDER}/video.json") == before
+    for name in ("dos", "tres"):
+        sync(fleet.use(name), "pull", "--execute")
+        # The control of quality aside, the approval of v001 is not there any more.
+        assert sending.ask(video_id).render_id == render_id, name
+
+
+@pytest.mark.parametrize("case", ["unlinked", "credential"])
+def test_what_another_machine_took_from_the_account_is_not_given_back_unasked(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    fleet = Fleet(machine, monkeypatch)
+    video_id = shared_video(fleet)
+    common = ("--common",) if case == "credential" else ()
+    if case == "unlinked":
+        path, blocker = "project.yaml", Impediment.ACCOUNT_NOT_LINKED
+    else:
+        path, blocker = "accounts/insta/account.yaml", Impediment.CREDENTIAL_INVALID
+    two = fleet.use("dos")
+    if case == "unlinked":
+        sending.project_file(two, lambda p: p.update(accounts=[]))
+    else:
+        sending.account_file(two, lambda a: a.update(credential_status="invalid"))
+    assert blocker in sending.ask(video_id).codes
+    exit_code, document = two.run("sync", "push", "--project", "uno", *common, "--execute")
+    assert exit_code == 0, document
+    one = fleet.use("nube")
+    target = one.folder() / path if case == "unlinked" else one.store / path
+    target.write_text(target.read_text() + "# nube\n")
+
+    exit_code, document = resolve_unasked(one, path, "local", *common)
+
+    assert (exit_code, document["error"]["code"]) == (6, "AUTHORIZATION_REQUIRED"), document
+    three = fleet.use("tres")
+    exit_code, document = three.run("sync", "pull", "--project", "uno", *common, "--execute")
+    assert exit_code == 0, document
+    assert blocker in sending.ask(video_id).codes
+
+
+def recorded(monkeypatch: pytest.MonkeyPatch) -> dict[str, set[str]]:
+    """The fields of `project.yaml` and of an account that `send_permission` reads."""
+    read: dict[str, set[str]] = {"project": set(), "account": set(), "publishing": set()}
+
+    class Recorder(dict[str, Any]):
+        def __init__(self, document: dict[str, Any], seen: set[str]) -> None:
+            super().__init__(document)
+            self.seen = seen
+
+        def __getitem__(self, name: str) -> Any:
+            self.seen.add(name)
+            return super().__getitem__(name)
+
+        def get(self, name: str, default: Any = None) -> Any:
+            self.seen.add(name)
+            return super().get(name, default)
+
+    real_account = accounts.require_account
+    real_snapshot = Projects.snapshot
+
+    def account(manifests: Any, account_id: str) -> dict[str, Any]:
+        document = dict(real_account(manifests, account_id))
+        document["publishing"] = Recorder(document["publishing"], read["publishing"])
+        return Recorder(document, read["account"])
+
+    def snapshot(self: Projects, store: Any, project_id: str) -> Any:
+        found = real_snapshot(self, store, project_id)
+        return replace(found, document=Recorder(found.document, read["project"]))
+
+    monkeypatch.setattr(f"{asking.__name__}.require_account", account)
+    monkeypatch.setattr(Projects, "snapshot", snapshot)
+    return read
+
+
+@pytest.mark.parametrize("approver", ["owner", "standing"])
+def test_the_choice_knows_every_field_that_the_permission_reads(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch, approver: str
+) -> None:
+    """A field that `send_permission` starts to read has to be judged in `permits_more`."""
+    if approver == "owner":
+        video_id, _ = sending.ready(machine)
+    else:
+        video_id = sending.standing(machine)
+    read = recorded(monkeypatch)
+
+    assert sending.ask(video_id).allowed
+
+    assert read["project"] and read["publishing"]
+    assert read["project"] <= choice.PROJECT_READ
+    assert read["account"] <= choice.ACCOUNT_READ
+    assert read["publishing"] <= choice.PUBLISHING_READ

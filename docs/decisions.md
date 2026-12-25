@@ -1421,7 +1421,6 @@ con vídeo dentro, y cómo se ve el blanco a 203 nits en la pantalla del Mac.
     También esperan sus cambios restrictivos (un tope menor); una pausa o una retirada llegan igual por `events/`.
   - Un conflicto en otro archivo (una nota, `account.yaml`) solo deja ese archivo; no retiene `project.yaml`. Las reglas
     de manifiestos retenidos por registros incompletos no cambian.
-  - **Abierto:** `account.yaml` viaja con `--common`, que no mira los conflictos de vídeo de ningún proyecto.
   - Con conflictos, una clave encontrada en otro archivo no cambia el código 5 (E06-REQ-04.1): sale como aviso
     `SYNC_SECRET_FOUND`.
   - `resolve` sin `--keep` solo enseña; `--execute` exige `--keep` y `--plan`. `data.plan.plan_id` sale de la ruta y de
@@ -1438,13 +1437,29 @@ con vídeo dentro, y cómo se ve el blanco a 203 nits en la pantalla del Mac.
     que no conoce o su aprobación ya anulada), ni con `--source`: se aprueba de nuevo (INV-6).
   - `project.yaml` no se resuelve con un vídeo en conflicto (como en `push` y `pull`); tampoco uno que permite más
     mientras algún `video.json` del lado elegido no haya llegado al otro.
-  - «Permite más»: una autorización vigente (cuenta, modo y cada alcance), un tope nuevo o mayor, o estar `active` frente
-    a otro estado; en `account.yaml`, `enabled`, cualquier cambio de `runner`, `max_per_day` (vacío es sin límite) y
-    `stale_after_h` (vacío es 20). `sync.remote` y `location` no cuentan. Una versión descartada que no se puede leer
-    pide `--source`.
+  - **Para el arquitecto (reglas más estrictas que la historia):** ante la duda, `resolve` rechaza o pide `--source`.
+    - Un `video.json` aprobado tampoco se elige si el otro conoce esa aprobación y ya no es la suya, tiene una decisión
+      igual de reciente o posterior que no conoce el elegido, o, sin aprobación, un render final que este no conoce de
+      esa versión o posterior.
+    - «Permite más» en `project.yaml`: una autorización vigente (cuenta, modo, alcance, fecha y origen), quitar una
+      `per_video` a una cuenta que queda con permanente, un tope nuevo o mayor, estar `active` frente a otro estado,
+      asociar una cuenta o cambiar `kind`. `sync.remote` y `location` no cuentan.
+    - En `account.yaml`: `enabled`, cualquier cambio de `runner`, `platform`, `timezone` o `credential_ref`,
+      `max_per_day` (vacío es sin límite), `stale_after_h` (vacío es 20) y un `credential_status` mejor (`invalid` <
+      `unknown` < `valid`).
+    - Los campos que lee `send_permission` están en `choice.PROJECT_READ`, `ACCOUNT_READ` y `PUBLISHING_READ`; un
+      test falla si empieza a leer otro.
+    - Una publicación `scheduled` pide `--source` frente a `draft` o `failed`, o si el otro lado programa otra cosa
+      (fecha, cuenta, render o huella).
+    - Nada bajo `events/` ni `spend/`, se llame como se llame, se resuelve eligiendo.
+    - Una versión descartada que no se puede leer pide `--source`.
+  - **Resolución a medias:** antes del primer reemplazo se anota en `.mcc/sync/<unidad>.resolving.json` (lado y base de
+    cada archivo). Mientras quede algo distinto y la base no se haya movido, esa ruta, lo que contiene y lo que la
+    contiene solo se terminan con el mismo lado. No hay orden para abandonarla: si ya no se puede terminar, se igualan
+    los archivos a mano y se usa `push` o `pull`. La nota es de la máquina: otra no la ve.
   - El evento `sync.conflict_resolved` va al proyecto de la orden: `subject_id` la ruta, `from` las dos huellas, `to` la
     elegida y `reason` las de cada archivo. El autor es `owner` con `--source` y `agent` sin él. Con `--source` obligatorio
-    solo al permitir más, `mcc` no comprueba que la elección venga de Miguel.
+    solo en esos casos, `mcc` no comprueba que la elección venga de Miguel.
   - `resolve` sale con 0 aunque queden otros conflictos, en `data.remaining_conflicts`.
   - No hay transacción entre archivos: un fallo a medias sale distinto de 0 con `data.resolved` y queda anotado. Sin
     comprobar contra un rclone real, como el resto de la historia 6.3.

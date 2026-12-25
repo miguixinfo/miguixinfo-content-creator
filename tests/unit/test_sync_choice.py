@@ -115,3 +115,80 @@ def test_what_brings_back_a_withdrawn_video(
     chosen: dict[str, Any], other: dict[str, Any], expected: bool
 ) -> None:
     assert revives(chosen, other) is expected
+
+
+@pytest.mark.parametrize(
+    ("chosen", "other", "expected"),
+    [
+        (project(accounts=["a"]), project(), ["accounts"]),
+        (project(), project(accounts=["a"]), []),
+        (project(kind="a"), project(kind="b"), ["kind"]),
+        (
+            project(authorizations=[GRANT | {"granted_at": "t2"}]),
+            project(authorizations=[GRANT | {"granted_at": "t1"}]),
+            ["authorizations"],
+        ),
+        (
+            project(authorizations=[GRANT]),
+            project(authorizations=[GRANT, GRANT | {"mode": "per_video"}]),
+            ["authorizations"],
+        ),
+    ],
+)
+def test_what_else_a_project_permits(
+    chosen: dict[str, Any], other: dict[str, Any], expected: list[str]
+) -> None:
+    assert permits_more("project.yaml", chosen, other) == expected
+
+
+@pytest.mark.parametrize(
+    ("chosen", "other", "expected"),
+    [
+        ("unknown", "invalid", ["credential_status"]),
+        ("valid", "unknown", ["credential_status"]),
+        ("invalid", "valid", []),
+    ],
+)
+def test_a_better_credential_permits_more(chosen: str, other: str, expected: list[str]) -> None:
+    one = account() | {"credential_status": chosen}
+    two = account() | {"credential_status": other}
+
+    assert permits_more("account.yaml", one, two) == expected
+
+
+@pytest.mark.parametrize("name", ["platform", "timezone", "credential_ref"])
+def test_another_network_zone_or_credential_is_asked_about(name: str) -> None:
+    assert permits_more("account.yaml", account() | {name: "x"}, account() | {name: "y"}) == [name]
+
+
+def decided(verdict: str, at: str) -> dict[str, str]:
+    return {"decision": verdict, "at": at}
+
+
+def rendered(document: dict[str, Any], *versions: int) -> dict[str, Any]:
+    renders = [{"render_id": f"r{n}", "version": n, "kind": "final"} for n in versions]
+    if document["approval"] is not None:
+        document["approval"]["render_id"] = f"r{versions[-1]}"
+    return document | {"renders": renders}
+
+
+OLD, NEW = "2026-12-01T10:00:00+00:00", "2026-12-02T10:00:00+00:00"
+
+
+def test_a_newer_approval_of_the_other_side_is_not_undone() -> None:
+    old = video("approved", OLD, decided("approved", OLD))
+    new = video("approved", NEW, decided("approved", NEW))
+
+    assert revives(old, new)
+    assert not revives(new, old)
+    # It knew the old one and replaced it.
+    both = video("approved", NEW, decided("approved", OLD), decided("approved", NEW))
+    assert revives(old, both)
+
+
+def test_a_newer_render_of_the_other_side_is_not_undone() -> None:
+    approved = rendered(video("approved", OLD, decided("approved", OLD)), 1)
+    newer = rendered(video("review"), 1, 2)
+
+    assert revives(approved, newer)
+    assert not revives(approved, rendered(video("review"), 1))

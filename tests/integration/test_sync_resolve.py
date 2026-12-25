@@ -626,3 +626,162 @@ def test_a_failure_half_way_says_what_was_copied(cloud: Cloud) -> None:
     assert b"theirs render" in versions(cloud)
     (event,) = [e for e in events(cloud) if e["type"] == "sync.conflict_resolved"]
     assert "renders/v002.mp4" in event["reason"]
+
+
+@pytest.mark.parametrize(
+    ("chosen", "other"),
+    [
+        # `dos` took it off while `nube` moved it.
+        ({"status": "scheduled"}, {"status": "draft", "scheduled_at": None}),
+        ({"status": "scheduled"}, {"status": "failed"}),
+        (
+            {"status": "scheduled", "scheduled_at": "2026-12-28T10:00:00+01:00"},
+            {"status": "scheduled"},
+        ),
+    ],
+)
+@pytest.mark.parametrize("side", ["local", "remote"])
+def test_a_publication_is_not_brought_closer_to_going_out_unasked(
+    cloud: Cloud, side: str, chosen: dict[str, Any], other: dict[str, Any]
+) -> None:
+    cloud.connect()
+    pushed(cloud, "--new-folder")
+    path = f"{VIDEO}/publications/cuenta.json"
+    mine, theirs = (chosen, other) if side == "local" else (other, chosen)
+    differs(cloud, path, publication(cloud, VIDEO, **mine), publication(cloud, VIDEO, **theirs))
+    plan_id = plan(cloud, path)["plan"]["plan_id"]
+    before = snapshot(cloud.store), snapshot(cloud.fake.root)
+    args = (path, "--keep", side, "--plan", plan_id, "--execute")
+
+    exit_code, document = resolve(cloud, *args)
+
+    assert (exit_code, document["error"]["code"]) == (6, "AUTHORIZATION_REQUIRED"), document
+    assert (snapshot(cloud.store), snapshot(cloud.fake.root)) == before
+    assert resolve(cloud, *args, "--source", "msg-7")[0] == 0
+
+
+def test_taking_a_publication_off_needs_no_message(cloud: Cloud) -> None:
+    cloud.connect()
+    pushed(cloud, "--new-folder")
+    path = f"{VIDEO}/publications/cuenta.json"
+    differs(
+        cloud,
+        path,
+        publication(cloud, VIDEO, status="scheduled"),
+        publication(cloud, VIDEO, status="draft", scheduled_at=None),
+    )
+
+    applied(cloud, path, "remote")
+
+
+@pytest.mark.parametrize("keep", ["local", "remote"])
+def test_the_whole_folder_ends_as_the_chosen_side(cloud: Cloud, keep: str) -> None:
+    """Files in conflict, and files that changed or appeared on one side only."""
+    video(cloud)
+    folder = folder_of(cloud)
+    names = [f"{folder}/{name}" for name in ("both.md", "mine.md", "theirs.md", "new.md")]
+    both, mine, theirs, new = names
+    for name in (both, mine, theirs):
+        cloud.local(name, "one")
+    pushed(cloud)
+    differs(cloud, both, "both here", "both there")
+    cloud.local(mine, "changed here")
+    cloud.remote(theirs, "changed there")
+    (cloud.local if keep == "local" else cloud.remote)(new, "added")
+    side = here if keep == "local" else there
+    wanted = {name: side(cloud, name).read_bytes() for name in names}
+    lost = (here, there)[keep == "local"]
+    losing = {lost(cloud, name).read_bytes() for name in names if lost(cloud, name).exists()}
+
+    applied(cloud, folder, keep)
+
+    for name, content in wanted.items():
+        assert here(cloud, name).read_bytes() == there(cloud, name).read_bytes() == content
+    kept = set(versions(cloud) if keep == "local" else local_versions(cloud))
+    assert losing - set(wanted.values()) <= kept
+
+
+def cut_short(cloud: Cloud, keep: str) -> tuple[str, str]:
+    """A resolution of a video folder that stops at `video.json`."""
+    folder = both_changed(cloud)
+    plan_id = plan(cloud, folder)["plan"]["plan_id"]
+    # The cloud is read twice to judge the manifest before it is brought.
+    command, skip = ("copyto", 0) if keep == "local" else ("cat", 2)
+    hook(cloud, command, f"{folder}/video.json", kill=True, skip=skip)
+    args = ("--project", "viajes", "--keep", keep, "--plan", plan_id, "--execute")
+    assert cloud.mcc("sync", "resolve", folder, *args).returncode != 0
+    render = f"{folder}/renders/v002.mp4"
+    assert here(cloud, render).read_bytes() == there(cloud, render).read_bytes()
+    return folder, "remote" if keep == "local" else "local"
+
+
+@pytest.mark.parametrize("keep", ["local", "remote"])
+def test_a_resolution_cut_short_is_not_finished_with_the_other_side(
+    cloud: Cloud, keep: str
+) -> None:
+    folder, opposite = cut_short(cloud, keep)
+
+    refused(cloud, folder, opposite, "RESOLVE_REFUSED")
+
+    _, document = resolve(cloud, folder, "--keep", opposite)
+    assert f"--keep {keep}" in document["error"]["hint"]
+    applied(cloud, folder, keep)
+    for name in ("video.json", "renders/v002.mp4"):
+        path = f"{folder}/{name}"
+        assert here(cloud, path).read_bytes() == there(cloud, path).read_bytes()
+    # Finished: a later conflict of the same folder is chosen freely.
+    differs(cloud, f"{folder}/renders/v002.mp4", "again here", "again there")
+    applied(cloud, folder, opposite)
+
+
+def test_nor_one_file_of_the_folder_cut_short(cloud: Cloud) -> None:
+    folder, opposite = cut_short(cloud, "local")
+    differs(cloud, f"{folder}/notes.md", "here", "there")
+
+    refused(cloud, f"{folder}/notes.md", opposite, "RESOLVE_REFUSED")
+
+
+def test_a_cut_resolution_is_forgotten_once_the_sides_agree(cloud: Cloud) -> None:
+    folder, opposite = cut_short(cloud, "local")
+    path = f"{folder}/video.json"
+    there(cloud, path).write_bytes(here(cloud, path).read_bytes())
+    pushed(cloud)
+    differs(cloud, f"{folder}/renders/v002.mp4", "again here", "again there")
+
+    applied(cloud, folder, opposite)
+
+
+@pytest.mark.parametrize(
+    "name", ["events/x.JSONL", "events/x.txt", "spend/x.JSONL", "spend/202612-h.txt"]
+)
+def test_nothing_of_history_or_spend_is_chosen(cloud: Cloud, name: str) -> None:
+    cloud.connect()
+    pushed(cloud, "--new-folder")
+    differs(cloud, name, "revoked\n", "other\n")
+
+    for keep in ("local", "remote"):
+        refused(cloud, name, keep, "RESOLVE_REFUSED")
+
+
+def test_a_failed_upload_says_where_the_old_copy_went(cloud: Cloud) -> None:
+    conflict(cloud)
+    cloud.fake.configure(fail={"upload": {"match": NOTES}})
+    plan_id = plan(cloud, NOTES)["plan"]["plan_id"]
+
+    exit_code, document = resolve(cloud, NOTES, "--keep", "local", "--plan", plan_id, "--execute")
+
+    assert exit_code == 8, document
+    where = document["data"]["kept"][NOTES]
+    assert (cloud.fake.root / "contenido" / where).read_bytes() == b"theirs"
+
+
+def test_what_arrives_damaged_is_never_a_success(cloud: Cloud) -> None:
+    conflict(cloud)
+    cloud.fake.configure(corrupt=NOTES)
+    plan_id = plan(cloud, NOTES)["plan"]["plan_id"]
+
+    exit_code, document = resolve(cloud, NOTES, "--keep", "local", "--plan", plan_id, "--execute")
+
+    assert (exit_code, document["error"]["code"]) == (8, "SYNC_VERIFY_FAILED"), document
+    assert document["data"]["resolved"] == []
+    assert base(cloud)["files"][NOTES]["sha256"] == sha(b"one")

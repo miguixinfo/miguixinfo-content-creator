@@ -5,7 +5,8 @@ it may be narrower than the one that is chosen.
 """
 
 from collections.abc import Mapping
-from typing import Any
+from datetime import datetime
+from typing import Any, Final
 
 from mcc.shared.domain.secrets import REDACTED, looks_secret
 
@@ -13,6 +14,19 @@ _SENT_STATES = ("publishing", "published", "measured")
 _SENT_LEGACY = ("published", "sent_unknown")
 # What an account without `stale_after_h` uses.
 _STALE_DEFAULT = 20
+# Every field that `send_permission` reads, each judged by `permits_more` or fixed by the
+# schema. A test fails if it starts to read another one.
+PROJECT_READ: Final = frozenset(
+    ("schema_version", "project_id", "kind", "status", "accounts", "authorizations")
+)
+ACCOUNT_READ: Final = frozenset(
+    ("schema_version", "account_id", "platform", "timezone", "credential_status", "publishing")
+)
+PUBLISHING_READ: Final = frozenset(("enabled", "stale_after_h"))
+_CREDENTIAL: Final = {"invalid": 0, "unknown": 1, "valid": 2}
+# Nearer to being sent. A `failed` one does not go out again unless it is scheduled.
+_NEARER: Final = {"draft": 0, "failed": 0, "scheduled": 1}
+_SCHEDULE: Final = ("status", "scheduled_at", "account_id", "render_id", "sha256")
 
 
 def sends(document: Mapping[str, Any]) -> set[tuple[str, str]]:
@@ -34,7 +48,8 @@ def sends(document: Mapping[str, Any]) -> set[tuple[str, str]]:
 
 def revives(chosen: Mapping[str, Any], other: Mapping[str, Any]) -> bool:
     """Whether the chosen `video.json` brings back what the discarded one took back: an
-    archive, a rejection it does not know, or its own approval, since withdrawn."""
+    archive, a rejection it does not know, or an approval that the other one withdrew,
+    replaced, or has something newer than."""
     if other.get("status") == "archived":
         return chosen.get("status") != "archived"
     approval = chosen.get("approval")
@@ -42,12 +57,43 @@ def revives(chosen: Mapping[str, Any], other: Mapping[str, Any]) -> bool:
         return False
     decisions = _decisions(other)
     known = _decisions(chosen)
-    if any(d.get("decision") == "rejected" and d not in known for d in decisions):
+    unknown = [d for d in decisions if d not in known]
+    if any(d.get("decision") == "rejected" for d in unknown):
         return True
-    return other.get("approval") is None and any(
-        d.get("decision") == "approved" and d.get("at") == approval.get("approved_at")
-        for d in decisions
-    )
+    current, at = other.get("approval"), approval.get("approved_at")
+    if current != approval and any(
+        d.get("decision") == "approved" and d.get("at") == at for d in decisions
+    ):
+        return True
+    if any(_not_before(d.get("at"), at) for d in unknown):
+        return True
+    return current is None and _newer_render(chosen, other, approval)
+
+
+def _not_before(one: Any, two: Any) -> bool:
+    """Whether an instant is the other one or later; True if it cannot be told."""
+    try:
+        return datetime.fromisoformat(one) >= datetime.fromisoformat(two)
+    except (TypeError, ValueError):
+        return True
+
+
+def _newer_render(
+    chosen: Mapping[str, Any], other: Mapping[str, Any], approval: Mapping[str, Any]
+) -> bool:
+    """Whether the other one has a final render that the chosen one does not know, of the
+    version of the approved one or later: it would have taken the approval back."""
+    mine = _finals(chosen)
+    version = mine.get(approval.get("render_id"), 0)
+    return any(n >= version for name, n in _finals(other).items() if name not in mine)
+
+
+def _finals(document: Mapping[str, Any]) -> dict[Any, Any]:
+    return {
+        r.get("render_id"): r.get("version", 0)
+        for r in document.get("renders") or []
+        if r.get("kind") == "final"
+    }
 
 
 def _decisions(document: Mapping[str, Any]) -> list[Mapping[str, Any]]:
@@ -69,7 +115,10 @@ def permits_more(
 
 def _project(chosen: Mapping[str, Any], other: Mapping[str, Any]) -> list[str]:
     found = []
-    if not _in_force(chosen) <= _in_force(other):
+    mine, theirs = _in_force(chosen), _in_force(other)
+    # Also dropping one that asks for each video, from an account that keeps a standing one.
+    standing = {e[0] for e in mine if e[1] == "standing"}
+    if not mine <= theirs or any(e[0] in standing and e[1] != "standing" for e in theirs - mine):
         found.append("authorizations")
     caps = _caps(other)
     for key, (daily, monthly) in _caps(chosen).items():
@@ -78,13 +127,25 @@ def _project(chosen: Mapping[str, Any], other: Mapping[str, Any]) -> list[str]:
             break
     if chosen.get("status") == "active" and other.get("status") != "active":
         found.append("status")
+    if not set(chosen.get("accounts") or []) <= set(other.get("accounts") or []):
+        found.append("accounts")
+    # It says where the videos are: with another one they may be read differently.
+    if chosen.get("kind") != other.get("kind"):
+        found.append("kind")
     return found
 
 
-def _in_force(document: Mapping[str, Any]) -> set[tuple[str, str, str]]:
-    """By account, mode and each thing in its scope."""
+def _in_force(document: Mapping[str, Any]) -> set[tuple[str, str, str, str, str]]:
+    """By account, mode, each thing in its scope, and which grant it is: a later one
+    overrides a revocation that the earlier one does not."""
     return {
-        (str(entry.get("account_id")), str(entry.get("mode")), str(item))
+        (
+            str(entry.get("account_id")),
+            str(entry.get("mode")),
+            str(item),
+            str(entry.get("granted_at")),
+            str(entry.get("source")),
+        )
         for entry in document.get("authorizations") or []
         if entry.get("revoked_at") is None
         for item in entry.get("scope") or []
@@ -112,7 +173,30 @@ def _account(chosen: Mapping[str, Any], other: Mapping[str, Any]) -> list[str]:
         found.append("publishing.max_per_day")
     if _limit(new, "stale_after_h", _STALE_DEFAULT) > _limit(old, "stale_after_h", _STALE_DEFAULT):
         found.append("publishing.stale_after_h")
+    if _credential(chosen) > _credential(other):
+        found.append("credential_status")
+    # Which of two is wider cannot be told here: any difference is asked about.
+    found += [
+        name
+        for name in ("platform", "timezone", "credential_ref")
+        if chosen.get(name) != other.get(name)
+    ]
     return found
+
+
+def _credential(document: Mapping[str, Any]) -> int:
+    return _CREDENTIAL.get(str(document.get("credential_status")), _CREDENTIAL["unknown"])
+
+
+def schedules_more(chosen: Mapping[str, Any], other: Mapping[str, Any]) -> list[str]:
+    """What of a publication the chosen version has nearer to being sent than the other one:
+    scheduled where it was not, or scheduled for something else."""
+    if chosen.get("status") != "scheduled":
+        return []
+    status = other.get("status")
+    if _NEARER.get(str(status), 2) == 0:
+        return ["publication.status"]
+    return [f"publication.{n}" for n in _SCHEDULE if chosen.get(n) != other.get(n)]
 
 
 def _limit(publishing: Mapping[str, Any], name: str, default: float) -> float:

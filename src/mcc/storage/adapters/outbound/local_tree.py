@@ -17,7 +17,7 @@ import stat
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 from uuid import uuid4
 
 from mcc.shared.api import add_whole
@@ -115,6 +115,26 @@ class LocalTree:
         if not isinstance(document, dict):
             return {}
         return {p: s for p, s in document.items() if isinstance(s, str)}
+
+    def resolving(self, unit: str) -> Mapping[str, Any] | None:
+        content = bytearray()
+        try:
+            for chunk in self.read((".mcc", "sync", f"{unit}.resolving.json")):
+                content += chunk
+                if len(content) > _BASE_LIMIT:
+                    return None
+            document = json.loads(bytes(content))
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError, RecursionError):
+            return None
+        whole = isinstance(document, dict) and all(
+            isinstance(e, dict)
+            and e.get("keep") in ("local", "remote")
+            and isinstance(e.get("files"), dict)
+            for e in document.values()
+        )
+        return document if whole else None
 
     def stage(self, parts: tuple[str, ...], path: str, unit: str) -> Staged:
         digest, size = hashlib.sha256(), 0
@@ -304,6 +324,9 @@ class LocalTree:
             {"schema_version": 1, "revision": base.revision, "remote": base.remote, "files": files}
         )
         return self._replace(f"{unit}.json", model.model_dump())
+
+    def write_resolving(self, unit: str, resolving: Mapping[str, Any]) -> None:
+        self._replace(f"{unit}.resolving.json", resolving)
 
     def write_replacing(self, unit: str, replacing: dict[str, str]) -> None:
         self._replace(f"{unit}.replacing.json", replacing)

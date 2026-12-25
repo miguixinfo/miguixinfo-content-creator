@@ -3,8 +3,9 @@
 Nothing is chosen here: without `--keep` only the two versions are shown. What is applied is
 what was seen (`--plan`), both sides are looked at again just before, and the discarded bytes
 are in the `_versions/` of their side before the chosen ones take their place. Logs, paid
-voices and originals are never resolved, and nothing is deleted. A plan writes only the
-copies of the cloud under `MCC_SCRATCH_DIR/sync/`.
+voices and originals are never resolved, and nothing is deleted. What is applied is noted
+under `.mcc/` first: cut short, it can only be finished with the same side. A plan writes only
+the copies of the cloud under `MCC_SCRATCH_DIR/sync/`.
 """
 
 import hashlib
@@ -55,6 +56,7 @@ from mcc.storage.domain.choice import (
     missing_lines,
     permits_more,
     revives,
+    schedules_more,
     sends,
 )
 from mcc.storage.domain.compare import Change, Difference, FileState
@@ -74,6 +76,12 @@ class Store(Inbox, Outbox, Protocol):
     def location(self, parts: tuple[str, ...]) -> str:
         """The absolute path of that file."""
         ...
+
+    def resolving(self, unit: str) -> Mapping[str, Any] | None:
+        """The resolutions that were started and not finished; None if they cannot be read."""
+        ...
+
+    def write_resolving(self, unit: str, resolving: Mapping[str, Any]) -> None: ...
 
 
 class Scratch(Protocol):
@@ -212,6 +220,42 @@ class _Run:
         self.synced = True
         self.writes: list[Difference] = []
         self.history_files: list[Difference] = []
+        started = local.resolving(order.unit)
+        if started is None:
+            raise _refused(
+                "No se puede leer qué resoluciones quedaron a medias.",
+                f"Revisa `.mcc/sync/{order.unit}.resolving.json` del almacén.",
+            )
+        self.started = dict(started)
+        # The sides of those that reach this path and are still half done.
+        self.cut = {
+            str(entry["keep"])
+            for where, entry in self.started.items()
+            if (_inside(where, path) or _inside(path, where)) and self._half_done(where, entry)
+        }
+
+    def _half_done(self, where: str, entry: Mapping[str, Any]) -> bool:
+        """While something still differs there and the base of a file of the order has not
+        moved: once both sides agree on it, by whatever means, the base does."""
+        return any(_inside(d.path, where) for d in self.looked.comparison.differences) and any(
+            _sha(self.book.files.get(f)) == sha for f, sha in entry["files"].items()
+        )
+
+    def _start(self) -> None:
+        """Before the first file of the choice is replaced."""
+        entry = {
+            "keep": self.order.keep,
+            "files": {d.path: _sha(self.book.files.get(d.path)) for d in self.writes},
+        }
+        if any(d.path in self.resolved for d in self.writes):
+            return
+        self.started[self.path] = entry
+        self.local.write_resolving(self.order.unit, self.started)
+
+    def _finish(self) -> None:
+        left = {p: e for p, e in self.started.items() if not _inside(p, self.path)}
+        if left != self.started:
+            self.local.write_resolving(self.order.unit, left)
 
     def run(self) -> CommandResult:
         self._resolvable()
@@ -239,6 +283,7 @@ class _Run:
             )
         try:
             self._apply()
+            self._finish()
         except CommandError as error:
             self._note()
             # What was already copied is told: a failure half way is never silent.
@@ -269,7 +314,11 @@ class _Run:
         logs = [
             d
             for d in self.found
-            if d.path.endswith(".jsonl") and (d.change is Change.CONFLICT or not self.folder)
+            if path_key(d.path).startswith(_LOGS)
+            or (
+                path_key(d.path).endswith(".jsonl")
+                and (d.change is Change.CONFLICT or not self.folder)
+            )
         ]
         if logs:
             raise self._logs(logs)
@@ -282,7 +331,7 @@ class _Run:
                     "`video.json` y los renders se resuelven con la carpeta del vídeo entera.",
                     f"Usa `mcc sync resolve {shown_path(video)}`.",
                 )
-        if not any(d.change is Change.CONFLICT for d in self.found):
+        if not self.cut and not any(d.change is Change.CONFLICT for d in self.found):
             raise _refused("Esa ruta no está en conflicto.", _UNIT_HINT)
 
     def _logs(self, logs: list[Difference]) -> CommandError:
@@ -379,6 +428,12 @@ class _Run:
         keep = self.order.keep
         assert keep is not None
         other = "remote" if keep == "local" else "local"
+        if other in self.cut:
+            raise _refused(
+                f"Una resolución con `--keep {other}` quedó a medias: con el otro lado se "
+                "mezclarían las dos versiones.",
+                f"Termínala antes, repitiendo su orden con `--keep {other}`.",
+            )
         for difference in self.found:
             chosen = difference.local if keep == "local" else difference.remote
             if difference.path.endswith(".jsonl"):
@@ -505,6 +560,8 @@ class _Run:
                     "publicarse.",
                     "Compruébalo con `mcc publish reconcile` y elige la que lo tiene.",
                 )
+            if publication:
+                self.needs_source += schedules_more(new_one, old)
             if not publication and revives(new_one, old):
                 raise _refused(
                     "La versión elegida devolvería una aprobación o un vídeo retirado en la "
@@ -549,9 +606,16 @@ class _Run:
                 replacing[path] = self.book.files[path].sha256
                 self.local.write_replacing(self.order.unit, replacing)
             replace = expected is not None
-            self.cloud.upload(staged.source, part.folder, inside, versions, replace=replace)
-            arrived = remote_state(self.cloud, part.folder, inside)
-            kept = remote_state(self.cloud, versions, name)
+            if difference in self.writes:
+                self._start()
+            try:
+                self.cloud.upload(staged.source, part.folder, inside, versions, replace=replace)
+                arrived = remote_state(self.cloud, part.folder, inside)
+                kept = remote_state(self.cloud, versions, name)
+            except CommandError:
+                if replace:
+                    self._may_be_kept(path, versions, name)
+                raise
         finally:
             self.local.discard(staged.source)
         if kept is not None:
@@ -567,6 +631,16 @@ class _Run:
         replacing = dict(self.local.replacing(self.order.unit))
         if replacing.pop(path, None) is not None:
             self.local.write_replacing(self.order.unit, replacing)
+
+    def _may_be_kept(self, path: str, versions: str, name: str) -> None:
+        """After a failed upload the old copy may already be in `_versions/`: it is named,
+        also when the cloud cannot be asked."""
+        try:
+            if remote_state(self.cloud, versions, name) is None:
+                return
+        except CommandError:
+            pass
+        self.kept[path] = f"{versions}/{name}"
 
     def _download(self, difference: Difference) -> None:
         """The cloud wins: the store keeps what it had in its `_versions/`."""
@@ -591,6 +665,8 @@ class _Run:
             parts = self._parts(path)
             kept = ("_versions", self.order.run_id, *parts)
             with self.hooks.turn(path):
+                if difference in self.writes:
+                    self._start()
                 placed = self.local.place(staged.source, parts, difference.local, kept)
         finally:
             self.local.discard(staged.source)
@@ -696,6 +772,11 @@ class _Run:
             warnings=tuple(warnings),
             executed=self.order.execute,
         )
+
+
+def _inside(path: str, where: str) -> bool:
+    """Whether the path is that one or is in it, as a Mac tells them apart."""
+    return f"{path_key(path)}/".startswith(f"{path_key(where)}/")
 
 
 def _sha(state: FileState | None) -> str | None:
