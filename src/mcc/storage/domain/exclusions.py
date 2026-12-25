@@ -36,8 +36,10 @@ class Reason(StrEnum):
     # A second copy of a log. It is not copied, and it has to be looked at.
     CONFLICT_COPY = "conflict_copy"
     RAW = "raw"
-    # These two are found by looking at the file, not at its name.
+    # These three are found by looking at the file, not at its name.
     LINK = "link"
+    # A pipe, a socket or a device: it is never opened.
+    SPECIAL = "special_file"
     SECRET_CONTENT = "secret_content"
 
 

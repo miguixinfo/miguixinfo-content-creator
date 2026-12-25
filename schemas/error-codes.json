@@ -207,6 +207,9 @@
     },
     "SYNC_REMOTE_INVALID": {
       "exit_code": 3
+    },
+    "SYNC_FILE_UNREADABLE": {
+      "exit_code": 3
     }
   }
 }

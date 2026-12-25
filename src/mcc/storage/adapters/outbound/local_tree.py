@@ -1,0 +1,152 @@
+"""The files of the store, read without following any link (E06-REQ-05.2).
+
+Every folder and file is opened relative to the one above with `O_NOFOLLOW`, so that a link
+put there in the meantime is not followed either. Only regular files are read.
+"""
+
+import errno
+import hashlib
+import os
+import stat
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Final
+
+from mcc.storage.adapters.outbound.base_models import SyncBaseModel
+from mcc.storage.application.status import LocalScan
+from mcc.storage.domain.compare import Base, FileState
+from mcc.storage.domain.exclusions import (
+    Reason,
+    holds_secret,
+    path_exclusion,
+    scans_content,
+)
+
+_CHUNK: Final = 1024 * 1024
+_FOLDER: Final = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+# `O_NONBLOCK`: a pipe put where a file was must not hang.
+_FILE: Final = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+_MOVED: Final = (errno.ENOENT, errno.ELOOP, errno.ENOTDIR)
+_BASE_LIMIT: Final = 64 * 1024 * 1024
+
+
+class _Changed(Exception):
+    pass
+
+
+class LocalTree:
+    def __init__(self, store: str) -> None:
+        self._store = store
+
+    def scan(self, folder: tuple[str, ...], prefix: str, *, include_raw: bool) -> LocalScan:
+        found = LocalScan()
+        name = "/".join(folder)
+        try:
+            with self._folder(folder) as handle:
+                self._walk(handle, prefix, include_raw, found)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            # A linked `accounts` or `shared` is left out on both sides. The folder of a
+            # project cannot be: leaving it out would leave the whole cloud copy in.
+            above = [Path(self._store, *folder[: end + 1]) for end in range(len(folder))]
+            if prefix and any(path.is_symlink() for path in above):
+                found.excluded[prefix.rstrip("/")] = Reason.LINK
+            else:
+                found.unreadable.append(prefix.rstrip("/") or name)
+        return found
+
+    def read(self, parts: tuple[str, ...]) -> Iterator[bytes]:
+        with self._folder(parts[:-1]) as folder:
+            handle = os.open(parts[-1], _FILE, dir_fd=folder)
+            try:
+                if stat.S_ISREG(os.fstat(handle).st_mode):
+                    while chunk := os.read(handle, _CHUNK):
+                        yield chunk
+            finally:
+                os.close(handle)
+
+    def base(self, unit: str) -> tuple[Base | None, bool]:
+        content = bytearray()
+        try:
+            for chunk in self.read((".mcc", "sync", f"{unit}.json")):
+                content += chunk
+                if len(content) > _BASE_LIMIT:
+                    return None, True
+            model = SyncBaseModel.model_validate_json(bytes(content))
+            files = {p: FileState(f.sha256, f.size_bytes) for p, f in model.files.items()}
+        except FileNotFoundError:
+            return None, False
+        except (OSError, ValueError):
+            return None, True
+        return Base(model.remote, model.revision, files), False
+
+    @contextmanager
+    def _folder(self, parts: tuple[str, ...]) -> Iterator[int]:
+        handle = os.open(Path(self._store), _FOLDER)
+        try:
+            for part in parts:
+                below = os.open(part, _FOLDER, dir_fd=handle)
+                os.close(handle)
+                handle = below
+            yield handle
+        finally:
+            os.close(handle)
+
+    def _walk(self, folder: int, prefix: str, include_raw: bool, found: LocalScan) -> None:
+        with os.scandir(folder) as entries:
+            names = sorted(entry.name for entry in entries)
+        for name in names:
+            path = prefix + name
+            try:
+                mode = os.stat(name, dir_fd=folder, follow_symlinks=False).st_mode
+                # A folder is judged by what would be inside it: a video's one is a title.
+                judged = f"{path}/_" if stat.S_ISDIR(mode) else path
+                if reason := path_exclusion(judged, include_raw=include_raw):
+                    found.excluded[path] = reason
+                elif stat.S_ISLNK(mode):
+                    found.excluded[path] = Reason.LINK
+                elif stat.S_ISDIR(mode):
+                    below = os.open(name, _FOLDER, dir_fd=folder)
+                    try:
+                        self._walk(below, f"{path}/", include_raw, found)
+                    finally:
+                        os.close(below)
+                elif stat.S_ISREG(mode):
+                    self._file(folder, name, path, found)
+                else:
+                    found.excluded[path] = Reason.SPECIAL
+            except _Changed:
+                found.changed.append(path)
+            except OSError as error:
+                (found.changed if error.errno in _MOVED else found.unreadable).append(path)
+
+    def _file(self, folder: int, name: str, path: str, found: LocalScan) -> None:
+        handle = os.open(name, _FILE, dir_fd=folder)
+        try:
+            before = os.fstat(handle)
+            if not stat.S_ISREG(before.st_mode):
+                raise _Changed
+            digest, size = hashlib.sha256(), 0
+            kept: list[bytes] | None = [] if scans_content(path, before.st_size) else None
+            # No further than one byte past its size: a file that grows does not hold us.
+            while size <= before.st_size and (chunk := os.read(handle, _CHUNK)):
+                digest.update(chunk)
+                size += len(chunk)
+                if kept is not None:
+                    kept.append(chunk)
+            # Also by its name: it may have been swapped for another one.
+            after = os.stat(name, dir_fd=folder, follow_symlinks=False)
+            if size != before.st_size or _marks(before) != _marks(after):
+                raise _Changed
+        finally:
+            os.close(handle)
+        if kept is not None and holds_secret(b"".join(kept), path):
+            found.excluded[path] = Reason.SECRET_CONTENT
+        else:
+            found.files[path] = FileState(digest.hexdigest(), size)
+
+
+def _marks(status: os.stat_result) -> tuple[int, int, int]:
+    return status.st_ino, status.st_size, status.st_mtime_ns

@@ -58,7 +58,7 @@ from mcc.workspace.application.guard import check_work_dirs, work_dir_not_usable
 from mcc.workspace.application.index import VideoIndex
 from mcc.workspace.application.measurements import Measurements, ProjectVideos
 from mcc.workspace.application.permissions import Order, Permissions
-from mcc.workspace.application.profiles import Profiles, ProjectProfile
+from mcc.workspace.application.profiles import Profiles, ProjectProfile, SyncSettings
 from mcc.workspace.application.projects import Projects
 from mcc.workspace.application.send_permission import RenderControl, SendPermissions
 from mcc.workspace.application.status import ProjectChange, ProjectStatus, SendStatus
@@ -117,6 +117,7 @@ __all__ = [
     "store_lock",
     "store_render",
     "sweep_renders",
+    "sync_settings",
     "transition_video",
     "video_approval",
     "video_commands",
@@ -194,6 +195,11 @@ def repository_brain(repository: str) -> TextStore:
 def credentials_mode() -> str:
     """`keychain` or `proxy`, from the settings (AD-10)."""
     return _value(_workspace().settings({})["credentials_mode"])
+
+
+def sync_settings(project_id: str) -> SyncSettings:
+    """What `mcc.storage` needs to know of a project (read only)."""
+    return Profiles(_projects()).sync_settings(project_id)
 
 
 def project_profile(project_id: str) -> ProjectProfile:

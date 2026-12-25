@@ -63,6 +63,7 @@ def create_app() -> typer.Typer:
             "project": workspace.project_commands(),
             "publish": publishing.publish_commands(studio.render_control),
             "script": voice.script_commands(),
+            "sync": storage.sync_commands(os.environ),
             "video": videos,
             "voice": voice.voice_commands(),
         },
@@ -96,6 +97,7 @@ def _doctor(profile: str) -> CommandResult:
         *media.health_checks(process_runner()),
         *voice.health_checks(),
         *studio.health_checks(process_runner(), project_root, os.environ),
+        *storage.health_checks(project_root, os.environ),
     )
     return run_doctor(checks, profile, platform.system())
 
