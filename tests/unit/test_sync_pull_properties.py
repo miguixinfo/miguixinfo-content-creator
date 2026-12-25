@@ -133,6 +133,11 @@ def in_cloud(cloud: FolderCloud, name: str, content: bytes) -> None:
     target.write_bytes(content)
 
 
+def cloud_files(cloud: FolderCloud) -> dict[str, bytes]:
+    top = cloud.root / "projects" / UNIT
+    return {f.relative_to(top).as_posix(): f.read_bytes() for f in top.rglob("*") if f.is_file()}
+
+
 def state(content: bytes) -> FileState:
     return FileState(hashlib.sha256(content).hexdigest(), len(content))
 
@@ -190,28 +195,39 @@ def test_no_line_of_two_machines_is_ever_lost_or_repeated(
 def test_conflicts_never_lose_or_repeat_a_line(
     tmp_path: Path, cloud: FolderCloud, seed: int
 ) -> None:
-    """Both machines also append to a shared file and edit the same manifest."""
+    """Both machines also append to a shared file and edit the same manifest, and each one a
+    note of its own: what is not in conflict is copied all the same."""
     chance = random.Random(seed)
     machines = [Machine(tmp_path / name, name, cloud) for name in ("one", "two")]
     # By machine, the lines it wrote in logs; only it writes them.
     written: dict[str, list[tuple[str, bytes]]] = {m.host: [] for m in machines}
     shared = "metrics/account.jsonl"
-    conflicts = 0
+    conflicts, copied_beside_a_conflict = 0, 0
 
     for step in range(80):
         machine = chance.choice(machines)
-        action = chance.choice(["spend", "events", "shared", "project.yaml", "push", "pull"])
+        action = chance.choice(
+            ["spend", "events", "shared", "note", "project.yaml", "push", "pull"]
+        )
         line = f"{machine.host}-{step}\n".encode()
+        # The project is edited by both only later: from then on its conflict freezes all.
+        if action == "project.yaml" and step < 60:
+            action = "note"
         if action in ("spend", "events", "shared"):
             name = shared if action == "shared" else f"{action}/202612-{machine.host}.jsonl"
             old = machine.path(name).read_bytes() if machine.path(name).exists() else b""
             machine.write(name, old + line)
             if action != "shared":
                 written[machine.host].append((name, line))
+        elif action == "note":
+            machine.write(f"{machine.host}.md", line)
         elif action == "project.yaml":
             machine.write(action, line)
         else:
-            before = machine.files()
+            before, there = machine.files(), cloud_files(cloud)
+            base = machine.local.base(UNIT)[0]
+            known = base.files if base else {}
+            conflicting: list[str] | None = None
             try:
                 if action == "push":
                     machine.push()
@@ -225,8 +241,25 @@ def test_conflicts_never_lose_or_repeat_a_line(
                     assert after == before
                 else:
                     assert error.data is not None
-                    for item in error.data["conflicts"]:
-                        assert after.get(item["path"]) == before.get(item["path"])
+                    conflicting = [item["path"] for item in error.data["conflicts"]]
+                    for path in conflicting:
+                        assert after.get(path) == before.get(path)
+            # Unless the conflict freezes everything, what changed on one side alone arrives.
+            if conflicting is not None and not any(
+                p == "project.yaml" or p.startswith(("events/", "spend/")) for p in conflicting
+            ):
+                source, target = (before, there) if action == "push" else (there, before)
+                arrived = cloud_files(cloud) if action == "push" else machine.files()
+                for name, content in source.items():
+                    was = known.get(name)
+                    unchanged = target.get(name)
+                    if (
+                        name not in conflicting
+                        and was != state(content)
+                        and (None if unchanged is None else state(unchanged)) == was
+                    ):
+                        assert arrived.get(name) == content, (machine.host, action, name)
+                        copied_beside_a_conflict += 1
         for place in machines:
             files = place.files()
             for name, content in files.items():
@@ -234,7 +267,7 @@ def test_conflicts_never_lose_or_repeat_a_line(
                 assert len(set(lines)) == len(lines), (place.host, name)
             for name, mine in written[place.host]:
                 assert files[name].splitlines().count(mine.strip()) == 1, (place.host, name)
-    assert conflicts
+    assert conflicts and copied_beside_a_conflict
 
 
 def test_every_byte_that_was_here_stays_in_place_or_in_versions(tmp_path: Path) -> None:

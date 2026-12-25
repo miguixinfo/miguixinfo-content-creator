@@ -2,10 +2,20 @@
 
 import pytest
 
+from mcc.storage.application.book import video_key, waiting_manifests
 from tests.integration.test_project import snapshot, store
-from tests.integration.test_sync_pull import failed, pulled, synced
-from tests.integration.test_sync_push import VIDEO, base, here, push, pushed, sha, there
-from tests.integration.test_sync_status import Cloud, cloud
+from tests.integration.test_sync_pull import failed, pull, pulled, synced
+from tests.integration.test_sync_push import (
+    VIDEO,
+    base,
+    here,
+    hook,
+    push,
+    pushed,
+    sha,
+    there,
+)
+from tests.integration.test_sync_status import KEY, Cloud, cloud
 
 __all__ = ["cloud", "store"]
 
@@ -41,6 +51,10 @@ def test_push_names_the_conflict_and_copies_the_other_videos(cloud: Cloud, execu
     assert not there(cloud, f"{VIDEO}/renders/v002.mp4").exists()
     assert there(cloud, f"{OTHER}/video.json").exists() is execute
     assert there(cloud, f"{NEW}/video.json").exists() is execute
+    # What waits is not remembered as synchronized.
+    known = base(cloud)["files"]
+    assert f"{VIDEO}/renders/v002.mp4" not in known
+    assert known[f"{VIDEO}/video.json"]["sha256"] == sha(b"{}")
     if not execute:
         assert (snapshot(cloud.fake.root), snapshot(cloud.store)) == before
 
@@ -114,3 +128,33 @@ def test_two_different_projects_without_a_base_copy_nothing(cloud: Cloud) -> Non
     assert failed(cloud, "SYNC_CONFLICT")["downloaded"] == []
     assert not there(cloud, "notes.md").exists()
     assert not here(cloud, "other.md").exists()
+
+
+@pytest.mark.parametrize("direction", ["push", "pull"])
+def test_a_conflict_decides_the_code_also_with_a_key_in_another_file(
+    cloud: Cloud, direction: str
+) -> None:
+    """E06-REQ-04.1: the key is still told, with its own code."""
+    synced(cloud)
+    cloud.local("other.md", "mine")
+    cloud.remote("other.md", "theirs")
+    if direction == "push":
+        # The key appears after the listing: only the copy that is staged holds it.
+        cloud.local("new.md", "n")
+        hook(cloud, "lsjson", "projects/viajes", write={str(here(cloud, "new.md")): KEY})
+        exit_code, document = push(cloud)
+    else:
+        cloud.remote("new.md", KEY)
+        exit_code, document = pull(cloud)
+
+    assert (exit_code, document["error"]["code"]) == (5, "SYNC_CONFLICT"), document
+    assert {"path": "new.md", "reason": "secret_content"} in document["data"]["pending"]
+    assert "SYNC_SECRET_FOUND" in [w["code"] for w in document["data"]["warnings"]]
+
+
+def test_the_folder_of_a_video_is_the_same_in_any_case() -> None:
+    """As a Mac tells folders apart: a conflict in one spelling holds the other."""
+    other = "videos/20261201-Viaje/renders/v002.mp4"
+
+    assert video_key(other) == video_key(f"{VIDEO}/video.json") == VIDEO
+    assert waiting_manifests(["project.yaml"], [other]) == {"project.yaml": "held"}

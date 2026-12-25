@@ -31,6 +31,7 @@ from mcc.storage.application.book import (
     ALL_IN_CONFLICT,
     LINE_UNFINISHED,
     MANIFEST,
+    MANIFEST_WAITS,
     PARTLY_IN_CONFLICT,
     SECRETS,
     WRITE_NOT_SYNCED,
@@ -42,6 +43,7 @@ from mcc.storage.application.book import (
     rank,
     video_key,
     video_of,
+    waiting_manifests,
     withheld_manifests,
 )
 from mcc.storage.application.push import Staged
@@ -238,6 +240,7 @@ class _Run:
         # The permissions, caps, remote or accounts that this changes, by path.
         self.permissions: dict[str, list[str]] = {}
         self.locked_videos: set[str] = set()
+        self.waiting: dict[str, str] = {}
         comparison = looked.comparison
         self.withheld = sorted(e.path for e in comparison.excluded if e.reason in SECRETS)
         self.plan: list[Difference] = []
@@ -279,6 +282,8 @@ class _Run:
         self._refuse()
         local_only = [p for p in self.withheld if p not in self.looked.remote_secrets]
         self.pending |= withheld_manifests([d.path for d in self.plan], local_only)
+        self.waiting = waiting_manifests([d.path for d in self.plan], self.conflicting)
+        self.pending |= self.waiting
         # A key in a file of the cloud: the same outcome as when it is found on arrival.
         self.pending |= dict.fromkeys(self.looked.remote_secrets, "secret_content")
         if not self.order.execute:
@@ -305,6 +310,9 @@ class _Run:
         self._note()
         reasons = {_kind(reason) for reason in self.pending.values()}
         failure = next((found for reason, found in _FAILURES if reason in reasons), None)
+        # With conflicts the code is theirs (E06-REQ-04.1): a key is told as a warning.
+        if self.conflicts and (failure is None or failure.code == SYNC_SECRET_FOUND):
+            failure = PARTLY_IN_CONFLICT
         if self.order.first and MANIFEST not in self.downloaded:
             raise self._failed(_unfinished_first(failure))
         if failure:
@@ -531,6 +539,16 @@ class _Run:
 
     def _warnings(self) -> tuple[WarningInfo, ...]:
         found = warnings(self.looked)
+        if self.waiting and self.pending.get(MANIFEST) == "held":
+            found.append(MANIFEST_WAITS)
+        if self.conflicts and "secret_content" in self.pending.values():
+            found.append(
+                WarningInfo(
+                    "SYNC_SECRET_FOUND",
+                    "Además de los conflictos, algún archivo contiene algo con forma de clave: "
+                    "no se ha copiado. Quita la clave y cámbiala en su servicio.",
+                )
+            )
         if self.permissions:
             found.append(
                 WarningInfo(

@@ -762,7 +762,8 @@ remoto o cuentas, con el aviso `SYNC_PERMISSIONS_CHANGE`. Fallos: los de `push` 
 
 Con conflictos, `push` y `pull` salen con `SYNC_CONFLICT` (5) y `data.conflicts`, con y sin `--execute`; con
 `--execute` copian lo demás salvo los vídeos afectados (`data.set_aside`). Un conflicto en `project.yaml`, `events/` o
-`spend/`, o un nombre repetido en la nube, no deja copiar nada.
+`spend/`, o un nombre repetido en la nube, no deja copiar nada. Con un vídeo en conflicto, `project.yaml` espera
+(`SYNC_MANIFEST_HELD`).
 
 El remoto por proyecto es `<remote>/projects/<project_id>`. Las carpetas `accounts/` y `shared/` se sincronizan como
 una unidad propia con el identificador reservado `_common`. Las versiones reemplazadas van a

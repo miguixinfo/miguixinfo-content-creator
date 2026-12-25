@@ -27,6 +27,8 @@ from mcc.shared.api import (
 from mcc.storage.application.book import (
     ALL_IN_CONFLICT,
     LINE_UNFINISHED,
+    MANIFEST,
+    MANIFEST_WAITS,
     PARTLY_IN_CONFLICT,
     SECRETS,
     WRITE_NOT_SYNCED,
@@ -36,6 +38,7 @@ from mcc.storage.application.book import (
     not_writable,
     rank,
     video_key,
+    waiting_manifests,
     withheld_manifests,
 )
 from mcc.storage.application.report import warnings
@@ -182,6 +185,7 @@ class _Run:
         self.altered = False
         self.withheld = sorted(e.path for e in looked.comparison.excluded if e.reason in SECRETS)
         self.plan: list[Difference] = []
+        self.waiting: dict[str, str] = {}
         self.conflicts = [d for d in looked.comparison.differences if d.change in _CONFLICTS]
         # A video with a file in conflict waits whole (E06-REQ-04.3).
         self.conflicting = [p for d in self.conflicts for p in (d.path, *d.spellings)]
@@ -216,6 +220,8 @@ class _Run:
             ):
                 self.pending[difference.path] = "unterminated_line"
         self.pending |= withheld_manifests([d.path for d in self.plan], self.withheld)
+        self.waiting = waiting_manifests([d.path for d in self.plan], self.conflicting)
+        self.pending |= self.waiting
         if not self.order.execute:
             return self._outcome()
         try:
@@ -234,6 +240,9 @@ class _Run:
             raise self._failed(stopped) from cause
         self.book.save()
         for reasons, failure in _FAILURES:
+            # With conflicts the code is theirs (E06-REQ-04.1): the key is told as a warning.
+            if self.conflicts and failure.code == SYNC_SECRET_FOUND:
+                continue
             if set(reasons) & set(self.pending.values()):
                 raise self._failed(failure)
         return self._outcome()
@@ -446,6 +455,16 @@ class _Run:
 
     def _warnings(self) -> tuple[WarningInfo, ...]:
         found = warnings(self.looked)
+        if self.waiting and self.pending.get(MANIFEST) == "held":
+            found.append(MANIFEST_WAITS)
+        if self.conflicts and "secret_content" in self.pending.values():
+            found.append(
+                WarningInfo(
+                    "SYNC_SECRET_FOUND",
+                    "Además de los conflictos, algún archivo contiene algo con forma de clave: "
+                    "no se ha copiado. Quita la clave y cámbiala en su servicio.",
+                )
+            )
         if "unterminated_line" in self.pending.values():
             found.append(
                 WarningInfo(

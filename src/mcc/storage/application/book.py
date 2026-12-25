@@ -9,6 +9,7 @@ from mcc.shared.api import (
     SYNC_CONFLICT,
     CommandError,
     ErrorInfo,
+    WarningInfo,
 )
 from mcc.storage.application.status import Looked, Part
 from mcc.storage.domain.compare import Base
@@ -29,6 +30,14 @@ LINE_UNFINISHED = ErrorInfo(
     "Espera a que termine lo que los está escribiendo y repite la orden. Si sigue igual, una "
     "línea se quedó cortada: revisa ese archivo.",
     retryable=True,
+)
+
+
+# A project manifest that waits because of a video, told with its own warning.
+MANIFEST_WAITS = WarningInfo(
+    "SYNC_MANIFEST_HELD",
+    "El manifiesto del proyecto (`project.yaml`) espera porque hay un vídeo en conflicto: "
+    "lo que cambie en él, como una pausa levantada, no viaja hasta que se resuelva.",
 )
 
 
@@ -165,6 +174,14 @@ def held(path: str, pending: Mapping[str, str], withheld: Collection[str] = ()) 
         and path == f"{video}/video.json"
         and any(video_of(other) == video for other in pending)
     )
+
+
+def waiting_manifests(plan: Collection[str], conflicting: Collection[str]) -> dict[str, str]:
+    """`project.yaml` does not travel while a video is in conflict: what withdraws the permission
+    to send it may be on the side that stays where it is (INV-6)."""
+    if MANIFEST in plan and any(video_key(path) is not None for path in conflicting):
+        return {MANIFEST: "held"}
+    return {}
 
 
 def withheld_manifests(plan: Collection[str], withheld: Collection[str]) -> dict[str, str]:

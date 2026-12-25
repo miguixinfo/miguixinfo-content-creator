@@ -1416,6 +1416,13 @@ con vídeo dentro, y cómo se ve el blanco a 203 nits en la pantalla del Mac.
   - **Lo congelan todo:** un conflicto en `project.yaml` (con base o sin ella), `events/` o `spend/`, `own_log`,
     `conflict_copy` y un nombre repetido en Drive. **Para la PO:** E06-REQ-04.2 leído a la letra copiaría los vídeos
     limpios con `project.yaml` en conflicto; se elige lo prudente porque lleva permisos y topes.
+  - **Para el arquitecto, que lo confirme:** mientras cualquier vídeo esté en conflicto, los manifiestos del proyecto
+    (`project.yaml`) también esperan (`held`, aviso `SYNC_MANIFEST_HELD`), en `push` y en `pull`. Sin esto, un
+    `project.yaml` reanudado viajaba sin el archivado del vídeo y otra máquina podía enviar un permiso retirado (INV-6).
+    También esperan sus cambios restrictivos (un tope menor); una pausa o una retirada llegan igual por `events/`.
   - Un conflicto en otro archivo (una nota, `account.yaml`) solo deja ese archivo; no retiene `project.yaml`. Las reglas
     de manifiestos retenidos por registros incompletos no cambian.
+  - **Abierto:** `account.yaml` viaja con `--common`, que no mira los conflictos de vídeo de ningún proyecto.
+  - Con conflictos, una clave encontrada en otro archivo no cambia el código 5 (E06-REQ-04.1): sale como aviso
+    `SYNC_SECRET_FOUND`.
   - Hasta la segunda PR no hay orden para resolver: un conflicto se arregla a mano.
