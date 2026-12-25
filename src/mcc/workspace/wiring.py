@@ -73,7 +73,7 @@ from mcc.workspace.application.videos import (
     Videos,
     check_videos,
 )
-from mcc.workspace.domain.approval import Approver, VideoApproval
+from mcc.workspace.domain.approval import Approver, HashedRender, VideoApproval
 from mcc.workspace.domain.config import STATE_DIR, Setting, default_folders
 from mcc.workspace.domain.index import Query
 from mcc.workspace.domain.permissions import (
@@ -484,6 +484,29 @@ def account_publications(account_id: str) -> list[tuple[str, bytes]]:
                 path = manifests.video(project_id, name).path(f"{PUBLICATIONS}/{account_id}.json")
                 found.append((path, content))
     return found
+
+
+def every_publication() -> list[tuple[str, bytes]]:
+    """Every file of every `publications/` of the store, with its path (E05-REQ-05.7).
+
+    Read only. Raises rather than leave one out.
+    """
+    manifests, _ = _projects().open_store(writes=False)
+    found = []
+    for project_id in manifests.project_ids():
+        for name in manifests.video_folders(project_id):
+            for stem in manifests.publication_files(project_id, name):
+                content = manifests.publication(project_id, name, stem)
+                if content is None:
+                    continue
+                path = manifests.video(project_id, name).path(f"{PUBLICATIONS}/{stem}.json")
+                found.append((path, content))
+    return found
+
+
+def render_file(project_id: str, video_id: str, render_id: str) -> HashedRender:
+    """A registered render of a video, hashed at this moment. It is not an approval."""
+    return _approvals().render_file(project_id, video_id, render_id)
 
 
 def publishing_approval(

@@ -1,6 +1,7 @@
 """`mcc publish`."""
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Annotated
 
 import typer
@@ -9,8 +10,36 @@ from mcc.publishing.application.draft import Order
 from mcc.publishing.domain.publication import Draft, Privacy
 from mcc.shared.api import Actor, CommandResult
 
+Video = Annotated[str, typer.Argument(help="Identificador `vid_…` del vídeo.")]
+Project = Annotated[str, typer.Option("--project", help="Proyecto del vídeo.")]
+Account = Annotated[str, typer.Option("--account", help="Cuenta de destino.")]
+By = Annotated[Actor, typer.Option("--actor", help="Quién pide el cambio.")]
+DryRun = Annotated[bool, typer.Option("--dry-run", help="Muestra el cambio sin escribir.")]
 
-def publish_app(draft: Callable[[Order, Draft], CommandResult]) -> typer.Typer:
+
+@dataclass(frozen=True)
+class Operations:
+    draft: Callable[[Order, Draft], CommandResult]
+    # The time with its offset, and where the confirmation for another account came from.
+    schedule: Callable[[Order, str, str | None], CommandResult]
+    unschedule: Callable[[Order], CommandResult]
+    preflight: Callable[[str, str, str], CommandResult]
+
+
+def _order(
+    context: typer.Context,
+    project_id: str,
+    video_id: str,
+    account_id: str,
+    actor: Actor,
+    dry_run: bool,
+) -> Order:
+    request_id = context.find_root().obj
+    assert isinstance(request_id, str)
+    return Order(project_id, video_id, account_id, actor, request_id, dry_run)
+
+
+def publish_app(operations: Operations) -> typer.Typer:
     app = typer.Typer(rich_markup_mode=None, help="Publicaciones de un vídeo.")
 
     @app.callback()
@@ -20,9 +49,9 @@ def publish_app(draft: Callable[[Order, Draft], CommandResult]) -> typer.Typer:
     @app.command("draft")
     def draft_command(
         context: typer.Context,
-        video_id: Annotated[str, typer.Argument(help="Identificador `vid_…` del vídeo.")],
-        project_id: Annotated[str, typer.Option("--project", help="Proyecto del vídeo.")],
-        account_id: Annotated[str, typer.Option("--account", help="Cuenta de destino.")],
+        video_id: Video,
+        project_id: Project,
+        account_id: Account,
         caption: Annotated[str, typer.Option("--caption", help="Texto de la publicación.")],
         title: Annotated[str | None, typer.Option("--title", help="Título.")] = None,
         privacy: Annotated[Privacy | None, typer.Option("--privacy", help="Privacidad.")] = None,
@@ -33,18 +62,50 @@ def publish_app(draft: Callable[[Order, Draft], CommandResult]) -> typer.Typer:
             bool | None,
             typer.Option("--ai-label/--no-ai-label", help="Etiqueta de contenido de IA."),
         ] = None,
-        actor: Annotated[
-            Actor, typer.Option("--actor", help="Quién pide el cambio.")
-        ] = Actor.AGENT,
-        dry_run: Annotated[
-            bool, typer.Option("--dry-run", help="Muestra el cambio sin escribir.")
-        ] = False,
+        actor: By = Actor.AGENT,
+        dry_run: DryRun = False,
     ) -> CommandResult:
         """Guarda el texto y las opciones de un vídeo aprobado para una cuenta."""
-        request_id = context.find_root().obj
-        assert isinstance(request_id, str)
-        order = Order(project_id, video_id, account_id, actor, request_id, dry_run)
+        order = _order(context, project_id, video_id, account_id, actor, dry_run)
         value = None if privacy is None else privacy.value
-        return draft(order, Draft(caption, title, value, ai_label, cover_at_s))
+        return operations.draft(order, Draft(caption, title, value, ai_label, cover_at_s))
+
+    @app.command("schedule")
+    def schedule_command(
+        context: typer.Context,
+        video_id: Video,
+        project_id: Project,
+        account_id: Account,
+        at: Annotated[str, typer.Option("--at", help="Hora con desfase horario.")],
+        source: Annotated[
+            str | None,
+            typer.Option("--source", help="Confirmación de usar el archivo en otra cuenta."),
+        ] = None,
+        actor: By = Actor.AGENT,
+        dry_run: DryRun = False,
+    ) -> CommandResult:
+        """Fija la hora de una publicación que cumple las reglas. No la envía."""
+        order = _order(context, project_id, video_id, account_id, actor, dry_run)
+        return operations.schedule(order, at, source)
+
+    @app.command("unschedule")
+    def unschedule_command(
+        context: typer.Context,
+        video_id: Video,
+        project_id: Project,
+        account_id: Account,
+        actor: By = Actor.AGENT,
+        dry_run: DryRun = False,
+    ) -> CommandResult:
+        """Retira la hora: la publicación vuelve a borrador."""
+        order = _order(context, project_id, video_id, account_id, actor, dry_run)
+        return operations.unschedule(order)
+
+    @app.command("preflight")
+    def preflight_command(
+        video_id: Video, project_id: Project, account_id: Account
+    ) -> CommandResult:
+        """Enseña todo lo que impediría enviar, sin escribir y sin red."""
+        return operations.preflight(project_id, video_id, account_id)
 
     return app

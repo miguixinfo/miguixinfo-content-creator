@@ -5,6 +5,7 @@ bytes that were verified, through a descriptor already open and verified or a ve
 copy, and never by opening the returned `path` again.
 """
 
+from mcc.workspace.application.accounts import require_account_identifier
 from mcc.workspace.application.approvals import NewRender
 from mcc.workspace.application.documents import TextStore
 from mcc.workspace.application.measurements import MeasuredVideo, MetricsFile, ProjectVideos
@@ -13,7 +14,12 @@ from mcc.workspace.application.projects import Written, sync_warnings
 from mcc.workspace.application.send_permission import RenderControl
 from mcc.workspace.application.status import ProjectChange, SendStatus
 from mcc.workspace.application.turns import LineFile, ProjectTurn
-from mcc.workspace.domain.approval import ApprovalRefusal, RenderKind, VideoApproval
+from mcc.workspace.domain.approval import (
+    ApprovalRefusal,
+    HashedRender,
+    RenderKind,
+    VideoApproval,
+)
 from mcc.workspace.domain.permissions import (
     PublishingApproval,
     Refusal,
@@ -32,6 +38,7 @@ from mcc.workspace.wiring import (
     cache_folder,
     can_send,
     credentials_mode,
+    every_publication,
     new_identifier,
     note_change,
     project_ids,
@@ -43,6 +50,7 @@ from mcc.workspace.wiring import (
     publishing_approval,
     read_yaml,
     register_render,
+    render_file,
     repository_brain,
     scratch_folder,
     send_permission,
@@ -62,6 +70,7 @@ __all__ = [
     "ApprovalRefusal",
     "Blocker",
     "DuplicateKey",
+    "HashedRender",
     "Impediment",
     "LineFile",
     "LinkedAccount",
@@ -91,6 +100,7 @@ __all__ = [
     "cache_folder",
     "can_send",
     "credentials_mode",
+    "every_publication",
     "is_credential_ref",
     "is_service_name",
     "new_identifier",
@@ -104,7 +114,9 @@ __all__ = [
     "publishing_approval",
     "read_yaml",
     "register_render",
+    "render_file",
     "repository_brain",
+    "require_account_identifier",
     "scratch_folder",
     "send_permission",
     "shared_folder",

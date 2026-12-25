@@ -209,6 +209,19 @@ class FileManifests:
             raise outside(name)
         return ManifestFolder(Path(self.store) / group / name, self.disk)
 
+    def publication_files(self, project_id: str, folder: str) -> list[str]:
+        """The name, without `.json`, of everything in `publications/`: also the copies that
+        a sync left, which `publication_accounts` does not see."""
+        publications = Path(self.video(project_id, folder).path("")) / PUBLICATIONS
+        if publications.resolve() != publications:
+            raise outside(str(publications))
+        try:
+            return sorted(e.stem for e in publications.iterdir() if e.suffix == ".json")
+        except FileNotFoundError:
+            return []
+        except OSError as error:
+            raise unreadable_file(publications) from error
+
     def video_folders(
         self, project_id: str, unreadable: list[CommandError] | None = None
     ) -> list[str]:

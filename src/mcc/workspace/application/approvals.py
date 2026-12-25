@@ -379,6 +379,21 @@ class Approvals:
         folder, video = find(manifests, project_id, video_id, kind)
         return _Seen(manifests, project, folder, video, manifests.paused())
 
+    def render_file(self, project_id: str, video_id: str, render_id: str) -> rules.HashedRender:
+        """The file of a registered render of that video, hashed now. It says nothing of
+        whether it is approved. Never writes."""
+        require_video_id(video_id)
+        manifests, project = self._project(project_id)
+        folder, video = find(manifests, project_id, video_id, project.document["kind"])
+        for render in video.document["renders"]:
+            if render["render_id"] == render_id:
+                return self.files.digest(folder.path(""), render["path"])
+        raise CommandError(
+            RENDER_NOT_FOUND,
+            "El vídeo no tiene ese render.",
+            "Consulta sus renders con `mcc video show`.",
+        )
+
     def resolve(self, project_id: str, render_id: str) -> CommandResult:
         """The file of a render of this project (INV-13)."""
         if not rules.is_render_id(render_id):

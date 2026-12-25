@@ -34,13 +34,14 @@ from mcc.workspace.api import Impediment, ProjectChange, SendPermission, TextSto
 
 # What stops a draft, by the error it gives, in this order. The rest only stops sending and is
 # answered in `data.blocks`: a paused project or a disabled account may still be drafted.
-class _Stop(NamedTuple):
+class Stop(NamedTuple):
     code: str
-    impediments: tuple[Impediment, ...]
+    # Impediments, or other names of what stands in the way.
+    impediments: tuple[str, ...]
 
 
-_STOPS: tuple[_Stop, ...] = (
-    _Stop(
+STOPS: tuple[Stop, ...] = (
+    Stop(
         MANIFEST_INVALID,
         (
             Impediment.PROJECT_UNREADABLE,
@@ -51,12 +52,12 @@ _STOPS: tuple[_Stop, ...] = (
             Impediment.VIDEO_UNREADABLE,
         ),
     ),
-    _Stop(ACCOUNT_NOT_FOUND, (Impediment.ACCOUNT_NOT_FOUND,)),
-    _Stop(ACCOUNT_NOT_LINKED, (Impediment.ACCOUNT_NOT_LINKED,)),
-    _Stop(PUBLICATION_INVALID, (Impediment.PLATFORM_UNSUPPORTED,)),
-    _Stop(ALREADY_PUBLISHED, (Impediment.ALREADY_PUBLISHED,)),
-    _Stop(RENDER_CHANGED, (Impediment.RENDER_CHANGED,)),
-    _Stop(
+    Stop(ACCOUNT_NOT_FOUND, (Impediment.ACCOUNT_NOT_FOUND,)),
+    Stop(ACCOUNT_NOT_LINKED, (Impediment.ACCOUNT_NOT_LINKED,)),
+    Stop(PUBLICATION_INVALID, (Impediment.PLATFORM_UNSUPPORTED,)),
+    Stop(ALREADY_PUBLISHED, (Impediment.ALREADY_PUBLISHED,)),
+    Stop(RENDER_CHANGED, (Impediment.RENDER_CHANGED,)),
+    Stop(
         INVALID_TRANSITION,
         (
             Impediment.PROJECT_ARCHIVED,
@@ -201,7 +202,7 @@ class Drafting:
         return document
 
     def _require_draftable(self, order: Order, permission: SendPermission) -> None:
-        for stop in _STOPS:
+        for stop in STOPS:
             found = [b for b in permission.impediments if b.code in stop.impediments]
             if found:
                 about = "; ".join(f"{b.code} {b.detail or ''}".strip() for b in found)

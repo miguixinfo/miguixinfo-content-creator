@@ -143,6 +143,9 @@ class SendPermission:
     sha256: str | None = None
     path: str | None = None
     ai_generated: bool | None = None
+    # The zone of the account, only if it exists, and `experiment` of the video, as read.
+    timezone: str | None = None
+    experiment: Mapping[str, Any] | None = None
 
     @property
     def allowed(self) -> bool:

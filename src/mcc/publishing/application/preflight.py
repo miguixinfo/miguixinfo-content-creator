@@ -1,0 +1,154 @@
+"""`mcc publish preflight`: everything that would stop a publication from being sent.
+
+It reads and never writes, and contacts no network (story 5.3, E05-REQ-06.2 and INV-6).
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from mcc.publishing.application.checks import Files, permission_stop, same_file_elsewhere
+from mcc.publishing.application.draft import Codec, Stop
+from mcc.publishing.domain.publication import may_have_gone_out, unfit_text
+from mcc.publishing.domain.rules import Violation
+from mcc.shared.api import (
+    ALREADY_PUBLISHED,
+    DUPLICATE_CONTENT,
+    INVALID_TRANSITION,
+    MANIFEST_INVALID,
+    PROJECT_NOT_FOUND,
+    PUBLICATION_INVALID,
+    PUBLICATION_NOT_FOUND,
+    RENDER_CHANGED,
+    TOOL_MISSING,
+    VIDEO_NOT_FOUND,
+    CommandError,
+    CommandResult,
+)
+from mcc.workspace.api import Impediment, SendPermission, TextStore
+
+_UNREADABLE = "publication_unreadable"
+_MISSING = "publication_not_found"
+_MISMATCH = "publication_mismatch"
+_SENT = "publication_sent"
+_TEXT = "publication_text"
+_RENDER = "publication_render_not_approved"
+_FILE = "publication_file"
+_DUPLICATE = "duplicate_content"
+_UNCONFIRMED = "source_required"
+
+
+@dataclass(frozen=True)
+class Preflight:
+    folder: Callable[[str, str, bool], TextStore]
+    permission: Callable[[str, str, str], SendPermission]
+    files: Files
+    others: Callable[[], list[tuple[str, bytes]]]
+    codec: Codec
+
+    def preflight(self, project_id: str, video_id: str, account_id: str) -> CommandResult:
+        permission = self.permission(project_id, video_id, account_id)
+        found: list[tuple[str, str]] = [
+            (b.code.value, b.detail or "") for b in permission.impediments
+        ]
+        violations: list[Violation] = []
+        publication: dict[str, Any] | None = None
+        try:
+            name = f"{account_id}.json"
+            content = self.folder(project_id, video_id, False).read(name)
+            if content is None:
+                found.append((_MISSING, "no hay publicación para esa cuenta"))
+            else:
+                publication = self.codec.parse(name, content)
+        except CommandError as error:
+            if error.code in (PROJECT_NOT_FOUND, VIDEO_NOT_FOUND):
+                raise
+            found.append((_UNREADABLE, error.message))
+        if publication is not None:
+            violations = self._judge(
+                found, permission, project_id, video_id, account_id, publication
+            )
+        found = list(dict.fromkeys(found))
+        data: dict[str, Any] = {
+            "ready": not found and not violations,
+            "impediments": [{"code": code, "detail": detail} for code, detail in found],
+            "violations": [v.document() for v in violations],
+            "publication": None
+            if publication is None
+            else {
+                k: publication[k]
+                for k in ("publication_id", "status", "scheduled_at", "render_id", "sha256")
+            },
+        }
+        if data["ready"]:
+            return CommandResult(data=data, text="Nada impide enviarla.")
+        codes = [code for code, _ in found] + [v.rule for v in violations]
+        stop = _stop(frozenset(code for code, _ in found))
+        raise CommandError(
+            stop.code,
+            f"No se puede enviar: {', '.join(codes)}.",
+            "Mira `data.impediments` y `data.violations`.",
+            details={"impediments": data["impediments"], "violations": data["violations"]},
+            data=data,
+        )
+
+    def _judge(
+        self,
+        found: list[tuple[str, str]],
+        permission: SendPermission,
+        project_id: str,
+        video_id: str,
+        account_id: str,
+        publication: dict[str, Any],
+    ) -> list[Violation]:
+        if (publication["video_id"], publication["account_id"]) != (video_id, account_id):
+            found.append((_MISMATCH, "el archivo es de otro vídeo o de otra cuenta"))
+            return []
+        if may_have_gone_out(publication):
+            found.append((_SENT, "ya se envió, o pudo enviarse"))
+        if field := unfit_text(publication):
+            found.append((_TEXT, f"`{field}` no se puede usar"))
+        approved = (permission.render_id, permission.sha256)
+        if (publication["render_id"], publication["sha256"]) != approved:
+            found.append((_RENDER, "no está ligada al render aprobado y comprobado"))
+        violations: list[Violation] = []
+        try:
+            violations = self.files.violations(project_id, publication, permission.ai_generated)
+        except CommandError as error:
+            # A missing tool says nothing of the publication.
+            if error.code == TOOL_MISSING:
+                raise
+            found.append((_FILE, error.message))
+        try:
+            others = [self.codec.parse(path, raw) for path, raw in self.others()]
+        except CommandError as error:
+            found.append((_UNREADABLE, error.message))
+            return violations
+        duplicate, unconfirmed = same_file_elsewhere(publication, others, publication["source"])
+        if duplicate is not None:
+            found.append((_DUPLICATE, f"mismo archivo en {duplicate['publication_id']}"))
+        if unconfirmed is not None:
+            found.append((_UNCONFIRMED, f"otra cuenta: {unconfirmed['publication_id']}"))
+        return violations
+
+
+def _stop(codes: frozenset[str]) -> Stop:
+    """One code for the exit status; every impediment is listed apart. The most serious first."""
+    if codes & {_UNREADABLE, _MISMATCH}:
+        return Stop(MANIFEST_INVALID, ())
+    if stop := permission_stop(codes):
+        return stop
+    others = (
+        Stop(ALREADY_PUBLISHED, (_SENT,)),
+        Stop(PUBLICATION_NOT_FOUND, (_MISSING,)),
+        Stop(DUPLICATE_CONTENT, (_DUPLICATE, _UNCONFIRMED)),
+        Stop(RENDER_CHANGED, (_RENDER, _FILE)),
+        Stop(PUBLICATION_INVALID, (_TEXT,)),
+        # What only stops sending.
+        Stop(INVALID_TRANSITION, tuple(Impediment)),
+    )
+    for stop in others:
+        if codes & set(stop.impediments):
+            return stop
+    # Only broken limits.
+    return Stop(PUBLICATION_INVALID, ())

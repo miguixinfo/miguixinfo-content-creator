@@ -115,6 +115,8 @@ class SendPermissions:
             None if verified is None else sha256,
             None if found or verified is None else path,
             None if video is None else video["ai_generated"],
+            _zone(now.account),
+            None if video is None else video["experiment"],
         )
 
     def _read(self, project_id: str, video_id: str, account_id: str) -> _Reading:
@@ -225,6 +227,12 @@ def _account_impediments(account: Mapping[str, Any], account_id: str) -> list[Bl
         (account["platform"] != "instagram", Impediment.PLATFORM_UNSUPPORTED, "platform"),
     )
     return [Blocker(code, f"{field} en {where}") for failed, code, field in checks if failed]
+
+
+def _zone(account: Mapping[str, Any] | None) -> str | None:
+    if account is None or not is_timezone(account["timezone"]):
+        return None
+    return str(account["timezone"])
 
 
 def _passed(control: RenderControl, folder: str, render: Mapping[str, Any]) -> bool:

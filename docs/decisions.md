@@ -965,3 +965,31 @@ largas y contenedores distintos (otra versión de Chrome puede dar otros fotogra
     `remote_handle` (lo decide la historia 5.4); una clave de credencial con caracteres homógrafos o de ancho
     completo pasa el detector; en una máquina recién sincronizada se admite un `events/` vacío; las banderas de
     subdivisión (secuencias de etiquetas) se rechazan en los textos.
+
+- 2026-12-25 — Historia 5.3, entrega (c): reglas de Instagram, `schedule`, `unschedule` y `preflight`. Ninguna llama a
+  una red.
+  - Límites (arquitectura, «Publicación y medición»): 9:16 exacto, de 3 a 90 s, 100.000.000 bytes, pista de sonido,
+    H.264 o HEVC, 2.200 caracteres, 30 etiquetas; el texto vacío también se rechaza (tabla de verificación de la
+    historia). La duración se mide en el contenedor y en la imagen y ninguna puede salirse. Solo se mide un MP4/MOV;
+    lo demás incumple `container`. Los caracteres son puntos de código; una etiqueta es `#` o `＃` seguido de letras,
+    cifras o `_`, y las repetidas cuentan. El archivo se calcula su huella antes y después de medirlo.
+  - **Sin cifra en la historia ni en la arquitectura, no se comprueba (pendiente de la PO):** límite de menciones,
+    frecuencia de imagen, resolución mínima, sonido en silencio y `cover_at_s` más allá de la duración. Tampoco hay
+    separación mínima ni choque de horas entre publicaciones: el límite diario (`max_per_day`) es de la cola (5.4).
+  - **Decisión propia, pendiente de confirmar:** `--at` a más de 366 días se rechaza como fecha mal escrita. Se admite
+    `Z` o `±HH:MM`, con segundos opcionales y sin decimales.
+  - `schedule` para con todo impedimento salvo `store_paused`, `project_paused`, `account_disabled`,
+    `credential_invalid`, `timezone_invalid` y `quality_not_passed`, que solo impiden enviar y salen en `data.blocks`.
+    Las retiradas y la falta de autorización permanente salen con `AUTHORIZATION_REQUIRED` (6).
+  - INV-7: tampoco se programa el archivo que ya está programado en la misma cuenta (AD-14). Se leen todos los `.json`
+    de cada `publications/`, también las copias en conflicto; uno ilegible impide programar.
+  - E05-REQ-05.7: cualquier publicación del mismo archivo en otra cuenta, también un borrador, pide `--source`.
+    Repetir lo ya programado no lo vuelve a pedir; `preflight` de lo programado solo lo señala si la otra cuenta
+    también se programó sin origen.
+  - `unschedule` solo lleva `scheduled` a `draft` (sobre `draft` no hace nada), borra hora, copia de `experiment` y
+    origen, y no pide permiso: retirar solo impide enviar.
+  - `preflight` sale con 0 solo si nada lo impide. Si no, `ok: false` con `data` completo (`impediments`,
+    `violations`) y el código del impedimento más grave; no hay código propio. No señala una hora ya pasada: es la
+    cola quien caduca.
+  - **Para la historia 5.4:** nada de esto usa un cerrojo entre máquinas. La cola tiene que volver a preguntar el
+    permiso, medir el archivo y buscar la misma huella justo antes de enviar.

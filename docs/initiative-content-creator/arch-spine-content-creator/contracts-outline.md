@@ -665,6 +665,13 @@ red puede implementar los dos puertos.
 Errores (historia 5.3, pendientes de confirmar por el arquitecto): `PUBLICATION_INVALID` (salida 3),
 `PUBLICATION_NOT_FOUND` (4), `ALREADY_PUBLISHED` y `DUPLICATE_CONTENT` (5).
 
+- `publish schedule <video_id> --project --account --at [--source]`: `data.changed`, `data.publication`,
+  `data.scheduled_at_local` y `data.blocks`. `publish unschedule`: `data.changed`, `data.publication_id` y `data.status`.
+  Eventos `publication.scheduled` y `publication.unscheduled`.
+- `publish preflight <video_id> --project --account`: `data.ready`, `data.impediments[]` (`code`, `detail`),
+  `data.violations[]` (`rule`, `limit`, `measured`) y `data.publication`; con algo en contra, `ok: false` y los dos
+  listados también en `error.details`.
+
 **Medición (JSONL)**: `publication_id`, `window_day` (2, 7 o 28), `age_days`, `fetched_at`, `views`, `reach`, `likes`,
 `comments`, `shares`, `saves`, `avg_watch_s`, `retention_pct`, `followers`, `missing` (campo y motivo) y `source`
 (de dónde sale; sin ella o sin `fetched_at` la línea no es un hecho, INV-9).
