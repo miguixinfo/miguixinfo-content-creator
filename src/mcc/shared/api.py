@@ -77,6 +77,7 @@ from mcc.shared.domain.errors import (
     SOURCE_FOLDER_INVALID,
     SOURCE_OVERLAPS_STORE,
     SPENDING_BLOCKED,
+    SYNC_FILE_UNREADABLE,
     SYNC_REMOTE_INVALID,
     TAKE_NOT_FOUND,
     TAKE_REJECTED,
@@ -102,6 +103,7 @@ from mcc.shared.domain.secrets import (
     looks_secret_strict,
     shown,
 )
+from mcc.shared.domain.text import printable
 
 __all__ = [
     "ACCOUNT_NOT_FOUND",
@@ -167,6 +169,7 @@ __all__ = [
     "SOURCE_FOLDER_INVALID",
     "SOURCE_OVERLAPS_STORE",
     "SPENDING_BLOCKED",
+    "SYNC_FILE_UNREADABLE",
     "SYNC_REMOTE_INVALID",
     "TAKE_NOT_FOUND",
     "TAKE_REJECTED",
@@ -200,6 +203,7 @@ __all__ = [
     "is_credential_parameter",
     "looks_secret",
     "looks_secret_strict",
+    "printable",
     "rename_if_absent",
     "shown",
 ]

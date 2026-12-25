@@ -1116,3 +1116,48 @@ largas y contenedores distintos (otra versión de Chrome puede dar otros fotogra
   - La relectura pide al sistema que no use su caché (`posix_fadvise` o `F_NOCACHE`); no está garantizado que llegue
     al disco.
   - No comprobado en un Mac: `F_FULLFSYNC`, `F_NOCACHE` y los nombres que solo difieren en mayúsculas.
+
+- 2026-12-25 — Historia 6.2, segunda PR: `mcc sync status`, rclone tras un puerto y `doctor --profile sync` (pendiente de que
+  el arquitecto confirme lo añadido a contracts-outline.md):
+  - **Pendiente: fijar rclone 1.76.1.** Falta `scripts/install_rclone.py` y su llamada desde `make check` y `bootstrap.sh`: las
+    sumas SHA-256 de cada versión no se pueden obtener sin red y no se inventan. rclone se busca en el `PATH` y junto al
+    intérprete (`.venv/bin`); `doctor` pide 1.76.1 o posterior.
+  - **Pendiente: probar con un rclone real.** Los tests usan uno falso sobre carpetas. Sin comprobar contra 1.76.1: la clave
+    `sha256` de `lsjson --hash`, la salida de `listremotes --long` y de `config file`, y el código 3 de una carpeta que no
+    existe. Si la clave fuera otra, cada archivo se leería entero: lento, pero correcto.
+  - rclone solo recibe `version`, `config file`, `listremotes`, `lsjson` y `cat`. Los archivos sin SHA-256 (E06-REQ-02.10) se
+    leen con `cat` y se calcula su huella sin guardarlos en la carpeta de trabajo: `status` no escribe nada en ningún sitio.
+  - Su entorno es una lista cerrada de variables: ni `MCC_*` ni otras `RCLONE_*` (un filtro heredado daría un listado
+    incompleto). Sí `RCLONE_CONFIG` y `RCLONE_CONFIG_PASS`. Su salida de errores no se repite ni se registra.
+  - El tipo `drive` se comprueba al usar el remoto, no en `set-sync`, que sigue sin necesitar rclone.
+  - Una carpeta de la nube que no existe solo se toma por vacía si un listado de su carpeta madre lo confirma, y lleva el
+    aviso `REMOTE_FOLDER_ABSENT`. Cualquier otro fallo es código 8 sin diferencias.
+  - Un archivo que no se puede leer en local es `SYNC_FILE_UNREADABLE` (3) y uno que cambia mientras se lee,
+    `REVISION_CONFLICT` (5): no se da ninguna diferencia.
+  - Una carpeta excluida por su nombre o un enlace salen una vez y no se abren. Tuberías y dispositivos, `special_file`.
+  - El contenido con clave se busca en local y en lo que se lee de la nube. **Para la historia 6.3:** `pull` debe buscarlo
+    en cada texto bajado antes de ponerlo en el proyecto, porque un archivo que solo está en la nube se lista sin leerlo.
+  - `COMMON_NOT_SYNCED` salta si alguna voz está en un solo lado; mirar esto lista también la caché de voz en cada consulta
+    del proyecto. Una voz distinta en cada lado (`kept_both`) no salta.
+  - Las diferencias y después lo excluido salen de `--limit` en `--limit` (200, hasta 1000); `--cursor` es la posición.
+    `data.summary` cuenta siempre el total.
+  - El puerto es `CloudBackend` (`check_type`, `list_files`, `read`): la comparación y la lectura local quedan fuera del
+    adaptador. La historia 6.3 le añade subir y bajar.
+
+- 2026-12-25 — Historia 6.2, tras la revisión independiente:
+  - Los totales dan los bytes del lado que se copiaría (`pull`, la nube) y, en `conflict` y `kept_both`, los dos. Un
+    `remote_duplicate` con archivo local sale en `differs`.
+  - `printable` pasa a `mcc.shared` para todo texto de fuera que lee una persona. `mcc.editing` aún tiene su copia:
+    pendiente de que use la común.
+  - El límite de tiempo de rclone detiene su grupo de procesos y deja de leer aunque alguien conserve la tubería.
+  - Más de 100 carpetas anidadas en el almacén es `SYNC_FILE_UNREADABLE`.
+  - **Lo que la historia 6.3 debe hacer:**
+    - Buscar claves en cada texto bajado antes de ponerlo en su sitio, también en los de `differs`.
+    - Volver a calcular la huella de los dos lados justo antes de cada reemplazo y subir los mismos bytes que se han
+      revisado.
+    - No copiar nada si hay algún `remote_duplicate`.
+    - Parar ante `REMOTE_FOLDER_ABSENT` si ya hay una base; si no la hay, pedir confirmación expresa.
+    - Partir de la comparación completa, no de una página.
+    - Contar con que sigue sin comprobarse contra un rclone real (spike 6.1): el nombre de la clave de la huella, el
+      código 3, el formato de `listremotes`, las carpetas repetidas de Drive, los accesos directos, `trashed_only` y
+      `root_folder_id`, y que renovar el token reescribe la configuración.

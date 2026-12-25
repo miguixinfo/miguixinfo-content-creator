@@ -9,7 +9,12 @@ from mcc.workspace.application.accounts import require_account_identifier
 from mcc.workspace.application.approvals import NewRender
 from mcc.workspace.application.documents import TextStore
 from mcc.workspace.application.measurements import MeasuredVideo, MetricsFile, ProjectVideos
-from mcc.workspace.application.profiles import FootageSite, LinkedAccount, ProjectProfile
+from mcc.workspace.application.profiles import (
+    FootageSite,
+    LinkedAccount,
+    ProjectProfile,
+    SyncSettings,
+)
 from mcc.workspace.application.projects import Written, sync_warnings
 from mcc.workspace.application.send_permission import RenderControl
 from mcc.workspace.application.status import ProjectChange, SendStatus
@@ -38,6 +43,7 @@ from mcc.workspace.wiring import (
     brain_folder,
     cache_folder,
     can_send,
+    configured_store,
     credentials_mode,
     every_publication,
     footage_library,
@@ -62,6 +68,7 @@ from mcc.workspace.wiring import (
     store_lock,
     store_render,
     sweep_renders,
+    sync_settings,
     transition_video,
     video_approval,
     video_folder,
@@ -96,6 +103,7 @@ __all__ = [
     "SpendingLimit",
     "StoredPublication",
     "StoredPublications",
+    "SyncSettings",
     "TextStore",
     "VideoApproval",
     "VideoSheet",
@@ -105,6 +113,7 @@ __all__ = [
     "brain_folder",
     "cache_folder",
     "can_send",
+    "configured_store",
     "credentials_mode",
     "every_publication",
     "footage_library",
@@ -132,6 +141,7 @@ __all__ = [
     "store_lock",
     "store_render",
     "sweep_renders",
+    "sync_settings",
     "sync_warnings",
     "transition_video",
     "video_approval",
