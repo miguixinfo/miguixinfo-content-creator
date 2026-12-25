@@ -509,6 +509,8 @@ posteriores están en
   - No se lee nada si no hay repositorio git o está dentro del almacén. Un enlace, sea `integrations/`, la carpeta o
     el YAML, se deja fuera con aviso. Un `MCC_CONTENT_ROOT` relativo detiene la orden, como en las demás.
   - `mcc.workspace.api` gana `host_role()`.
+  - En una declaración se usa el detector estricto de credenciales: en la duda se rechaza. `terms_url` se mira por
+    partes, entre `/`. Un sitio con una etiqueta larga de letras y cifras tampoco entra.
 
 ## Resultados de spikes
 

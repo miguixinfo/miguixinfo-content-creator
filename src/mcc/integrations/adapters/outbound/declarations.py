@@ -15,8 +15,22 @@ from pydantic import (
 )
 
 from mcc.integrations.domain.declaration import Declaration, Skipped
-from mcc.shared.api import SchemaDocument, has_secret_prefix, looks_secret, shown
-from mcc.workspace.api import is_credential_ref, is_service_name, read_yaml
+from mcc.shared.api import (
+    REDACTED,
+    SchemaDocument,
+    has_secret_prefix,
+    looks_secret,
+    looks_secret_strict,
+    printable,
+)
+from mcc.workspace.api import (
+    CREDENTIAL_REF_PATTERN,
+    NAME_LENGTH,
+    SERVICE_NAME_PATTERN,
+    is_credential_ref,
+    is_service_name,
+    read_yaml,
+)
 
 FOLDER: Final = "integrations"
 FILE: Final = "integration.yaml"
@@ -33,17 +47,21 @@ def _checked(accepts: Callable[[str], bool]) -> AfterValidator:
     return AfterValidator(check)
 
 
-ServiceName = Annotated[str, _checked(is_service_name)]
-CredentialRef = Annotated[str, _checked(is_credential_ref)]
+# The pattern and the length go to the schema; the check adds what they do not say.
+ServiceName = Annotated[
+    str,
+    StringConstraints(max_length=NAME_LENGTH, pattern=SERVICE_NAME_PATTERN),
+    _checked(is_service_name),
+]
+CredentialRef = Annotated[
+    str,
+    StringConstraints(max_length=NAME_LENGTH, pattern=CREDENTIAL_REF_PATTERN),
+    _checked(is_credential_ref),
+]
 # An exact site name: no wildcard, port, path or user, and the last label is never a number,
 # so no IP address either.
-Domain = Annotated[
-    str,
-    StringConstraints(
-        max_length=253,
-        pattern=r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63}|xn--[a-z0-9-]{2,59})$",
-    ),
-]
+_HOST: Final = r"([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63}|xn--[a-z0-9-]{2,59})"
+Domain = Annotated[str, StringConstraints(max_length=253, pattern=rf"^{_HOST}$")]
 Capability = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")]
 
 
@@ -82,7 +100,7 @@ class IntegrationModel(_Strict):
     hosts: list[Literal["cloud", "local"]] = Field(min_length=1)
     enabled_by_default: bool
     license_note: str = Field(min_length=1, max_length=500)
-    terms_url: Annotated[str, StringConstraints(pattern=r"^https://[a-z0-9.-]+(/[^\s?#@]*)?$")]
+    terms_url: Annotated[str, StringConstraints(pattern=rf"^https://{_HOST}(/[^\s?#@]*)?$")]
 
 
 class _Invalid(Exception):
@@ -100,16 +118,29 @@ class IntegrationFolders:
         declarations: list[Declaration] = []
         skipped: list[Skipped] = []
         try:
-            for folder in self._folders(skipped):
-                try:
-                    declarations.append(self._read(folder))
-                except _Invalid as error:
-                    skipped.append(Skipped(_shown_path(folder), str(error)))
+            entries = self._entries(skipped)
         except OSError:
+            entries = []
             skipped.append(Skipped(FOLDER, "no se puede leer la carpeta"))
+        for entry in entries:
+            # Whatever fails in one folder leaves only that one out.
+            try:
+                if entry.is_symlink():
+                    skipped.append(Skipped(_shown_path(entry), "es un enlace: no se lee"))
+                elif not entry.is_dir():
+                    continue
+                elif self._in_store(entry):
+                    skipped.append(Skipped(_shown_path(entry), "está en el almacén: no se lee"))
+                else:
+                    declarations.append(self._read(entry))
+            except _Invalid as error:
+                skipped.append(Skipped(_shown_path(entry), str(error)))
+            except OSError:
+                skipped.append(Skipped(_shown_path(entry), "no se puede leer la carpeta"))
         return declarations, skipped
 
-    def _folders(self, skipped: list[Skipped]) -> Iterator[Path]:
+    def _entries(self, skipped: list[Skipped]) -> list[Path]:
+        """What `integrations/` holds that may be a service, if it can be read at all."""
         base = self._repository / FOLDER
         if not (self._repository / ".git").exists():
             reason = "no estás en un repositorio git: no se lee ninguna integración"
@@ -119,19 +150,9 @@ class IntegrationFolders:
             reason = "es un enlace: no se lee"
         else:
             entries = sorted(base.iterdir()) if base.is_dir() else []
-            for entry in entries:
-                if entry.name.startswith(("_", ".")):
-                    continue
-                if entry.is_symlink():
-                    skipped.append(Skipped(_shown_path(entry), "es un enlace: no se lee"))
-                elif not entry.is_dir():
-                    continue
-                elif self._in_store(entry):
-                    skipped.append(Skipped(_shown_path(entry), "está en el almacén: no se lee"))
-                else:
-                    yield entry
-            return
+            return [entry for entry in entries if not entry.name.startswith(("_", "."))]
         skipped.append(Skipped(FOLDER, reason))
+        return []
 
     def _in_store(self, folder: Path) -> bool:
         store = self._store()
@@ -175,11 +196,11 @@ def _secrets(value: object, path: tuple[str, ...], depth: int = 0) -> Iterator[s
     if depth > 8:
         raise _Invalid(f"`{FILE}` anida demasiado")
     if isinstance(value, str):
-        if has_secret_prefix(value) or looks_secret(value):
+        if _is_key(value, path):
             yield ".".join(path)
     elif isinstance(value, dict):
         for key, child in value.items():
-            name = (*path, shown(str(key)))
+            name = (*path, _said(str(key)))
             yield from _secrets(str(key), name, depth + 1)
             yield from _secrets(child, name, depth + 1)
     elif isinstance(value, list):
@@ -187,10 +208,28 @@ def _secrets(value: object, path: tuple[str, ...], depth: int = 0) -> Iterator[s
             yield from _secrets(child, (*path, str(position)), depth + 1)
 
 
+def _is_key(value: str, path: tuple[str, ...]) -> bool:
+    """In doubt it is one: a manifest has no use for long runs of letters and digits."""
+    # An address is read part by part, or its path of words would be one long run.
+    parts = value.split("/") if path == ("terms_url",) else [value]
+    return (
+        has_secret_prefix(value)
+        or looks_secret(value)
+        or any(looks_secret_strict(part) for part in parts)
+    )
+
+
+def _said(name: str) -> str:
+    """A name read from disk as it can be said back: no key and no control characters."""
+    if has_secret_prefix(name) or looks_secret_strict(name):
+        return REDACTED
+    return printable(name)
+
+
 def _problems(error: ValidationError) -> Iterator[str]:
     said = {"missing": "falta", "extra_forbidden": "sobra"}
     for problem in error.errors(include_input=False, include_url=False):
-        path = [shown(str(part)) for part in problem["loc"]]
+        path = [_said(str(part)) for part in problem["loc"]]
         # The kind of cost that pydantic puts in the middle of the path.
         if path[0] == "cost" and len(path) > 1:
             del path[1]
@@ -202,7 +241,7 @@ def _named(fields: list[str]) -> str:
 
 
 def _shown_path(folder: Path) -> str:
-    return f"{FOLDER}/{shown(folder.name)}"
+    return f"{FOLDER}/{_said(folder.name)}"
 
 
 def integration_schema() -> SchemaDocument:

@@ -306,3 +306,136 @@ def test_a_service_of_another_machine_is_not_available(
 
     assert item["available"] is False
     assert item["reasons"] == ["credential_missing", "wrong_host"]
+
+
+# Built in two pieces, so the scan of the repository does not take it for a key.
+PLAIN_HEX = "9f8e7d6c5b4a3921" + "0fedcba987654321"
+
+
+@pytest.mark.parametrize("call", ["is_dir", "is_file"])
+def test_an_unreadable_folder_does_not_hide_the_later_ones(
+    repo: Path, run: Run, monkeypatch: pytest.MonkeyPatch, call: str
+) -> None:
+    for name in ["aaa", "bbb", "zzz"]:
+        add(repo, name)
+    real = getattr(Path, call)
+
+    def denied(path: Path) -> bool:
+        if "bbb" in path.parts[-2:]:
+            raise PermissionError("denied")
+        return bool(real(path))
+
+    monkeypatch.setattr(Path, call, denied)
+
+    code, document, _ = run()
+
+    assert code == 0
+    assert ids(document) == ["aaa", "zzz"]
+    assert warned(document) == "integrations/bbb: no se puede leer la carpeta"
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"name": PLAIN_HEX},
+        {"license_note": f"usa {PLAIN_HEX} al pedir"},
+        {"domains": [f"{PLAIN_HEX}.ejemplo.com"]},
+        {"terms_url": f"https://ejemplo.com/t/{PLAIN_HEX}"},
+        {PLAIN_HEX: "x"},
+        {"cost": {"kind": "free", PLAIN_HEX: "x"}},
+    ],
+    ids=["name", "license_note", "domain", "terms_url", "key", "nested_key"],
+)
+def test_a_key_without_a_known_prefix_is_refused_and_not_repeated(
+    repo: Path, run: Run, changes: dict[str, Any]
+) -> None:
+    add(repo, text=yaml.safe_dump({**EXAMPLE, **changes}))
+
+    _, document, output = run()
+
+    assert ids(document) == []
+    assert "forma de credencial" in warned(document)
+    assert PLAIN_HEX not in output
+
+
+def test_a_long_path_of_words_in_the_terms_is_not_a_key(repo: Path, run: Run) -> None:
+    add(repo, terms_url="https://cloud.ejemplo.com/terms/service/specific/terms/generation")
+
+    assert ids(run()[1]) == ["ejemplo"]
+
+
+@pytest.mark.parametrize("name", [PLAIN_HEX, KEY], ids=["hex", "prefixed"])
+def test_a_folder_named_as_a_key_is_not_repeated(repo: Path, run: Run, name: str) -> None:
+    add(repo, name, text="a: [")
+
+    _, document, output = run()
+
+    assert "integrations/[oculto]:" in warned(document)
+    assert name not in output
+
+
+def human(capsys: pytest.CaptureFixture[str]) -> str:
+    assert execute(create_app(), ["--human", "integrations", "list"]) == 0
+    return capsys.readouterr().out
+
+
+def test_for_a_person_each_warning_is_said_once(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    add(repo, "rota", text="a: [")
+
+    assert human(capsys).count("integrations/rota") == 1
+
+
+@pytest.mark.parametrize("where", ["folder", "field"])
+def test_no_name_from_disk_writes_a_line_of_its_own(
+    repo: Path, capsys: pytest.CaptureFixture[str], where: str
+) -> None:
+    forged = "x\nfalsa: disponible\x1b[2K"
+    if where == "folder":
+        add(repo, forged, text="a: [")
+    else:
+        add(repo, text=yaml.safe_dump({**EXAMPLE, forged: "x"}))
+
+    output = human(capsys)
+
+    assert "\x1b" not in output
+    assert not any(line.startswith("falsa") for line in output.splitlines())
+    assert r"x\nfalsa" in output
+
+
+def test_a_file_too_big_is_not_read(repo: Path, run: Run) -> None:
+    add(repo, text=yaml.safe_dump(EXAMPLE) + "#" * (64 * 1024))
+
+    _, document, _ = run()
+
+    assert ids(document) == []
+    assert "demasiado grande" in warned(document)
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["https://-", "https://..", "https://10.0.0.1/terms", "https://localhost", "https://a..com"],
+)
+def test_the_terms_are_at_an_exact_site_name(repo: Path, run: Run, url: str) -> None:
+    add(repo, terms_url=url)
+
+    _, document, _ = run()
+
+    assert ids(document) == []
+    assert "`terms_url`" in warned(document)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"id": "Ejemplo"},
+        {"id": "a" * 49},
+        {"credentials": [{"ref": "higgsfield-api", "required": True}]},
+        {"cost": {"kind": "metered", "unit": "US Dollar", "estimate": "per_unit"}},
+        {"terms_url": "https://.."},
+    ],
+)
+def test_the_published_schema_refuses_the_same_names(changes: dict[str, Any]) -> None:
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate({**EXAMPLE, **changes}, load("integration.schema.json"))

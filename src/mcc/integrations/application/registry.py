@@ -45,7 +45,6 @@ def list_integrations(
         state = "no disponible: " + ", ".join(reasons) if reasons else "disponible"
         lines.append(f"{declaration.declared['id']}: {state} (credencial: {status.value})")
     warnings = tuple(WarningInfo(SKIPPED_WARNING, f"{s.path}: {s.reason}") for s in skipped)
-    lines += [f"Aviso: {warning.message}" for warning in warnings]
     return CommandResult(
         data={"items": items, "next_cursor": None},
         text="\n".join(lines) or "No hay integraciones.",
