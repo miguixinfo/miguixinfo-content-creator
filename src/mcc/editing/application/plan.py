@@ -5,7 +5,7 @@ Neither the folder of the source nor the place where a clip was filmed is ever s
 """
 
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import asdict, dataclass
 from typing import Any, Protocol
@@ -41,6 +41,10 @@ UNSUPPORTED_NAME = "unsupported_name"
 NO_VIDEO = "no_video"
 
 
+# Device, file number, size and times of change of a file.
+Stamp = tuple[int, int, int, int, int]
+
+
 @dataclass(frozen=True)
 class Candidate:
     """A file that may be a video. `descriptor` is open to read, only for this step."""
@@ -48,6 +52,7 @@ class Candidate:
     path: str
     size_bytes: int
     descriptor: int
+    stamp: Stamp
 
 
 @dataclass(frozen=True)
@@ -65,6 +70,24 @@ class SourceFolder(Protocol):
 
     def walk(self) -> Iterator[Candidate | LeftOut]: ...
 
+    def open(self, path: str) -> AbstractContextManager[int]: ...
+
+    def stamp(self, descriptor: int) -> Stamp: ...
+
+    def digest(self, descriptor: int) -> tuple[str, int]:
+        """SHA-256 and length of the whole file, from its start."""
+        ...
+
+
+@dataclass(frozen=True)
+class Scan:
+    """What a folder holds; `stamps` is each video as it was when it was inspected."""
+
+    batch_id: str
+    found: list[Found]
+    skipped: list[LeftOut]
+    stamps: Mapping[str, Stamp]
+
 
 @dataclass(frozen=True)
 class Planning:
@@ -74,13 +97,16 @@ class Planning:
     inspect: Callable[[int], ClipFacts]
 
     def plan(self, project_id: str, folder: str, batch: str | None) -> CommandResult:
+        site = self.admit(project_id, batch)
+        with self.source(folder) as source:
+            found = self.scan(site, source, batch)
+        skipped = sorted(found.skipped, key=lambda s: s.path)
+        return _report(found.batch_id, group_clips(found.found), skipped)
+
+    def admit(self, project_id: str, batch: str | None) -> FootageSite:
+        """The project, once it is known that its clips may be handled here."""
         site = self.site(project_id)
-        if site.local_only and site.cloud:
-            raise CommandError(
-                LOCAL_ONLY,
-                "El material de este proyecto no sale de su máquina.",
-                "Repite la orden en la máquina que tiene los clips (`MCC_HOST_ROLE=local`).",
-            )
+        require_here(site)
         if batch is not None and not is_batch_id(batch):
             raise CommandError(
                 INVALID_IDENTIFIER,
@@ -88,28 +114,31 @@ class Planning:
                 "Usa minúsculas, números y guiones, con 64 caracteres como mucho.",
                 details={"field": "batch"},
             )
-        with self.source(folder) as source:
-            if site.overlaps_store(source.path):
-                raise CommandError(
-                    SOURCE_OVERLAPS_STORE,
-                    "La carpeta de los clips se cruza con el almacén.",
-                    "Indica una carpeta de fuera del almacén, que tampoco lo contenga.",
-                )
-            found: list[Found] = []
-            skipped: list[LeftOut] = []
-            for entry in source.walk():
-                if isinstance(entry, LeftOut):
-                    if not is_utf8(entry.path):
-                        entry = LeftOut(escaped_path(entry.path), UNSUPPORTED_NAME)
-                    skipped.append(entry)
-                    continue
-                video = self._video(entry)
-                if isinstance(video, Found):
-                    found.append(video)
-                else:
-                    skipped.append(video)
-            batch_id = batch or batch_name(source.name)
-        return _report(batch_id, group_clips(found), sorted(skipped, key=lambda s: s.path))
+        return site
+
+    def scan(self, site: FootageSite, source: SourceFolder, batch: str | None) -> Scan:
+        if site.overlaps_store(source.path):
+            raise CommandError(
+                SOURCE_OVERLAPS_STORE,
+                "La carpeta de los clips se cruza con el almacén.",
+                "Indica una carpeta de fuera del almacén, que tampoco lo contenga.",
+            )
+        found: list[Found] = []
+        skipped: list[LeftOut] = []
+        stamps: dict[str, Stamp] = {}
+        for entry in source.walk():
+            if isinstance(entry, LeftOut):
+                if not is_utf8(entry.path):
+                    entry = LeftOut(escaped_path(entry.path), UNSUPPORTED_NAME)
+                skipped.append(entry)
+                continue
+            video = self._video(entry)
+            if isinstance(video, Found):
+                found.append(video)
+                stamps[video.path] = entry.stamp
+            else:
+                skipped.append(video)
+        return Scan(batch or batch_name(source.name), found, skipped, stamps)
 
     def _video(self, entry: Candidate) -> Found | LeftOut:
         """A clip that cannot be read is noted and the rest goes on (E07-REQ-02)."""
@@ -144,6 +173,15 @@ class Planning:
         )
 
 
+def require_here(site: FootageSite) -> None:
+    if site.local_only and site.cloud:
+        raise CommandError(
+            LOCAL_ONLY,
+            "El material de este proyecto no sale de su máquina.",
+            "Repite la orden en la máquina que tiene los clips (`MCC_HOST_ROLE=local`).",
+        )
+
+
 def _shared(track: Track) -> tuple[object, ...]:
     """What the chapters of one recording have alike; not what varies, such as the length."""
     return (
@@ -153,7 +191,7 @@ def _shared(track: Track) -> tuple[object, ...]:
     )  # fmt: skip
 
 
-def _clip(clip: Clip) -> dict[str, Any]:
+def clip_record(clip: Clip) -> dict[str, Any]:
     first = clip.files[0]
     return {
         "files": [
@@ -185,7 +223,7 @@ def _report(batch_id: str, clips: list[Clip], skipped: list[LeftOut]) -> Command
     data = {
         "batch_id": batch_id,
         "changed": False,
-        "clips": [_clip(clip) for clip in clips],
+        "clips": [clip_record(clip) for clip in clips],
         "skipped": [asdict(entry) for entry in skipped],
         "total_bytes": total,
     }

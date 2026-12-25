@@ -1,8 +1,9 @@
 """What of a folder of clips is registered, and as what (E07-REQ-02.1 and 03)."""
 
+import hashlib
 import re
 import unicodedata
-from collections.abc import Hashable, Iterable, Mapping
+from collections.abc import Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import accumulate
 from typing import Any, Final, Literal
@@ -80,6 +81,29 @@ def batch_name(folder: str) -> str:
     plain = unicodedata.normalize("NFKD", folder).encode("ascii", "ignore").decode("ascii")
     name = re.sub(r"[^a-z0-9]+", "-", plain.lower()).strip("-")
     return name[:_BATCH_LENGTH].rstrip("-") or "batch"
+
+
+def clip_sha256(hashes: Sequence[str]) -> str:
+    """That of its file, or of the hashes of its files, one per line and in order."""
+    if len(hashes) == 1:
+        return hashes[0]
+    return hashlib.sha256("\n".join(hashes).encode("ascii")).hexdigest()
+
+
+def name_key(path: str) -> str:
+    """The same for two names that one disk of a Mac would take as one."""
+    return unicodedata.normalize("NFC", unicodedata.normalize("NFD", path).casefold())
+
+
+def numbered(path: str, number: int) -> str:
+    """The `number`th place for a copy of `path`: `a/b.MP4`, then `a/b~2.MP4`."""
+    if number == 1:
+        return path
+    folder, slash, name = path.rpartition("/")
+    stem, dot, extension = name.rpartition(".")
+    if not stem:
+        stem, dot, extension = name, "", ""
+    return f"{folder}{slash}{stem}~{number}{dot}{extension}"
 
 
 @dataclass(frozen=True)
