@@ -29,18 +29,25 @@ from mcc.shared.api import (
     CommandResult,
     WarningInfo,
 )
-from mcc.workspace.api import Impediment, ProjectChange, SendPermission, TextStore
+from mcc.workspace.api import (
+    Impediment,
+    ProjectChange,
+    SendPermission,
+    StoredPublications,
+    TextStore,
+)
 
 
 # What stops a draft, by the error it gives, in this order. The rest only stops sending and is
 # answered in `data.blocks`: a paused project or a disabled account may still be drafted.
-class _Stop(NamedTuple):
+class Stop(NamedTuple):
     code: str
-    impediments: tuple[Impediment, ...]
+    # Impediments, or other names of what stands in the way.
+    impediments: tuple[str, ...]
 
 
-_STOPS: tuple[_Stop, ...] = (
-    _Stop(
+STOPS: tuple[Stop, ...] = (
+    Stop(
         MANIFEST_INVALID,
         (
             Impediment.PROJECT_UNREADABLE,
@@ -51,12 +58,12 @@ _STOPS: tuple[_Stop, ...] = (
             Impediment.VIDEO_UNREADABLE,
         ),
     ),
-    _Stop(ACCOUNT_NOT_FOUND, (Impediment.ACCOUNT_NOT_FOUND,)),
-    _Stop(ACCOUNT_NOT_LINKED, (Impediment.ACCOUNT_NOT_LINKED,)),
-    _Stop(PUBLICATION_INVALID, (Impediment.PLATFORM_UNSUPPORTED,)),
-    _Stop(ALREADY_PUBLISHED, (Impediment.ALREADY_PUBLISHED,)),
-    _Stop(RENDER_CHANGED, (Impediment.RENDER_CHANGED,)),
-    _Stop(
+    Stop(ACCOUNT_NOT_FOUND, (Impediment.ACCOUNT_NOT_FOUND,)),
+    Stop(ACCOUNT_NOT_LINKED, (Impediment.ACCOUNT_NOT_LINKED,)),
+    Stop(PUBLICATION_INVALID, (Impediment.PLATFORM_UNSUPPORTED,)),
+    Stop(ALREADY_PUBLISHED, (Impediment.ALREADY_PUBLISHED,)),
+    Stop(RENDER_CHANGED, (Impediment.RENDER_CHANGED,)),
+    Stop(
         INVALID_TRANSITION,
         (
             Impediment.PROJECT_ARCHIVED,
@@ -77,6 +84,17 @@ _HINTS = {
     PUBLICATION_INVALID: "Hoy solo se publica en Instagram.",
     ALREADY_PUBLISHED: "Lo enviado no se redacta ni se envía de nuevo.",
 }
+
+
+def require_video_manifests(found: StoredPublications) -> None:
+    """A folder of publications whose video cannot be read may hide what went out."""
+    if found.orphans:
+        raise CommandError(
+            MANIFEST_INVALID,
+            f"Hay publicaciones sin un `video.json` que se pueda leer: «{found.orphans[0]}».",
+            "Espera a que termine de sincronizar o repara el vídeo.",
+            details={"path": found.orphans[0]},
+        )
 
 
 class Codec(Protocol):
@@ -100,8 +118,8 @@ class Drafting:
     # `publications/` of the video; raises for an unknown project or video.
     folder: Callable[[str, str, bool], TextStore]
     permission: Callable[[str, str, str], SendPermission]
-    # Every publication of the account in every project, with its path.
-    others: Callable[[str], list[tuple[str, bytes]]]
+    # Every publication of the account in every project.
+    others: Callable[[str], StoredPublications]
     note: Callable[[str, ProjectChange], tuple[WarningInfo, ...]]
     codec: Codec
     new_publication_id: Callable[[], str]
@@ -201,7 +219,7 @@ class Drafting:
         return document
 
     def _require_draftable(self, order: Order, permission: SendPermission) -> None:
-        for stop in _STOPS:
+        for stop in STOPS:
             found = [b for b in permission.impediments if b.code in stop.impediments]
             if found:
                 about = "; ".join(f"{b.code} {b.detail or ''}".strip() for b in found)
@@ -221,8 +239,9 @@ class Drafting:
 
     def _require_unique(self, order: Order, document: dict[str, Any]) -> None:
         """INV-7.1: the same file is not sent twice through one account, in any project."""
-        for path, content in self.others(order.account_id):
-            other = self.codec.parse(path, content)
+        found = self.others(order.account_id)
+        for stored in found.files:
+            other = self.codec.parse(stored.path, stored.content)
             # This video's own file was refused before if it went out.
             if other["sha256"] == document["sha256"] and may_have_gone_out(other):
                 raise CommandError(
@@ -231,3 +250,4 @@ class Drafting:
                     _HINT,
                     details={"publication_id": other["publication_id"]},
                 )
+        require_video_manifests(found)

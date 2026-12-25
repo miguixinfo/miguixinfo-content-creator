@@ -19,6 +19,7 @@ from pydantic import (
 
 from mcc.publishing.domain.publication import PUBLICATION_ID_PATTERN, SCHEMA_VERSION
 from mcc.shared.api import MANIFEST_INVALID, SCHEMA_TOO_NEW, CommandError, SchemaDocument
+from mcc.shared.domain.secrets import looks_secret
 
 _INSTANT = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$"
 
@@ -133,6 +134,9 @@ class JsonPublications:
         except ValidationError as error:
             first = error.errors(include_url=False, include_input=False)[0]
             field = ".".join(str(part) for part in first["loc"])
+            # An unknown key is free text: one that looks like a secret is not repeated.
+            if looks_secret(field):
+                field = "(uno que no se repite)"
             raise _invalid(path, f"campo `{field}`: {first['msg']}") from error
         except (ValueError, RecursionError) as error:
             raise _invalid(path, "no se puede leer como una publicación") from error

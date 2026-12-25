@@ -124,6 +124,14 @@ class Manifests(Protocol):
         """The accounts that have a publication of the video, in order."""
         ...
 
+    def publication_folders(self) -> list[tuple[str, str]]:
+        """(project, video folder) of every `publications/` of the store."""
+        ...
+
+    def publication_files(self, project_id: str, folder: str) -> list[str]:
+        """The names of every JSON file in `publications/`, conflict copies included."""
+        ...
+
     def publication(self, project_id: str, folder: str, account_id: str) -> bytes | None:
         """The publication of a video for that account, as bytes; None if there is none."""
         ...

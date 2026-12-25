@@ -26,6 +26,9 @@ class VideoStream:
     nominal_rate: str
     average_rate: str
     frames: int
+    # Width to height as a player shows it, with rotation and pixel shape applied; None if
+    # that cannot be told. `width` and `height` are those of the stored picture.
+    shown_aspect: tuple[int, int] | None
 
 
 @dataclass(frozen=True)

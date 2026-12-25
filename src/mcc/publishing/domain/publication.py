@@ -12,6 +12,8 @@ from mcc.shared.domain.secrets import looks_secret
 SCHEMA_VERSION: Final = 1
 PUBLICATION_ID_PATTERN: Final = r"^pub_[0-9A-HJKMNP-TV-Z]{26}$"
 DRAFTED: Final = "publication.drafted"
+SCHEDULED: Final = "publication.scheduled"
+UNSCHEDULED: Final = "publication.unscheduled"
 # Far above what any network admits: its own limits are checked when scheduling.
 TEXT_LIMIT: Final = 10_000
 
@@ -85,6 +87,29 @@ def _is_visible(text: str) -> bool:
     return True
 
 
+def text_problem(text: str) -> str | None:
+    """Why a free text cannot be stored or shown. Its value is never repeated."""
+    if len(text) > TEXT_LIMIT:
+        return f"pasa de {TEXT_LIMIT} caracteres"
+    # Also refuses the halves of a pair, which UTF-8 cannot hold.
+    if not _is_visible(text):
+        return "tiene caracteres de control o que no se ven"
+    if looks_secret(text):
+        return "parece contener una credencial"
+    return None
+
+
+def unfit_text(publication: Mapping[str, Any]) -> str | None:
+    """The first field with free text, as someone may have edited it, that cannot be shown."""
+    experiment = publication["experiment"] or {}
+    texts = [(name, publication[name]) for name in ("caption", "title", "source", "url")]
+    texts += [("experiment", value) for value in experiment.values()]
+    for name, text in texts:
+        if text is not None and text_problem(text):
+            return str(name)
+    return None
+
+
 @dataclass(frozen=True)
 class Draft:
     """What a draft order says. A new draft replaces the whole text and options."""
@@ -98,15 +123,8 @@ class Draft:
     def problem(self) -> tuple[str, str] | None:
         """The first field that cannot be stored and why. Its value is never repeated."""
         for field, text in (("caption", self.caption), ("title", self.title)):
-            if text is None:
-                continue
-            if len(text) > TEXT_LIMIT:
-                return field, f"pasa de {TEXT_LIMIT} caracteres"
-            # Also refuses the halves of a pair, which UTF-8 cannot hold.
-            if not _is_visible(text):
-                return field, "tiene caracteres de control o que no se ven"
-            if looks_secret(text):
-                return field, "parece contener una credencial"
+            if text is not None and (reason := text_problem(text)):
+                return field, reason
         if self.cover_at_s is not None and not (
             math.isfinite(self.cover_at_s) and self.cover_at_s >= 0
         ):
