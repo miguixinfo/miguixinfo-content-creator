@@ -3,8 +3,10 @@
 It never gets `sync`, `bisync`, `move`, `delete` or `purge`.
 
 It runs with a list of arguments, no shell, a time limit and a minimal environment, so that
-no variable can add a filter, a flag or a remote. What it writes to stderr is read only to
-tell the kind of failure, and is never repeated or logged: it may hold a token.
+no variable can add a filter, a flag or a remote. Only those that define a remote in use,
+`RCLONE_CONFIG_<REMOTE>_*`, reach it: their names are looked at, their values never. What it
+writes to stderr is read only to tell the kind of failure, and is never repeated or logged: it
+may hold a token.
 """
 
 import ctypes
@@ -54,6 +56,7 @@ _REFUSED: Final = re.compile(
     re.IGNORECASE,
 )
 _NOT_FOUND: Final = 3
+_REMOTE_TYPE: Final = re.compile(r"RCLONE_CONFIG_(.+?)_TYPE")
 _VERSION: Final = re.compile(r"v?[0-9]{1,6}(?:\.[0-9]{1,6}){1,3}(?![.0-9])")
 _CHUNK: Final = 1024 * 1024
 _ENDING: Final = (signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
@@ -66,9 +69,31 @@ class RcloneTool:
     """The executable: the one of the PATH or the one installed next to this Python."""
 
     def __init__(self, env: Mapping[str, str], timeout: float = TIMEOUT_SECONDS) -> None:
+        self._given = env
         self._env = {name: env[name] for name in _KEPT_VARIABLES if name in env}
         self._timeout = timeout
         self._inherited: tuple[int, ...] = ()
+
+    def admit(self, remote: str) -> None:
+        """The variables that define that remote reach rclone."""
+        prefix = _prefix(remote)
+        # `RCLONE_CONFIG_A_B_TYPE` defines `a_b`: what starts like that is not an option of `a`.
+        others = tuple(
+            name.removesuffix("TYPE")
+            for name in self._given
+            if name.startswith(prefix) and name.endswith("_TYPE") and name != f"{prefix}TYPE"
+        )
+        for name in self._given:
+            if name.startswith(prefix) and not name.startswith(others):
+                self._env[name] = self._given[name]
+
+    def defined_in_environment(self, remote: str) -> bool:
+        return f"{_prefix(remote)}TYPE" in self._given
+
+    def environment_remotes(self) -> tuple[str, ...]:
+        """The names of the remotes that variables define, as rclone lists them."""
+        found = (_REMOTE_TYPE.fullmatch(name) for name in self._given)
+        return tuple(sorted(match[1].lower() for match in found if match))
 
     def inherit(self, handle: int) -> None:
         """What is started from now on keeps that file open, and so its lock, even if `mcc`
@@ -148,8 +173,10 @@ class RcloneTool:
         # Only the numbers: nothing else that it prints is repeated.
         return found[0]
 
-    def remotes(self) -> Mapping[str, str]:
-        """Names and types only: `listremotes --long` shows no key."""
+    def remotes(self, *names: str) -> Mapping[str, str]:
+        """The type of each of those remotes that exists. `listremotes --long` shows no key."""
+        for name in names:
+            self.admit(name)
         code, out, errors = self.run("listremotes", "--long", _NO_PROMPT)
         if code != 0:
             raise _failure(code, errors)
@@ -158,7 +185,10 @@ class RcloneTool:
             name, separator, rest = line.partition(":")
             if separator and rest.split():
                 found[name] = rest.split()[0]
-        return found
+        # rclone takes the type of a variable over that of the file, whatever the case of the
+        # name, and lists such a remote in lower case: that is the type to be checked.
+        listed = {n: n.lower() if self.defined_in_environment(n) else n for n in names}
+        return {name: found[key] for name, key in listed.items() if key in found}
 
     def config_file(self, forbidden: Mapping[str, str]) -> ConfigFileState:
         """Where the configuration is and who can read it. The file is not opened."""
@@ -185,9 +215,10 @@ class RcloneCloud:
         self._tool = tool
         self._name, _, self._folder = remote.partition(":")
         self._types = types
+        tool.admit(self._name)
 
     def check_type(self) -> None:
-        if self._tool.remotes().get(self._name) not in self._types:
+        if self._tool.remotes(self._name).get(self._name) not in self._types:
             raise CommandError(
                 SYNC_REMOTE_INVALID,
                 f"El remoto «{self._name}» no existe en rclone o no es de Google Drive.",
@@ -261,6 +292,10 @@ class RcloneCloud:
                 return True
             above += part if above.endswith(":") else f"/{part}"
         return False
+
+
+def _prefix(remote: str) -> str:
+    return f"RCLONE_CONFIG_{remote.upper()}_"
 
 
 def _dying_with(parent: int) -> Callable[[], None] | None:

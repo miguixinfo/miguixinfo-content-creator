@@ -408,6 +408,6 @@ def health_checks(
 
     return (
         RcloneVersionCheck(rclone, install),
-        RcloneConfigCheck(rclone, forbidden, configure),
+        RcloneConfigCheck(rclone, forbidden, connected, configure),
         RemotesCheck(rclone, connected, configure),
     )

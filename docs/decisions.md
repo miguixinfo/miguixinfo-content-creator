@@ -497,6 +497,24 @@ posteriores están en
   - Las exclusiones por nombre no miran mayúsculas. Una ruta cuyo nombre parece una clave se excluye y se muestra como
     `[oculto]`.
 
+- 2026-12-25 — Bug 6.6: remoto definido solo con variables (E06, **para el arquitecto**).
+  - rclone recibe, además de la lista fija, solo las variables `RCLONE_CONFIG_<REMOTO>_*` (nombre en mayúsculas) del
+    remoto configurado. Quedan fuera las de otro remoto cuyo nombre empieza igual (`mccdrive_old`, reconocido por su
+    `_TYPE`) y el resto de `RCLONE_*`. `mcc` mira los nombres de las variables, nunca sus valores.
+  - El tipo se valida como el del archivo. Con `_TYPE` en el entorno se comprueba ese, que es el que usa rclone, aunque el
+    archivo diga `drive`: un `alias`, `union` o `crypt` sale con `SYNC_REMOTE_INVALID`.
+  - `doctor --profile sync` dice si cada remoto está en variables de entorno o en archivo, y no pide archivo si todos los
+    que hacen falta están en variables. Sin ningún proyecto conectado, mira los que definen las variables.
+  - Las demás variables de ese remoto (`_ROOT_FOLDER_ID`, `_USE_TRASH`...) cambian su conducta, igual que las líneas del
+    archivo. Con `AUTH_REJECTED`, la sugerencia sigue siendo `rclone config reconnect`, que no renueva un `_TOKEN` de
+    variables.
+  - Probado con el rclone de prueba, que lista y resuelve estos remotos como se espera de rclone. Falta repetirlo con
+    rclone y Drive reales.
+  - **Riesgos abiertos, medidos por el spike 6.1 en Drive real y sin arreglar aquí:**
+    - Dos creaciones simultáneas del mismo nombre salen las dos con 0 y dejan dos archivos, a pesar de `--immutable`.
+    - Reemplazar un nombre repetido con `--backup-dir` guarda una copia y sobrescribe la otra sin copia. `mcc` ya lo
+      congela todo ante `remote_duplicate`, pero no se han probado dos `mcc push` simultáneos en Drive real.
+
 ## Resultados de spikes
 
 Cada spike añade aquí su fecha, lo que se probó, el resultado y la decisión que sale de él.
