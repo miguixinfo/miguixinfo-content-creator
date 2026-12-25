@@ -1408,9 +1408,8 @@ con vídeo dentro, y cómo se ve el blanco a 203 nits en la pantalla del Mac.
   - `push --common` sube `accounts/` y `shared/`; una voz borrada en la nube vuelve como `add`, y al bajar, una borrada aquí.
     Los avisos de `push` y `status` sobre lo común no cambian; el de `pull` cuenta las voces que faltan por traer.
 
-- 2026-12-25 — Historia 6.4, primera PR: los vídeos en conflicto quedan aparte y el resto se copia (pendiente de que el
-  arquitecto confirme lo añadido a contracts-outline.md). `mcc sync resolve` y sus rechazos van en la segunda.
-  - E06-REQ-04.2 sustituye a E06-REQ-03.11: ya no es «con un conflicto no se copia nada».
+- 2026-12-25 — Historia 6.4: conflictos y `mcc sync resolve` (pendiente de que el arquitecto confirme lo añadido a
+  contracts-outline.md). Sustituye E06-REQ-03.11: ya no es «con un conflicto no se copia nada».
   - Un conflicto en un archivo de un vídeo deja aparte ese vídeo entero (`data.set_aside`); lo demás se copia y la orden
     sale con código 5, también sin `--execute`.
   - **Lo congelan todo:** un conflicto en `project.yaml` (con base o sin ella), `events/` o `spend/`, `own_log`,
@@ -1425,4 +1424,27 @@ con vídeo dentro, y cómo se ve el blanco a 203 nits en la pantalla del Mac.
   - **Abierto:** `account.yaml` viaja con `--common`, que no mira los conflictos de vídeo de ningún proyecto.
   - Con conflictos, una clave encontrada en otro archivo no cambia el código 5 (E06-REQ-04.1): sale como aviso
     `SYNC_SECRET_FOUND`.
-  - Hasta la segunda PR no hay orden para resolver: un conflicto se arregla a mano.
+  - `resolve` sin `--keep` solo enseña; `--execute` exige `--keep` y `--plan`. `data.plan.plan_id` sale de la ruta y de
+    las huellas de los dos lados. La copia de la nube queda en `MCC_SCRATCH_DIR/sync/<unidad>/` hasta que se aplica o se
+    pide otro plan; si lleva una clave, se borra y no se ofrece.
+  - **El historial viaja con el manifiesto:** antes de dejar `project.yaml`, `video.json`, `account.yaml` o una
+    publicación, `resolve` copia al lado que escribe las líneas de `events/` y `spend/` que le falten, solo como las
+    copiaría `push` o `pull` (nunca el registro propio, nunca uno divergente). Sin esto, con `project.yaml` en conflicto
+    no habría salida: `push` y `pull` no copian nada. Un registro que no se puede completar impide resolver.
+  - La carpeta de un vídeo deja en los dos lados los archivos que difieren y existen en el lado elegido; lo que solo está
+    en el otro se queda donde está. Elegir el lado donde un archivo en conflicto está borrado se rechaza. Primero van los
+    archivos sin conflicto: cortada a medias, la carpeta sigue en conflicto y se repite.
+  - **Para el arquitecto:** un `video.json` no se elige si devuelve lo retirado en el descartado (archivado, un rechazo
+    que no conoce o su aprobación ya anulada), ni con `--source`: se aprueba de nuevo (INV-6).
+  - `project.yaml` no se resuelve con un vídeo en conflicto (como en `push` y `pull`); tampoco uno que permite más
+    mientras algún `video.json` del lado elegido no haya llegado al otro.
+  - «Permite más»: una autorización vigente (cuenta, modo y cada alcance), un tope nuevo o mayor, o estar `active` frente
+    a otro estado; en `account.yaml`, `enabled`, cualquier cambio de `runner`, `max_per_day` (vacío es sin límite) y
+    `stale_after_h` (vacío es 20). `sync.remote` y `location` no cuentan. Una versión descartada que no se puede leer
+    pide `--source`.
+  - El evento `sync.conflict_resolved` va al proyecto de la orden: `subject_id` la ruta, `from` las dos huellas, `to` la
+    elegida y `reason` las de cada archivo. El autor es `owner` con `--source` y `agent` sin él. Con `--source` obligatorio
+    solo al permitir más, `mcc` no comprueba que la elección venga de Miguel.
+  - `resolve` sale con 0 aunque queden otros conflictos, en `data.remaining_conflicts`.
+  - No hay transacción entre archivos: un fallo a medias sale distinto de 0 con `data.resolved` y queda anotado. Sin
+    comprobar contra un rclone real, como el resto de la historia 6.3.

@@ -12,6 +12,7 @@ import errno
 import hashlib
 import json
 import os
+import shutil
 import stat
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
@@ -53,6 +54,9 @@ class _Changed(Exception):
 class LocalTree:
     def __init__(self, store: str) -> None:
         self._store = store
+
+    def location(self, parts: tuple[str, ...]) -> str:
+        return str(Path(self._store, *parts))
 
     def scan(self, folder: tuple[str, ...], prefix: str, *, include_raw: bool) -> LocalScan:
         found = LocalScan()
@@ -397,6 +401,46 @@ class LocalTree:
             found.excluded[path] = Reason.SECRET_CONTENT
         else:
             found.files[path] = FileState(digest.hexdigest(), size)
+
+
+class ScratchTree:
+    """`<MCC_SCRATCH_DIR>/sync/<unit>/`, where the versions of the cloud can be opened."""
+
+    def __init__(self, scratch: str) -> None:
+        self._scratch = Path(scratch)
+        self._tree = LocalTree(scratch)
+
+    def clear(self, unit: str) -> None:
+        with suppress(FileNotFoundError), self._tree._folder(("sync",)) as folder:
+            shutil.rmtree(unit, dir_fd=folder)
+
+    def keep(self, unit: str, path: str, chunks: Iterable[bytes], limit: int) -> Staged:
+        self._scratch.mkdir(parents=True, exist_ok=True)
+        parts = ("sync", unit, *path.split("/"))
+        source = str(Path(self._scratch, *parts))
+        digest, size = hashlib.sha256(), 0
+        scan = SecretScan(path) if scans_content(path) else None
+        with self._tree._made(parts[:-1]) as folder:
+            handle = os.open(parts[-1], _ONLY_NEW, 0o600, dir_fd=folder)
+            try:
+                with os.fdopen(handle, "wb") as copy:
+                    for chunk in chunks:
+                        copy.write(chunk)
+                        digest.update(chunk)
+                        size += len(chunk)
+                        if scan is not None:
+                            scan.feed(chunk)
+                        if size > limit:
+                            break
+            except BaseException:
+                self.discard(source)
+                raise
+        secret = scan is not None and scan.found()
+        return Staged(source, FileState(digest.hexdigest(), size), secret)
+
+    def discard(self, source: str) -> None:
+        with suppress(FileNotFoundError):
+            Path(source).unlink()
 
 
 def _marks(status: os.stat_result) -> tuple[int, int, int]:

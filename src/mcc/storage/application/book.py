@@ -41,18 +41,18 @@ MANIFEST_WAITS = WarningInfo(
 )
 
 
-_CONFLICT_HINT = "Míralos en `data.conflicts` o con `mcc sync status`."
+_RESOLVE_HINT = "Míralos en `data.conflicts` y resuélvelos con `mcc sync resolve`."
 ALL_IN_CONFLICT = ErrorInfo(
     SYNC_CONFLICT,
     "Hay un conflicto en el proyecto, su historial o su gasto, o un nombre repetido en la nube: "
     "no se ha copiado nada.",
-    _CONFLICT_HINT,
+    _RESOLVE_HINT,
 )
 PARTLY_IN_CONFLICT = ErrorInfo(
     SYNC_CONFLICT,
     "Hay conflictos entre el proyecto y la nube: no se tocan, ni el resto de sus vídeos. "
     "Lo demás sí se copia con `--execute`.",
-    _CONFLICT_HINT,
+    _RESOLVE_HINT,
 )
 
 

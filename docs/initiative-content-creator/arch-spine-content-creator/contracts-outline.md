@@ -765,6 +765,16 @@ Con conflictos, `push` y `pull` salen con `SYNC_CONFLICT` (5) y `data.conflicts`
 `spend/`, o un nombre repetido en la nube, no deja copiar nada. Con un vídeo en conflicto, `project.yaml` espera
 (`SYNC_MANIFEST_HELD`).
 
+`mcc sync resolve <ruta> --project <proyecto> [--common] [--keep local|remote] [--plan <plan_id>] [--execute]
+[--source <mensaje>]` resuelve un archivo en conflicto o la carpeta de un vídeo. Sin `--execute` no cambia nada y deja la
+copia de la nube en `MCC_SCRATCH_DIR/sync/`. `RESOLVE_REFUSED` también si la elección devolvería una aprobación o un
+vídeo retirado, o si es `project.yaml` y algún vídeo aún puede retirarlo. `data`: `unit`, `changed`, `path`, `keep`, `plan` (`plan_id` y `files` con
+`path`, `change`, `local` y `remote` —`sha256`, `size_bytes`, `path`— y `fields`), `needs_source`, `history`, `resolved`,
+`kept` y `remaining_conflicts`. Para un registro, `data.lines` (`path`, `missing_local`, `missing_remote`). Fallos:
+`USAGE_ERROR` (2), `PATH_OUTSIDE_PROJECT` y `SYNC_SECRET_FOUND` (3), `RESOLVE_REFUSED`, `REVISION_CONFLICT`,
+`SYNC_REMOTE_ABSENT` y `WRITE_LOCKED` (5), `AUTHORIZATION_REQUIRED` (6) y los de la nube (8). Evento:
+`sync.conflict_resolved`.
+
 El remoto por proyecto es `<remote>/projects/<project_id>`. Las carpetas `accounts/` y `shared/` se sincronizan como
 una unidad propia con el identificador reservado `_common`. Las versiones reemplazadas van a
 `<remote>/_versions/<aaaammddThhmmssZ>-<request_id>/<ruta>`, fuera de la carpeta sincronizada.
