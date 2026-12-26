@@ -13,6 +13,7 @@ from pydantic import (
     StringConstraints,
     ValidationError,
 )
+from pydantic_core import PydanticCustomError
 
 from mcc.integrations.domain.declaration import Declaration, Skipped
 from mcc.shared.api import (
@@ -36,6 +37,11 @@ FOLDER: Final = "integrations"
 FILE: Final = "integration.yaml"
 SCHEMA_NAME: Final = "integration.schema.json"
 MAX_BYTES: Final = 64 * 1024
+# In each list: `--online` asks every one, and each is a connection through the proxy.
+MAX_HOSTS: Final = 20
+# Names of the inside of a network, and services that resolve any name to the address in it.
+_PRIVATE_SUFFIXES: Final = ("internal", "local", "localdomain")
+_WILDCARD_DNS: Final = ("nip.io", "sslip.io")
 
 
 def _checked(accepts: Callable[[str], bool]) -> AfterValidator:
@@ -61,7 +67,23 @@ CredentialRef = Annotated[
 # An exact site name: no wildcard, port, path or user, and the last label is never a number,
 # so no IP address either.
 _HOST: Final = r"([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63}|xn--[a-z0-9-]{2,59})"
-Domain = Annotated[str, StringConstraints(max_length=253, pattern=rf"^{_HOST}$")]
+
+
+def _public(host: str) -> str:
+    labels = host.split(".")
+    if (
+        labels[0] == "localhost"
+        or labels[-1] in _PRIVATE_SUFFIXES
+        or ".".join(labels[-2:]) in _WILDCARD_DNS
+    ):
+        raise PydanticCustomError("not_public", "not a public name")
+    return host
+
+
+Domain = Annotated[
+    str, StringConstraints(max_length=253, pattern=rf"^{_HOST}$"), AfterValidator(_public)
+]
+Domains = Annotated[list[Domain], Field(max_length=MAX_HOSTS)]
 Capability = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")]
 
 
@@ -94,8 +116,8 @@ class IntegrationModel(_Strict):
     capabilities: list[Capability] = Field(min_length=1)
     adapter: Annotated[str, StringConstraints(pattern=r"^[a-z_]+\.py:[a-z_]+$")] | None
     credentials: list[CredentialModel]
-    domains: list[Domain]
-    download_domains: list[Domain]
+    domains: Domains
+    download_domains: Domains
     cost: FreeCost | MeteredCost = Field(discriminator="kind")
     hosts: list[Literal["cloud", "local"]] = Field(min_length=1)
     enabled_by_default: bool
@@ -123,21 +145,44 @@ class IntegrationFolders:
             entries = []
             skipped.append(Skipped(FOLDER, "no se puede leer la carpeta"))
         for entry in entries:
-            # Whatever fails in one folder leaves only that one out.
-            try:
-                if entry.is_symlink():
-                    skipped.append(Skipped(_shown_path(entry), "es un enlace: no se lee"))
-                elif not entry.is_dir():
-                    continue
-                elif self._in_store(entry):
-                    skipped.append(Skipped(_shown_path(entry), "está en el almacén: no se lee"))
-                else:
-                    declarations.append(self._read(entry))
-            except _Invalid as error:
-                skipped.append(Skipped(_shown_path(entry), str(error)))
-            except OSError:
-                skipped.append(Skipped(_shown_path(entry), "no se puede leer la carpeta"))
+            found = self._load(entry)
+            if isinstance(found, Declaration):
+                declarations.append(found)
+            elif found is not None:
+                skipped.append(found)
         return declarations, skipped
+
+    def find(self, integration_id: str) -> Declaration | Skipped | None:
+        """Only a folder that is listed is opened: no path is built from what was typed."""
+        try:
+            entries = self._entries([])
+        except OSError:
+            return Skipped(FOLDER, "no se puede leer la carpeta")
+        return next((self._load(e) for e in entries if e.name == integration_id), None)
+
+    def closed(self) -> str | None:
+        """Why no folder at all is read here, if so."""
+        skipped: list[Skipped] = []
+        try:
+            self._entries(skipped)
+        except OSError:
+            return "no se puede leer la carpeta"
+        return skipped[0].reason if skipped else None
+
+    def _load(self, entry: Path) -> Declaration | Skipped | None:
+        """None for what is not a folder. Whatever fails in one leaves only that one out."""
+        try:
+            if entry.is_symlink():
+                return Skipped(_shown_path(entry), "es un enlace: no se lee")
+            if not entry.is_dir():
+                return None
+            if self._in_store(entry):
+                return Skipped(_shown_path(entry), "está en el almacén: no se lee")
+            return self._read(entry)
+        except _Invalid as error:
+            return Skipped(_shown_path(entry), str(error))
+        except OSError:
+            return Skipped(_shown_path(entry), "no se puede leer la carpeta")
 
     def _entries(self, skipped: list[Skipped]) -> list[Path]:
         """What `integrations/` holds that may be a service, if it can be read at all."""
@@ -227,7 +272,12 @@ def _said(name: str) -> str:
 
 
 def _problems(error: ValidationError) -> Iterator[str]:
-    said = {"missing": "falta", "extra_forbidden": "sobra"}
+    said = {
+        "missing": "falta",
+        "extra_forbidden": "sobra",
+        "too_long": f"tiene más de {MAX_HOSTS} elementos",
+        "not_public": "es un nombre interno o de DNS comodín, que nunca es un servicio público",
+    }
     for problem in error.errors(include_input=False, include_url=False):
         path = [_said(str(part)) for part in problem["loc"]]
         # The kind of cost that pydantic puts in the middle of the path.

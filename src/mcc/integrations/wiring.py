@@ -17,7 +17,9 @@ from mcc.integrations.adapters.outbound.generators import load_generator, read_p
 from mcc.integrations.adapters.outbound.keychain import read_keychain
 from mcc.integrations.adapters.outbound.ledger import project_ledger, spend_schema
 from mcc.integrations.adapters.outbound.paid_http import send
+from mcc.integrations.adapters.outbound.prober import HttpProber
 from mcc.integrations.application.credentials import CredentialResolver
+from mcc.integrations.application.diagnosis import HostProber, diagnose_integration
 from mcc.integrations.application.gate import BudgetGrant, Gate
 from mcc.integrations.application.generation import Planner, PlanOrder
 from mcc.integrations.application.registry import list_integrations
@@ -131,6 +133,30 @@ def integration_commands(repository: Callable[[], Path]) -> typer.Typer:
         return planner.plan(order)
 
     return integrations_app(list_all, generate)
+
+
+def _prober() -> HostProber:
+    """Over the network; tests put a fake here."""
+    return HttpProber()
+
+
+def _clock() -> float:
+    """Seconds that only go forward; tests put their own here."""
+    return time.monotonic()
+
+
+def integration_diagnosis(
+    repository: Callable[[], Path],
+) -> Callable[[str, bool], CommandResult]:
+    """`mcc doctor --integration <id> [--online]`."""
+
+    def diagnose(integration_id: str, online: bool) -> CommandResult:
+        folders = IntegrationFolders(repository(), configured_store)
+        return diagnose_integration(
+            integration_id, online, folders, resolve_credential, host_role, _prober(), _clock
+        )
+
+    return diagnose
 
 
 def contract_documents() -> tuple[SchemaDocument, ...]:
