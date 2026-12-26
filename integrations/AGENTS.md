@@ -1,0 +1,17 @@
+# Instrucciones para `integrations/`
+
+Cada servicio externo es una carpeta `integrations/<id>/`; `mcc integrations list` la descubre sin tocar el núcleo.
+
+## Qué va en la carpeta
+
+- `integration.yaml`, con todos los campos de [su esquema](../schemas/integration.schema.json). `id` es el nombre de la
+  carpeta y el del servicio en los topes y en el libro de gasto. Copia la de [ElevenLabs](elevenlabs/integration.yaml).
+- Si el servicio necesita código propio, `adapter.py`, y sus tests (`test_*.py`).
+
+## Qué no va
+
+- Ningún valor de credencial: solo su nombre (`ref`, el `<REF>` de `MCC_SECRET_<REF>`).
+- Comodines, puertos, rutas o direcciones IP en `domains` y `download_domains`: solo nombres de sitio exactos.
+- Medios, enlaces simbólicos ni código del núcleo.
+
+Las carpetas que empiezan por `_` son plantillas y no se listan.

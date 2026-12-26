@@ -58,7 +58,8 @@ se ejecuta.
 - `studio/`: motor, piezas y plantilla de los vídeos generados. Tiene su [AGENTS.md](studio/AGENTS.md).
 - `docs/`: planificación BMAD y [decisiones](docs/decisions.md).
 - `brain/`: fichas generales y plantillas. Tiene su [AGENTS.md](brain/AGENTS.md).
-- `dashboard/` e `integrations/` llegan con sus historias, cada una con su `AGENTS.md`.
+- `integrations/`: una carpeta por servicio externo. Tiene su [AGENTS.md](integrations/AGENTS.md).
+- `dashboard/` llega con sus historias, con su `AGENTS.md`.
 
 Las reglas de diseño están en la
 [arquitectura](docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md) y los

@@ -2,19 +2,23 @@
 
 import os
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from decimal import Decimal
+from pathlib import Path
 
 import typer
 
-from mcc.integrations.adapters.inbound.commands import budget_app
+from mcc.integrations.adapters.inbound.commands import budget_app, integrations_app
+from mcc.integrations.adapters.outbound.declarations import IntegrationFolders, integration_schema
 from mcc.integrations.adapters.outbound.keychain import read_keychain
 from mcc.integrations.adapters.outbound.ledger import project_ledger, spend_schema
 from mcc.integrations.application.credentials import CredentialResolver
 from mcc.integrations.application.gate import BudgetGrant, Gate
+from mcc.integrations.application.registry import list_integrations
 from mcc.integrations.domain.credentials import Credential
 from mcc.shared.api import Actor, CommandResult, SchemaDocument, WarningInfo
-from mcc.workspace.api import credentials_mode, note_change
+from mcc.workspace.api import configured_store, credentials_mode, host_role, note_change
 
 _ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
@@ -74,5 +78,13 @@ def budget_commands() -> typer.Typer:
     return budget_app(status, approve)
 
 
+def integration_commands(repository: Callable[[], Path]) -> typer.Typer:
+    def list_all() -> CommandResult:
+        folders = IntegrationFolders(repository(), configured_store)
+        return list_integrations(folders, resolve_credential, host_role)
+
+    return integrations_app(list_all)
+
+
 def contract_documents() -> tuple[SchemaDocument, ...]:
-    return (spend_schema(),)
+    return (spend_schema(), integration_schema())

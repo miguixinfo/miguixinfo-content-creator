@@ -206,6 +206,11 @@ def credentials_mode() -> str:
     return _value(_workspace().settings({})["credentials_mode"])
 
 
+def host_role() -> str:
+    """`cloud` or `local`, from the settings."""
+    return _value(_workspace().settings({})["host_role"])
+
+
 def configured_store() -> str | None:
     """The folder of the store by the settings alone, resolved, without opening anything in it;
     None if none is configured. Raises rather than guess where it is."""
