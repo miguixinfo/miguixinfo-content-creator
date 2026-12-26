@@ -3,11 +3,12 @@
 
 PYTHON ?= uv run --locked python
 
-# Exactly what the `contracts` CI job runs: fails if `schemas/` differs from the code or a
-# skill of ours is broken.
+# Exactly what the `contracts` CI job runs: fails if `schemas/` differs from the code, a skill
+# of ours is broken, one of others is not pinned or an integration breaks its contract.
 contracts:
 	$(PYTHON) scripts/check_contracts.py schemas
 	$(PYTHON) -m mcc.cli.wiring --human skills lint
+	$(PYTHON) -m mcc.cli.wiring --human integrations validate
 
 # The `media-guard` CI job, over origin/main..HEAD when run locally.
 media-guard:

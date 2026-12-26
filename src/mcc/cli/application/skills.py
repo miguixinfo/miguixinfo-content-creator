@@ -1,4 +1,4 @@
-"""Check the own skills (E01-REQ-04.15 to 04.22) and their links for `mcc doctor`."""
+"""Check the skills (E01-REQ-04.15 to 04.22, E09-REQ-10) and their links for `mcc doctor`."""
 
 from collections.abc import Collection, Iterator, Sequence
 from dataclasses import asdict, dataclass, field
@@ -6,11 +6,13 @@ from typing import Protocol
 
 from mcc.cli.domain.skills import (
     MAX_LINES,
+    Installed,
     Skill,
     Stray,
     cited_files,
     header_problems,
     link_order,
+    pin_problems,
     unknown_orders,
 )
 from mcc.shared.api import (
@@ -19,6 +21,8 @@ from mcc.shared.api import (
     CommandResult,
     InstallHint,
     Probe,
+    printable,
+    shown_found,
 )
 
 
@@ -29,6 +33,10 @@ class SkillRepository(Protocol):
 
     def strays(self) -> Sequence[Stray]:
         """The `mcc-*` entries that no skill accounts for."""
+        ...
+
+    def installed(self) -> Installed:
+        """The skills of others and the list that pins them."""
         ...
 
     def has_file(self, skill: str, target: str, repository: bool) -> bool:
@@ -50,6 +58,11 @@ def lint_skills(
     skills = repository.skills()
     problems = [problem for skill in skills for problem in _problems(skill, repository, commands)]
     problems += [_stray_problem(stray) for stray in repository.strays()]
+    # A name read from disk or from the list is never repeated if it looks like a key.
+    problems += [
+        Problem(_said(skill), field, _said(message), _said(path))
+        for skill, field, path, message in pin_problems(repository.installed())
+    ]
     problems.sort(key=lambda problem: problem.skill)
     data = {
         "skills": [skill.name for skill in skills],
@@ -67,6 +80,10 @@ def lint_skills(
             text=text,
         )
     return CommandResult(data=data, text=text)
+
+
+def _said(text: str) -> str:
+    return printable(shown_found(text))
 
 
 def _stray_problem(stray: Stray) -> Problem:

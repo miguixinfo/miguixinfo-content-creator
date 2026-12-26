@@ -1,10 +1,20 @@
 """Read the own skills of a repository."""
 
+import json
+import os
+from collections.abc import Mapping
 from pathlib import Path
 
 import yaml
 
-from mcc.cli.domain.skills import PREFIX, Skill, Stray
+from mcc.cli.domain.skills import (
+    LOCK,
+    PREFIX,
+    Installed,
+    Skill,
+    Stray,
+    link_target,
+)
 
 
 class SkillFolders:
@@ -29,6 +39,19 @@ class SkillFolders:
             if not _is_folder(self._folder / link.name)
         ]
         return entries + links
+
+    def installed(self) -> Installed:
+        claude = self._root / ".claude" / "skills"
+        folders = (".agents", ".agents/skills", ".claude", ".claude/skills")
+        return Installed(
+            linked_folders=[name for name in folders if (self._root / name).is_symlink()],
+            third_party={e.name: _is_folder(e) for e in _others(self._folder)},
+            links={
+                e.name: _is_folder(self._folder / e.name) and self._is_linked(self._folder / e.name)
+                for e in _others(claude)
+            },
+            pins=_pins(self._root / LOCK),
+        )
 
     def _entries(self, folder: Path) -> list[Path]:
         return sorted(folder.glob(f"{PREFIX}*"))
@@ -59,14 +82,46 @@ class SkillFolders:
     def _is_linked(self, folder: Path) -> bool:
         link = self._root / ".claude" / "skills" / folder.name
         try:
-            # An absolute target would break in any other clone.
-            return (
-                link.is_symlink()
-                and not link.readlink().is_absolute()
-                and link.resolve() == folder.resolve()
-            )
-        except (OSError, RuntimeError):
+            # The text of the link: one that resolves here may go through another, outside.
+            # `Path.readlink` would tidy it up.
+            return os.readlink(link) == link_target(folder.name)  # noqa: PTH115
+        except OSError:
             return False
+
+
+def _others(folder: Path) -> list[Path]:
+    """The entries that are not ours, but for the file a Mac leaves anywhere."""
+    if not folder.is_dir():
+        return []
+    return sorted(e for e in folder.iterdir() if not (e.name.startswith(PREFIX) or _is_mac_file(e)))
+
+
+def _is_mac_file(entry: Path) -> bool:
+    return entry.name == ".DS_Store" and entry.is_file() and not entry.is_symlink()
+
+
+def _pins(file: Path) -> Mapping[str, object] | None:
+    """`skills` of the list; empty without a file and None if it cannot be trusted."""
+
+    def unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        if len(dict(pairs)) != len(pairs):
+            raise ValueError("duplicate key")
+        return dict(pairs)
+
+    if file.is_symlink():
+        return None
+    try:
+        content = file.read_bytes()
+    except FileNotFoundError:
+        return {}
+    except OSError:
+        return None
+    try:
+        document = json.loads(content, object_pairs_hook=unique)
+    except (ValueError, RecursionError):
+        return None
+    pins = document.get("skills") if isinstance(document, dict) else None
+    return pins if isinstance(pins, dict) else None
 
 
 def _is_folder(entry: Path) -> bool:

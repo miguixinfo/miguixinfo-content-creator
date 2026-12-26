@@ -111,9 +111,11 @@ from mcc.shared.domain.secrets import (
     REDACTED,
     has_secret_prefix,
     is_credential_parameter,
+    is_plain_identifier,
     looks_secret,
     looks_secret_strict,
     shown,
+    shown_found,
 )
 from mcc.shared.domain.text import printable
 
@@ -225,9 +227,11 @@ __all__ = [
     "folder_turn",
     "has_secret_prefix",
     "is_credential_parameter",
+    "is_plain_identifier",
     "looks_secret",
     "looks_secret_strict",
     "printable",
     "rename_if_absent",
     "shown",
+    "shown_found",
 ]

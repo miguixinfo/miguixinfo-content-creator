@@ -69,7 +69,7 @@ requisitos en el [PRD](docs/initiative-content-creator/prd-content-creator/prd-c
 
 Una skill es la carpeta `.agents/skills/mcc-<nombre>/` con su `SKILL.md`, y su enlace:
 `ln -s ../../.agents/skills/mcc-<nombre> .claude/skills/mcc-<nombre>`. Compruébala con `uv run mcc skills lint`.
-Las de BMAD son de terceros: no se tocan.
+Las de BMAD son de terceros: no se tocan; `skills lint` exige que estén fijadas a un commit en `skills-lock.json`.
 
 ## Idioma y pull requests
 

@@ -58,7 +58,14 @@ _HINT: Final = re.compile(
 _RUN: Final = re.compile(r"[A-Za-z0-9+/=]{16,}")
 _LONG: Final = 32
 # How keys and tokens of well-known services begin, for values that are only a name.
-_PREFIX: Final = re.compile(r"(sk|pk|rk|ghp|gho|ghs|glpat|gocspx|xox[a-z])[-_]", re.IGNORECASE)
+_PREFIX: Final = re.compile(
+    r"(sk|pk|rk|ghp|gho|ghs|glpat|gocspx|xox[a-z])[-_]", re.IGNORECASE
+)  # What tells a name with digits, as `imagegeneration002`, from a random value.
+_IDENTIFIER: Final = re.compile(r"[a-z0-9_.-]+")
+_HEX: Final = re.compile(r"[0-9a-f]{16,}")
+_UNBROKEN: Final = re.compile(r"[a-z0-9]{32,}")
+# The names inside a path or a sentence.
+_WORDS: Final = re.compile(r"[^\w.+=-]+")
 
 REDACTED: Final = "[oculto]"
 
@@ -80,6 +87,17 @@ def has_secret_prefix(value: str) -> bool:
     return _PREFIX.match(value) is not None
 
 
+def is_plain_identifier(word: str) -> bool:
+    """Lowercase and digits, as the name of a model: no prefix of a key, not hexadecimal
+    and no very long run, so the strict reading would take it for a key by mistake."""
+    return (
+        _IDENTIFIER.fullmatch(word) is not None
+        and not has_secret_prefix(word)
+        and _HEX.search(word) is None
+        and _UNBROKEN.search(word) is None
+    )
+
+
 def is_credential_parameter(name: str) -> bool:
     return any(word in name.lower() for word in _PARAMETER_WORDS)
 
@@ -88,3 +106,11 @@ def shown(identifier: str) -> str:
     """An identifier as it can be said back: a secret typed in its place is not repeated."""
     secret = has_secret_prefix(identifier) or looks_secret(identifier)
     return REDACTED if secret else identifier
+
+
+def shown_found(name: str) -> str:
+    """A name found on disk, or a text that says it, as it can be said back: it is shown, so
+    that it can be fixed, unless a word of it has the shape of a key or looks random."""
+    words = _WORDS.split(name)
+    random = any(looks_secret_strict(w) and not is_plain_identifier(w) for w in words)
+    return REDACTED if random else shown(name)
