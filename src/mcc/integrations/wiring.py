@@ -64,7 +64,8 @@ def reserve_budget(
     )
 
 
-def spend_balance(project_id: str, provider: str, unit: str) -> dict[str, Any]:
+def spend_balance(project_id: str, provider: str, unit: str) -> dict[str, Any] | None:
+    """None when the ledger is in doubt and the balance is unknown (`ledger_unreadable`)."""
     return _gate().balance(project_id, provider, unit)[0]
 
 

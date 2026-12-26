@@ -41,7 +41,7 @@ SPEND_ASSUMED = "SPEND_ASSUMED"
 SPEND_OVERRUN = "SPEND_OVERRUN"
 # Only Miguel approves; `--source` refers to the message where he decided.
 OWNER = "owner"
-_REASONS = {
+BLOCK_REASONS = {
     "store_paused": "El almacén está en pausa (`PAUSE`)",
     "project_paused": "El proyecto está en pausa",
     "project_archived": "El proyecto está archivado",
@@ -468,24 +468,29 @@ class Gate:
             ],
         }
         if blocked is not None:
-            lines.insert(0, f"{_REASONS[blocked]}: no se puede gastar.")
+            lines.insert(0, f"{BLOCK_REASONS[blocked]}: no se puede gastar.")
         text = "\n".join(lines) or "No hay topes ni gasto."
         return CommandResult(data=data, text=text, warnings=tuple(warnings))
 
     def balance(
         self, project_id: str, provider: str, unit: str, amount: Decimal | None = None
-    ) -> tuple[dict[str, Any], str | None]:
+    ) -> tuple[dict[str, Any] | None, str | None]:
         """What is left of a service today and this month, and why `amount` would not go
-        through now. Writes nothing."""
+        through now. Writes nothing.
+
+        With a ledger in doubt nothing is known of what was spent: the balance is None, never
+        figures that would pass for a real one."""
         with self.ledgers(project_id, False) as ledger:
             now = self._now()
             book = spend.open_book(*ledger.read(), now)
             blocked = ledger.blocked()
             cap = ledger.budgets.get((provider, unit))
+        if book.problems:
+            return None, blocked or "ledger_unreadable"
         used = spend.usage(book, provider, unit, now)
-        periods = _left(used, cap, blocked is not None or bool(book.problems))[2]
+        periods = _left(used, cap, blocked is not None)[2]
         data = {"provider": provider, "unit": unit, **periods, "blocked": blocked}
-        reason = blocked or ("ledger_unreadable" if book.problems else None)
+        reason = blocked
         if reason is None and amount is not None:
             daily, monthly = (cap.daily, cap.monthly) if cap else (Decimal(0), Decimal(0))
             reason = spend.over_cap(used, daily, monthly, amount)
@@ -678,7 +683,7 @@ def _written(at: datetime) -> str:
 def _blocked(reason: str) -> CommandError:
     return CommandError(
         SPENDING_BLOCKED,
-        f"{_REASONS[reason]}: no se gasta, tampoco con una aprobación.",
+        f"{BLOCK_REASONS[reason]}: no se gasta, tampoco con una aprobación.",
         "Quita la pausa o usa un proyecto activo.",
         details={"reason": reason},
     )

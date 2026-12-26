@@ -904,7 +904,8 @@ Historia 9.4, primera parte (pendiente del arquitecto). `mcc integrations genera
 --model <m> --prompt-file <f> [--param clave=valor]… [--max-cost <n>]` solo planea: no hay `--execute` todavía.
 `data` lleva `changed: false`, `integration`, `capability`, `model`, `request_sha256` y `plan`: `estimated` (o `null`),
 `unit`, `max_cost`, `priced_on`, `fits`, `reason` (`no_budget`, `daily`, `monthly`, `over_max_cost`, `ledger_unreadable`
-o la causa del bloqueo), `approval_required` y `budget` (`provider`, `unit`, `day`, `month`, `blocked`). Códigos:
+o la causa del bloqueo), `reasons[]`, `approval_required` y `budget` (`provider`, `unit`, `day`, `month`, `blocked`;
+`null` si el libro no se puede leer, con el aviso `LEDGER_UNREADABLE`). Códigos:
 `COST_CAP_REQUIRED` (6), `INTEGRATION_NOT_FOUND` (4) e `INTEGRATION_NOT_RUNNABLE` (7); aviso `PRICE_STALE`.
 `voice take` añade el mismo `budget` a `data.plan`. El `adapter.py` implementa `MediaGenerator`
 (`mcc.integrations.api`); por ahora solo `estimate`, sin red.

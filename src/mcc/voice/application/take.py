@@ -52,6 +52,7 @@ from mcc.voice.domain.speech import Speech, SpeechRequest
 from mcc.voice.domain.timings import Take, Timings, timings, voice_track
 
 LOUDNESS_OFF_TARGET = "LOUDNESS_OFF_TARGET"
+LEDGER_UNREADABLE = "LEDGER_UNREADABLE"
 # Before the name of a paid answer that could not be stored in the cache.
 RECOVERY_PREFIX = "unstored"
 
@@ -142,8 +143,8 @@ class TakeVoice:
     timings_bytes: Callable[[Timings], bytes]
     reviewers: Reviewers
     review_bytes: Callable[[Review], bytes]
-    # What is left to spend on the voice in a project; writes nothing.
-    balance: Callable[[str], dict[str, Any]]
+    # What is left to spend on the voice in a project, None if unknown; writes nothing.
+    balance: Callable[[str], dict[str, Any] | None]
 
     def take(self, order: TakeOrder) -> CommandResult:
         folder = self.locate(order.project_id, order.video_id, order.execute)
@@ -183,7 +184,7 @@ class TakeVoice:
             name for asked in takes for name, r in asked if cache.read(name, r.text) is not None
         }
         plan = _plan(takes, stored)
-        plan["budget"] = self._balance(order)
+        plan["budget"], warnings = self._balance(order)
         why = ""
         if reason is not None:
             plan["max_takes_reason"] = reason
@@ -197,14 +198,23 @@ class TakeVoice:
             f"si hacen falta {max_takes} tomas: {plan['estimated_credits']} créditos como "
             f"mucho. Para hacerlo, `--execute`.{why}"
         )
-        return CommandResult(data=data, text=text)
+        return CommandResult(data=data, text=text, warnings=warnings)
 
-    def _balance(self, order: TakeOrder) -> dict[str, Any] | None:
-        """None if it cannot be read: a plan, or a voice already stored, does not fail for it."""
+    def _balance(self, order: TakeOrder) -> tuple[dict[str, Any] | None, tuple[WarningInfo, ...]]:
+        """None, with a warning, if it cannot be read: a plan, or a voice already stored, does
+        not fail for it."""
+        code = "ledger_unreadable"
         try:
-            return self.balance(order.project_id)
-        except CommandError:
-            return None
+            balance = self.balance(order.project_id)
+        except CommandError as error:
+            balance, code = None, error.code
+        if balance is not None:
+            return balance, ()
+        message = (
+            f"No se puede leer el libro de gasto ({code}): el saldo no se conoce. Míralo con "
+            "`mcc budget status`."
+        )
+        return None, (WarningInfo(LEDGER_UNREADABLE, message),)
 
     def _execute(self, order: TakeOrder, folder: str) -> CommandResult:
         # Again with the turn: it may have been closed while waiting for it.
@@ -224,10 +234,10 @@ class TakeVoice:
             raise _nothing_paid(error) from error
         plan = _plan(takes, set(voices))
         # As it was before this order asked for anything.
-        plan["budget"] = self._balance(order)
+        plan["budget"], warnings = self._balance(order)
         if reason is not None:
             plan["max_takes_reason"] = reason
-        run = _Run()
+        run = _Run(warnings=list(warnings))
         try:
             for number, asked in enumerate(takes, start=1):
                 missing = {name: request for name, request in asked if name not in voices}

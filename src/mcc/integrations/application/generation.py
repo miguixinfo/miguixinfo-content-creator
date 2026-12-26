@@ -7,6 +7,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any, Final, Protocol
 
+from mcc.integrations.application.gate import BLOCK_REASONS, LEDGER_UNREADABLE
 from mcc.integrations.application.registry import DeclarationFolders
 from mcc.integrations.domain import spend
 from mcc.integrations.domain.declaration import Declaration
@@ -56,8 +57,8 @@ class Planner:
     folders: DeclarationFolders
     load: Callable[[Declaration], MediaGenerator]
     read_prompt: Callable[[str], str]
-    # What is left, and why that amount would not go through now.
-    balance: Callable[[str, str, str, Decimal | None], tuple[dict[str, Any], str | None]]
+    # What is left (None if unknown), and why that amount would not go through now.
+    balance: Callable[[str, str, str, Decimal | None], tuple[dict[str, Any] | None, str | None]]
     today: Callable[[], date]
 
     def plan(self, order: PlanOrder) -> CommandResult:
@@ -88,6 +89,15 @@ class Planner:
             "priced_on": None,
             "budget": balance,
         }
+        warnings: list[WarningInfo] = []
+        if balance is None:
+            warnings.append(
+                WarningInfo(
+                    LEDGER_UNREADABLE,
+                    "No se puede leer el libro de gasto (ledger_unreadable): el saldo no se "
+                    "conoce. Míralo con `mcc budget status`.",
+                )
+            )
         data = {
             "changed": False,
             "integration": order.integration_id,
@@ -103,35 +113,48 @@ class Planner:
                 "Di lo máximo que puede costar con `--max-cost`; necesitará el sí de Miguel.",
                 details={"integration": order.integration_id, "unit": unit},
                 data=data,
+                text=" ".join(
+                    [
+                        "Coste desconocido: hace falta `--max-cost`, y ese tope necesita el sí "
+                        "de Miguel.",
+                        *([f"No se puede pedir ahora: {_why(reason)}."] if reason else []),
+                        _left(balance),
+                        "No se ha pedido nada.",
+                    ]
+                ),
             )
+        reasons = [] if reason is None else [reason]
         if amount is not None and max_cost is not None and amount > max_cost:
-            reason = reason or "over_max_cost"
-        warnings: tuple[WarningInfo, ...] = ()
+            reasons.append("over_max_cost")
         if amount is not None:
             assert estimate.priced_on is not None  # checked in `_estimate`
             plan["priced_on"] = estimate.priced_on.isoformat()
             if price_is_old(estimate.priced_on, self.today()):
-                warnings = (
+                warnings.append(
                     WarningInfo(
                         PRICE_STALE,
                         f"El precio de «{order.integration_id}» se leyó el "
                         f"{estimate.priced_on.isoformat()}: compruébalo antes de gastar.",
-                    ),
+                    )
                 )
-        plan["fits"] = reason is None
-        plan["reason"] = reason
+        plan["fits"] = not reasons
+        plan["reason"] = reasons[0] if reasons else None
+        plan["reasons"] = reasons
         # A cost nobody can estimate needs a yes even under the cap (E09-REQ-06.1).
         plan["approval_required"] = amount is None or reason in ("no_budget", "daily", "monthly")
         cost_text = (
-            f"Coste desconocido, tope {spend.plain(asked)}"
+            f"Coste desconocido, tope {spend.plain(asked)} {unit}."
             if amount is None
-            else f"Coste estimado {spend.plain(amount)}"
+            else f"Coste estimado {spend.plain(amount)} {unit} (precio del {plan['priced_on']})."
         )
-        text = (
-            f"{cost_text} {unit}; quedan {balance['day']['remaining']} hoy y "
-            f"{balance['month']['remaining']} este mes. No se ha pedido nada."
+        fits_text = "Cabe."
+        if reasons:
+            fits_text = f"No cabe: {'; '.join(_why(r, plan, unit) for r in reasons)}."
+        approval_text = (
+            "Necesita el sí de Miguel." if plan["approval_required"] else "No necesita aprobación."
         )
-        return CommandResult(data=data, text=text, warnings=warnings)
+        text = f"{cost_text} {fits_text} {approval_text} {_left(balance)} No se ha pedido nada."
+        return CommandResult(data=data, text=text, warnings=tuple(warnings))
 
     def _declaration(self, integration_id: str) -> Declaration:
         for declaration in self.folders.read()[0]:
@@ -180,7 +203,30 @@ class Planner:
         value = spend.as_amount(amount) if isinstance(amount, Decimal) else None
         if value is None or value <= 0 or type(priced_on) is not date:
             raise _not_runnable("su estimación no es una cantidad con la fecha de su precio")
+        # A date still to come would never grow old.
+        if priced_on > self.today():
+            raise _not_runnable("la fecha de su precio es posterior a hoy")
         return Estimate(value, priced_on)
+
+
+def _why(reason: str, plan: dict[str, Any] | None = None, unit: str = "") -> str:
+    if reason == "over_max_cost":
+        assert plan is not None
+        return f"pasa del `--max-cost` dado ({plan['max_cost']} {unit})"
+    words = {
+        "no_budget": "no hay un tope confirmado",
+        "daily": "pasa del tope de hoy",
+        "monthly": "pasa del tope de este mes",
+        "ledger_unreadable": "no se puede leer el libro de gasto",
+    } | BLOCK_REASONS
+    return words[reason]
+
+
+def _left(balance: dict[str, Any] | None) -> str:
+    if balance is None:
+        return "No se sabe cuánto queda: saldo desconocido."
+    day, month = balance["day"]["remaining"], balance["month"]["remaining"]
+    return f"Para este servicio quedan {day} hoy y {month} este mes."
 
 
 def _secret(value: str) -> bool:

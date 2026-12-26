@@ -188,3 +188,16 @@ def test_an_unknown_cost_needs_a_yes_even_under_the_cap(machine: Machine) -> Non
 
     # The yes is good for one operation.
     assert refused("BUDGET_REQUIRED", lambda: ask("r3")).details["quote_id"] != quote_id
+
+
+def test_a_request_printed_shows_no_header_value_nor_body() -> None:
+    request = OutboundRequest(
+        "POST",
+        "https://api.inventado.test/v1",
+        {"authorization": "Bearer valor-inventado", "x-api-key": "otra-cosa"},
+        b"texto-del-cuerpo",
+    )
+
+    shown = f"{request!r} {request}"
+
+    assert not any(value in shown for value in ("valor-inventado", "otra-cosa", "texto-del"))

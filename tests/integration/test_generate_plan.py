@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from mcc.cli.api import create_app, execute
 from mcc.integrations import wiring
 from mcc.integrations.api import GenerationRequest, reserve_budget, settle_grant, use_grant
 from tests.integration import test_budget as budgets
@@ -39,10 +40,10 @@ def repo(machine: Machine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> P
     return folder
 
 
-def cap(m: Machine, daily: float = 2, project: str = "uno") -> None:
+def cap(m: Machine, daily: float = 2, project: str = "uno", monthly: float = 30) -> None:
     m.ok(
         *("project", "set-budget", project, "--provider", "inventado", "--unit", "usd"),
-        *("--daily", str(daily), "--monthly", "30", "--source", "msg-1"),
+        *("--daily", str(daily), "--monthly", str(monthly), "--source", "msg-1"),
     )
 
 
@@ -244,3 +245,126 @@ def test_the_invented_adapter_keeps_the_contract(machine: Machine, repo: Path) -
 
     generation.assert_estimates(module.create(), request)
     assert wiring  # the adapter only needs the public facade
+
+
+# The text for people says the same as the JSON.
+
+
+def human(m: Machine, capsys: pytest.CaptureFixture[str], exit_code: int, *args: str) -> str:
+    capsys.readouterr()
+    assert execute(create_app(), [*args, "--human"]) == exit_code
+    return capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("daily", "monthly", "extra", "reasons", "says", "approval"),
+    [
+        (None, 30, (), ["no_budget"], ["no hay un tope confirmado"], True),
+        (0.4, 30, (), ["daily"], ["tope de hoy"], True),
+        (2, 0.4, (), ["monthly"], ["tope de este mes"], True),
+        (2, 30, ("--max-cost", "0.1"), ["over_max_cost"], ["`--max-cost` dado (0.1 usd)"], False),
+        (
+            0.4,
+            30,
+            ("--max-cost", "0.1"),
+            ["daily", "over_max_cost"],
+            ["tope de hoy", "`--max-cost` dado (0.1 usd)"],
+            True,
+        ),
+    ],
+)
+def test_the_text_says_why_it_does_not_fit(
+    machine: Machine,
+    repo: Path,
+    capsys: pytest.CaptureFixture[str],
+    daily: float | None,
+    monthly: float,
+    extra: tuple[str, ...],
+    reasons: list[str],
+    says: list[str],
+    approval: bool,
+) -> None:
+    if daily is not None:
+        cap(machine, daily, monthly=monthly)
+
+    plan = machine.ok(*generate(*extra))["data"]["plan"]
+    text = human(machine, capsys, 0, *generate(*extra))
+
+    assert (plan["fits"], plan["reason"], plan["reasons"]) == (False, reasons[0], reasons)
+    assert plan["approval_required"] is approval
+    assert "No cabe" in text and all(words in text for words in says), text
+    assert ("Necesita el sí de Miguel" in text) is approval
+    assert ("No necesita aprobación" in text) is not approval
+    assert "precio del 2026-12-01" in text
+
+
+def test_the_text_of_a_plan_that_fits(
+    machine: Machine, repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cap(machine)
+
+    text = human(machine, capsys, 0, *generate())
+
+    assert "Cabe." in text and "No cabe" not in text
+    assert "No necesita aprobación" in text and "precio del 2026-12-01" in text
+
+
+def test_the_text_of_a_paused_project_says_so(
+    machine: Machine, repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cap(machine)
+    machine.ok("project", "pause", "uno")
+
+    text = human(machine, capsys, 0, *generate())
+
+    assert "No cabe" in text and "El proyecto está en pausa" in text
+
+
+def test_the_text_of_a_cost_nobody_can_estimate(
+    machine: Machine, repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    generation.install(repo, estimate="unknown")
+    cap(machine)
+    machine.ok("project", "pause", "uno")
+
+    refused = human(machine, capsys, 6, *generate())
+    planned = human(machine, capsys, 0, *generate("--max-cost", "1"))
+
+    assert "necesita el sí de Miguel" in refused and "El proyecto está en pausa" in refused
+    assert "quedan 0 hoy" in refused
+    assert "Coste desconocido" in planned and "Necesita el sí de Miguel" in planned
+
+
+@pytest.mark.parametrize(
+    ("paused", "reasons"), [(False, ["ledger_unreadable"]), (True, ["project_paused"])]
+)
+def test_with_a_ledger_in_doubt_the_balance_is_unknown(
+    machine: Machine,
+    repo: Path,
+    capsys: pytest.CaptureFixture[str],
+    paused: bool,
+    reasons: list[str],
+) -> None:
+    cap(machine)
+    if paused:
+        machine.ok("project", "pause", "uno")
+    budgets.ledger_file(machine.folder("uno")).write_text("no\n", encoding="utf-8")
+
+    document = machine.ok(*generate())
+    text = human(machine, capsys, 0, *generate())
+
+    plan = document["data"]["plan"]
+    assert (plan["budget"], plan["fits"], plan["reasons"]) == (None, False, reasons)
+    assert [w["code"] for w in document["warnings"]] == ["LEDGER_UNREADABLE"]
+    assert "ledger_unreadable" in document["warnings"][0]["message"]
+    assert "No cabe" in text and "saldo desconocido" in text and "quedan" not in text
+
+
+def test_a_price_dated_after_today_is_refused(machine: Machine, repo: Path, clock: Clock) -> None:
+    cap(machine)
+    clock.now = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+    machine.ok(*generate())
+
+    clock.now = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
+
+    failed(machine, 7, "INTEGRATION_NOT_RUNNABLE", *generate())

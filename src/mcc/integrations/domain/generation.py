@@ -3,7 +3,7 @@
 import hashlib
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from typing import Final
@@ -44,8 +44,9 @@ class OutboundRequest:
 
     method: str
     url: str
-    headers: Mapping[str, str]
-    body: bytes
+    # Kept out of `repr`: the headers carry the credential and the body the request.
+    headers: Mapping[str, str] = field(repr=False)
+    body: bytes = field(repr=False)
 
 
 @dataclass(frozen=True)

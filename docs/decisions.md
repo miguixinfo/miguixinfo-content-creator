@@ -572,7 +572,14 @@ posteriores están en
     no estima, o que pide un sitio no declarado.
   - El plan no mira la credencial, la máquina (`hosts`) ni si la integración está activada (historia 9.5).
   - `voice take`: `data.plan.budget` va con y sin `--execute` (leído antes de pedir nada); si el libro no se puede leer
-    es `null` y la orden sigue como antes.
+    es `null` y la orden sigue como antes. Lo mismo en `integrations generate`, y las dos añaden el aviso
+    `LEDGER_UNREADABLE`, que nombra `ledger_unreadable`: un saldo desconocido nunca se muestra con cifras.
+  - `plan.reasons[]` lleva todos los motivos por los que no cabe (`reason` es el primero), y el texto de `--human` dice
+    lo mismo, con si hace falta el sí y la fecha del precio.
+  - Un precio con fecha posterior a hoy se rechaza (`INTEGRATION_NOT_RUNNABLE`): nunca llegaría a ser viejo.
+  - **Para la PO, a decidir en la segunda parte:** qué cantidad se reserva cuando hay estimación y además `--max-cost`
+    (el plan comprueba hoy la estimación contra los topes y `--max-cost` solo la limita); y que el saldo es por proyecto
+    y servicio, no por la cuenta del proveedor, que pueden compartir varios proyectos.
   - El límite total de un intercambio (`SocketDeadline`) pasa de `mcc.voice` a `mcc.shared` para que lo usen los dos
     envíos. La voz no cambia.
 
