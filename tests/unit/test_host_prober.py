@@ -4,11 +4,12 @@ import socket
 import ssl
 import threading
 from collections.abc import Iterator
+from typing import Any
 
 import httpx
 import pytest
 
-from mcc.integrations.adapters.outbound.prober import HttpProber
+from mcc.integrations.adapters.outbound.prober import SECONDS, HttpProber
 from mcc.integrations.domain.reachability import HostResult, HostStatus
 
 # Built in two pieces, so the scan of the repository does not take it for a key.
@@ -53,7 +54,7 @@ def through(monkeypatch: pytest.MonkeyPatch, port: int) -> None:
     [
         ("403 Forbidden", HostResult(HostStatus.BLOCKED, "proxy")),
         ("502 Bad Gateway", HostResult(HostStatus.UNREACHABLE, "proxy")),
-        ("407 Proxy Authentication Required", HostResult(HostStatus.UNREACHABLE, "proxy")),
+        ("407 Proxy Authentication Required", HostResult(HostStatus.UNREACHABLE, "proxy_auth")),
     ],
 )
 def test_the_proxy_of_the_environment_is_used_and_its_refusal_told(
@@ -91,7 +92,7 @@ def test_any_answer_of_the_site_is_reachable_with_one_bare_get() -> None:
     assert [(r.method, str(r.url)) for r in seen] == [("GET", f"https://{HOST}/")] * 2
     for request in seen:
         sent = set(request.headers)
-        assert not sent & {"authorization", "proxy-authorization", "cookie", "xi-api-key"}
+        assert sent == {"host", "accept", "accept-encoding", "connection", "user-agent"}
 
 
 def test_a_refusal_of_the_cloud_inside_the_tunnel_is_blocked() -> None:
@@ -100,6 +101,32 @@ def test_a_refusal_of_the_cloud_inside_the_tunnel_is_blocked() -> None:
     )
 
     assert HttpProber(transport).probe(HOST) == HostResult(HostStatus.BLOCKED, "proxy")
+
+
+def test_a_403_of_the_site_itself_is_an_answer() -> None:
+    transport = httpx.MockTransport(lambda request: httpx.Response(403))
+
+    assert HttpProber(transport).probe(HOST) == HostResult(HostStatus.REACHABLE)
+
+
+def test_the_certificate_is_checked_and_each_site_has_ten_seconds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    contexts: list[ssl.SSLContext] = []
+    timeouts: list[httpx.Timeout] = []
+
+    class Watched(httpx.Client):
+        def send(self, request: httpx.Request, **kwargs: Any) -> httpx.Response:
+            pool = getattr(self._transport, "_pool")  # noqa: B009
+            contexts.append(getattr(pool, "_ssl_context"))  # noqa: B009
+            timeouts.append(self.timeout)
+            return httpx.Response(200)
+
+    monkeypatch.setattr(httpx, "Client", Watched)
+
+    assert HttpProber().probe(HOST) == HostResult(HostStatus.REACHABLE)
+    assert [(c.verify_mode, c.check_hostname) for c in contexts] == [(ssl.CERT_REQUIRED, True)]
+    assert (SECONDS, timeouts) == (10.0, [httpx.Timeout(10.0)])
 
 
 def _failing(error: Exception) -> httpx.MockTransport:
@@ -147,3 +174,15 @@ def test_a_site_that_never_answers_is_cut(release: threading.Event) -> None:
     prober = HttpProber(httpx.MockTransport(hang), seconds=0.05)
 
     assert prober.probe(HOST) == HostResult(HostStatus.UNREACHABLE, "timeout")
+
+
+def test_a_probe_cut_by_the_time_of_the_whole_order_is_not_checked(
+    release: threading.Event,
+) -> None:
+    def hang(request: httpx.Request) -> httpx.Response:
+        release.wait(10)
+        return httpx.Response(200)
+
+    prober = HttpProber(httpx.MockTransport(hang))
+
+    assert prober.probe(HOST, 0.05) == HostResult(HostStatus.NOT_CHECKED, "deadline")

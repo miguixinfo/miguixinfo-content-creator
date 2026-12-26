@@ -1,7 +1,7 @@
 """`mcc doctor --integration <id>`: what one service lacks here; the network only if asked."""
 
 from collections.abc import Callable, Sequence
-from typing import Protocol
+from typing import Final, Protocol
 
 from mcc.integrations.application.registry import credential_status
 from mcc.integrations.domain.credentials import Credential
@@ -21,6 +21,8 @@ from mcc.shared.api import (
 )
 
 ALLOWED_HELP = "https://code.claude.com/docs/en/cloud-environments#allow-specific-domains"
+# All the probes of one order together.
+ONLINE_SECONDS: Final = 60.0
 
 
 class DeclarationFolder(Protocol):
@@ -34,8 +36,8 @@ class DeclarationFolder(Protocol):
 
 
 class HostProber(Protocol):
-    def probe(self, host: str) -> HostResult:
-        """Whether the site answers. Sends no credential and never raises."""
+    def probe(self, host: str, within: float) -> HostResult:
+        """Whether the site answers in `within` seconds. Sends no credential and never raises."""
         ...
 
 
@@ -46,6 +48,7 @@ def diagnose_integration(
     resolve: Callable[[str], Credential],
     host_role: Callable[[], str],
     prober: HostProber,
+    clock: Callable[[], float],
 ) -> CommandResult:
     declaration = _declaration(integration_id, folders)
     declared = declaration.declared
@@ -63,8 +66,11 @@ def diagnose_integration(
     uses = dict.fromkeys(declared["download_domains"], "download")
     uses.update(dict.fromkeys(declared["domains"], "api"))
     hosts = list(dict.fromkeys([*declared["domains"], *declared["download_domains"]]))
-    unchecked = HostResult(HostStatus.NOT_CHECKED)
-    results = {host: prober.probe(host) if online else unchecked for host in hosts}
+    results = (
+        _probe(hosts, prober, clock)
+        if online
+        else dict.fromkeys(hosts, HostResult(HostStatus.NOT_CHECKED))
+    )
     data = {
         "integration": declared["id"],
         "online": online,
@@ -82,10 +88,18 @@ def diagnose_integration(
             for host, result in results.items()
         ],
     }
-    lines = [
-        f"{declared['id']}: "
-        + ("no disponible: " + ", ".join(reasons) if reasons else "disponible")
-    ]
+    blocked = [h for h, r in results.items() if r.status is HostStatus.BLOCKED]
+    unreachable = [h for h, r in results.items() if r.status is HostStatus.UNREACHABLE]
+    not_probed = [h for h, r in results.items() if online and r.status is HostStatus.NOT_CHECKED]
+    # The first line never says more than what the probes found.
+    problems = [*reasons, *(["no se llega a sus sitios"] if blocked or unreachable else [])]
+    if problems:
+        headline = "no disponible: " + ", ".join(problems)
+    elif not_probed:
+        headline = "sin comprobar todos sus sitios"
+    else:
+        headline = "disponible"
+    lines = [f"{declared['id']}: {headline}"]
     lines += [
         f"  credencial {c['ref']}{'' if c['required'] else ' (opcional)'}: {c['status'].value}"
         for c in credentials
@@ -96,20 +110,36 @@ def diagnose_integration(
     if not online:
         lines.append("Sin `--online` no se toca la red.")
     text = "\n".join(lines)
-    blocked = [h for h, r in results.items() if r.status is HostStatus.BLOCKED]
-    unreachable = [h for h, r in results.items() if r.status is HostStatus.UNREACHABLE]
-    if blocked or unreachable:
+    if blocked or unreachable or not_probed:
+        unauthorized = [h for h in unreachable if results[h].reason == "proxy_auth"]
+        failed = blocked + unreachable
         raise CommandError(
             HOST_UNREACHABLE,
-            f"No se llega a: {', '.join(blocked + unreachable)}.",
-            _hint(blocked, unreachable),
-            # What the network forbids stays so until someone changes it.
-            retryable=not blocked,
-            details={"blocked": blocked, "unreachable": unreachable},
+            f"No se llega a: {', '.join(failed)}."
+            if failed
+            else f"Sin comprobar: {', '.join(not_probed)}.",
+            _hint(blocked, unreachable, unauthorized, not_probed),
+            # What the network or the proxy forbids stays so until someone changes it.
+            retryable=not blocked and not unauthorized,
+            details={"blocked": blocked, "unreachable": unreachable, "not_probed": not_probed},
             data=data,
             text=text,
         )
     return CommandResult(data=data, text=text)
+
+
+def _probe(
+    hosts: Sequence[str], prober: HostProber, clock: Callable[[], float]
+) -> dict[str, HostResult]:
+    """Each site in turn until the time of the order is spent; none is left out of the answer."""
+    end = clock() + ONLINE_SECONDS
+    results = {}
+    for host in hosts:
+        left = end - clock()
+        results[host] = (
+            prober.probe(host, left) if left > 0 else HostResult(HostStatus.NOT_CHECKED, "deadline")
+        )
+    return results
 
 
 def _declaration(integration_id: str, folders: DeclarationFolder) -> Declaration:
@@ -133,15 +163,33 @@ def _declaration(integration_id: str, folders: DeclarationFolder) -> Declaration
     )
 
 
-def _hint(blocked: Sequence[str], unreachable: Sequence[str]) -> str:
+def _hint(
+    blocked: Sequence[str],
+    unreachable: Sequence[str],
+    unauthorized: Sequence[str],
+    not_probed: Sequence[str],
+) -> str:
     hints = []
     if blocked:
-        sites = ", ".join(f"`{host}`" for host in blocked)
         hints.append(
-            f"Pide a Miguel que permita {sites} en la red del entorno de la nube "
+            f"Pide a Miguel que permita {_sites(blocked)} en la red del entorno de la nube "
             f"(dominios permitidos: {ALLOWED_HELP})."
         )
-    if unreachable:
-        sites = ", ".join(f"`{host}`" for host in unreachable)
-        hints.append(f"Comprueba la red o el proxy hasta {sites} y repite con `--online`.")
+    if unauthorized:
+        hints.append(
+            f"El proxy pide autenticación para {_sites(unauthorized)} (407): revisa las "
+            "credenciales del proxy (`HTTPS_PROXY`) o los dominios permitidos del entorno "
+            f"({ALLOWED_HELP}). Sin cambiar eso, otro intento dará lo mismo."
+        )
+    if others := [host for host in unreachable if host not in unauthorized]:
+        hints.append(f"Comprueba la red o el proxy hasta {_sites(others)} y repite con `--online`.")
+    if not_probed:
+        hints.append(
+            f"Sin probar {_sites(not_probed)}: las pruebas tienen {ONLINE_SECONDS:.0f} s en total. "
+            "Resuelve antes los sitios que no contestan y vuelve a probar."
+        )
     return " ".join(hints)
+
+
+def _sites(hosts: Sequence[str]) -> str:
+    return ", ".join(f"`{host}`" for host in hosts)

@@ -16,5 +16,6 @@ class HostStatus(StrEnum):
 @dataclass(frozen=True)
 class HostResult:
     status: HostStatus
-    # `proxy`, `dns`, `timeout`, `tls` or `connection`; None if there is nothing to explain.
+    # `proxy`, `proxy_auth`, `dns`, `timeout`, `tls`, `connection` or, for a site there was no
+    # time to ask, `deadline`; None if there is nothing to explain.
     reason: str | None = None

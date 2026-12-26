@@ -46,9 +46,15 @@ class FakeProber:
     def __init__(self) -> None:
         self.results: dict[str, HostResult] = {}
         self.probed: list[str] = []
+        self.within: list[float] = []
+        # A clock that only moves when a probe takes time.
+        self.now = 100.0
+        self.takes = 0.0
 
-    def probe(self, host: str) -> HostResult:
+    def probe(self, host: str, within: float) -> HostResult:
         self.probed.append(host)
+        self.within.append(within)
+        self.now += min(self.takes, within)
         return self.results.get(host, OK)
 
 
@@ -72,6 +78,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def prober(monkeypatch: pytest.MonkeyPatch) -> FakeProber:
     fake = FakeProber()
     monkeypatch.setattr(wiring, "_prober", lambda: fake)
+    monkeypatch.setattr(wiring, "_clock", lambda: fake.now)
     return fake
 
 
@@ -199,6 +206,122 @@ def test_a_host_that_is_not_reached_fails_with_the_whole_report(
     assert ("Miguel" in error["hint"]) is (result.status is HostStatus.BLOCKED)
     assert [d["status"] for d in document["data"]["domains"]] == ["reachable", result.status.value]
     assert document["data"]["domains"][1]["reason"] == result.reason
+
+
+def test_a_proxy_that_wants_credentials_is_not_worth_repeating(
+    repo: Path, run: Run, prober: FakeProber
+) -> None:
+    prober.results["cdn.ejemplo.com"] = HostResult(HostStatus.UNREACHABLE, "proxy_auth")
+    add(repo)
+
+    code, document, _ = run("--integration", "ejemplo", "--online")
+
+    error = document["error"]
+    assert (code, error["code"], error["retryable"]) == (7, "HOST_UNREACHABLE", False)
+    assert error["details"]["unreachable"] == ["cdn.ejemplo.com"]
+    assert "credenciales del proxy" in error["hint"]
+    assert "permitidos" in error["hint"]
+    assert "repite" not in error["hint"]
+
+
+@pytest.mark.parametrize("count", [20, 21])
+@pytest.mark.parametrize("field", ["domains", "download_domains"])
+def test_each_list_of_sites_has_at_most_twenty(
+    repo: Path, run: Run, prober: FakeProber, field: str, count: int
+) -> None:
+    add(repo, "ejemplo", None, **{field: [f"s{n}.ejemplo.com" for n in range(count)]})
+
+    code, document, _ = run("--integration", "ejemplo", "--online")
+
+    if count == 20:
+        assert code == 0
+    else:
+        assert (code, document["error"]["code"]) == (3, "INTEGRATION_INVALID")
+        assert f"`{field}`" in document["error"]["details"]["reason"]
+        assert prober.probed == []
+    assert load("integration.schema.json")["properties"][field]["maxItems"] == 20
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "metadata.google.internal",
+        "impresora.local",
+        "equipo.localdomain",
+        "localhost.ejemplo.com",
+        "nip.io",
+        "10.0.0.1.nip.io",
+        "app.sslip.io",
+    ],
+)
+@pytest.mark.parametrize("field", ["domains", "download_domains"])
+def test_an_internal_name_is_never_a_service(
+    repo: Path, run: Run, prober: FakeProber, field: str, host: str
+) -> None:
+    add(repo, "ejemplo", None, **{field: [host]})
+
+    code, document, _ = run("--integration", "ejemplo", "--online")
+
+    assert (code, document["error"]["code"]) == (3, "INTEGRATION_INVALID")
+    reason = document["error"]["details"]["reason"]
+    assert f"`{field}.0`" in reason
+    assert "nunca es un servicio público" in reason
+    assert prober.probed == []
+
+
+def test_a_name_that_only_looks_like_an_internal_one_is_taken(
+    repo: Path, run: Run, prober: FakeProber
+) -> None:
+    add(repo, domains=["internal.ejemplo.com", "snip.io", "mylocalhost.com"])
+
+    assert run("--integration", "ejemplo", "--online")[0] == 0
+
+
+def test_the_probes_stop_at_sixty_seconds_and_no_site_is_dropped(
+    repo: Path, run: Run, prober: FakeProber
+) -> None:
+    hosts = [f"s{n}.ejemplo.com" for n in range(9)]
+    add(repo, domains=hosts, download_domains=[])
+    prober.takes = 8.0
+
+    code, document, _ = run("--integration", "ejemplo", "--online")
+
+    assert prober.probed == hosts[:8]
+    assert prober.within == [60.0, 52.0, 44.0, 36.0, 28.0, 20.0, 12.0, 4.0]
+    domains = document["data"]["domains"]
+    assert [d["host"] for d in domains] == hosts
+    assert (domains[8]["status"], domains[8]["reason"]) == ("not_checked", "deadline")
+    error = document["error"]
+    assert (code, error["code"], error["retryable"]) == (7, "HOST_UNREACHABLE", True)
+    assert error["details"]["not_probed"] == ["s8.ejemplo.com"]
+    assert "60 s" in error["hint"]
+
+
+@pytest.mark.parametrize(
+    ("result", "headline"),
+    [
+        (OK, "ejemplo: disponible"),
+        (HostResult(HostStatus.BLOCKED, "proxy"), "ejemplo: no disponible: no se llega"),
+        (HostResult(HostStatus.UNREACHABLE, "dns"), "ejemplo: no disponible: no se llega"),
+        (HostResult(HostStatus.NOT_CHECKED, "deadline"), "ejemplo: sin comprobar"),
+    ],
+)
+def test_for_a_person_the_headline_says_what_the_probe_found(
+    repo: Path,
+    prober: FakeProber,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    result: HostResult,
+    headline: str,
+) -> None:
+    monkeypatch.setenv("MCC_SECRET_EJEMPLO", KEY)
+    prober.results["cdn.ejemplo.com"] = result
+    add(repo)
+
+    execute(create_app(), ["--human", "doctor", "--integration", "ejemplo", "--online"])
+    captured = capsys.readouterr()
+
+    assert any(line.startswith(headline) for line in (captured.out + captured.err).splitlines())
 
 
 @pytest.mark.parametrize("name", ["nada", "_template", "../ejemplo", KEY, ""])

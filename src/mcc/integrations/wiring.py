@@ -93,6 +93,11 @@ def _prober() -> HostProber:
     return HttpProber()
 
 
+def _clock() -> float:
+    """Seconds that only go forward; tests put their own here."""
+    return time.monotonic()
+
+
 def integration_diagnosis(
     repository: Callable[[], Path],
 ) -> Callable[[str, bool], CommandResult]:
@@ -101,7 +106,7 @@ def integration_diagnosis(
     def diagnose(integration_id: str, online: bool) -> CommandResult:
         folders = IntegrationFolders(repository(), configured_store)
         return diagnose_integration(
-            integration_id, online, folders, resolve_credential, host_role, _prober()
+            integration_id, online, folders, resolve_credential, host_role, _prober(), _clock
         )
 
     return diagnose

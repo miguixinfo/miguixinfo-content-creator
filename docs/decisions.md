@@ -544,9 +544,15 @@ posteriores están en
     Solo un sitio al que no se llega hace fallar la orden.
   - Se prueban `domains` y `download_domains`, una vez cada sitio, también si la integración no está disponible.
   - `blocked` es un 403 del proxy al `CONNECT`, o un 403 con la cabecera `x-deny-reason`. Cualquier otro fallo del
-    proxy, también el 407, es `unreachable` con `reason: proxy`. `HOST_UNREACHABLE` es reintentable solo si no hay
-    ningún sitio `blocked`.
+    proxy es `unreachable` con `reason: proxy`, salvo el 407, que es `proxy_auth`. `HOST_UNREACHABLE` es reintentable
+    solo si no hay ningún sitio `blocked` ni con `proxy_auth`.
   - Los 10 segundos son el límite total por sitio, con la consulta del nombre.
+  - E09: `domains` y `download_domains` admiten como máximo 20 sitios cada una. Más es `INTEGRATION_INVALID`.
+  - E09: `--online` tiene 60 segundos en total. Un sitio al que no da tiempo sale `not_checked` con
+    `reason: deadline`, y la orden falla con `HOST_UNREACHABLE` y `details.not_probed[]`: no se da por bueno lo que no
+    se ha probado.
+  - Un manifiesto no admite nombres `*.internal`, `*.local`, `*.localdomain` ni `localhost.*`, ni `nip.io` o
+    `sslip.io`: nunca son un servicio público.
   - Si no se lee ninguna carpeta (sin repositorio git, en el almacén o `integrations/` enlazada), la respuesta es
     `INTEGRATION_NOT_FOUND` con el motivo. Una carpeta enlazada es `INTEGRATION_INVALID`. El `id` escrito no se repite.
 

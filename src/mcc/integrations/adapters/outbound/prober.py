@@ -4,6 +4,7 @@
 so the probe goes the way a real call would. No redirect is followed and no body is read.
 """
 
+import math
 import socket
 import ssl
 import threading
@@ -26,13 +27,18 @@ class HttpProber:
         self._transport = transport
         self._seconds = seconds
 
-    def probe(self, host: str) -> HostResult:
+    def probe(self, host: str, within: float = math.inf) -> HostResult:
         # In a thread, so that the limit also covers the name lookup and a reply that drips in.
         results: list[HostResult] = []
         thread = threading.Thread(target=lambda: results.append(self._get(host)), daemon=True)
         thread.start()
-        thread.join(self._seconds)
-        return results[0] if results else _unreachable("timeout")
+        thread.join(min(self._seconds, within))
+        if results:
+            return results[0]
+        # Cut before its own limit, the site has not had its chance: nothing is said of it.
+        if within < self._seconds:
+            return HostResult(HostStatus.NOT_CHECKED, "deadline")
+        return _unreachable("timeout")
 
     def _get(self, host: str) -> HostResult:
         try:
@@ -49,6 +55,8 @@ class HttpProber:
             # The text is the status line of the reply to `CONNECT`.
             if str(error).startswith("403"):
                 return HostResult(HostStatus.BLOCKED, "proxy")
+            if str(error).startswith("407"):
+                return _unreachable("proxy_auth")
             return _unreachable("proxy")
         # Such as a proxy variable that means nothing; what it says is not repeated, for it
         # may hold the password of the proxy.
