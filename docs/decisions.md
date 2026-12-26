@@ -1481,8 +1481,8 @@ con vídeo dentro, y cómo se ve el blanco a 203 nits en la pantalla del Mac.
 
 ### SP-5 — rclone con cliente propio y Google Drive (2026-12-25)
 
-**Provisional: faltan los 3 GB desde el PC de Miguel y la lectura del día 8.** Lo que sigue está medido desde una sesión de
-nube, contra el Drive real, con archivos sintéticos en `mcc-spike-sp5`. Subidos unos 0,8 GB de los 5 del tope.
+**Falta solo la lectura del día 8.** Medido contra el Drive real, con archivos sintéticos en `mcc-spike-sp5`, desde una sesión
+de nube y, los 3 GB, desde el PC de Miguel (2026-12-26). Subidos unos 3,8 GB de los 5 del tope.
 
 **Entorno.** Linux x86_64; rclone 1.76.1 de los releases de GitHub, con el SHA-256 del zip comprobado contra `SHA256SUMS`
 (`76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31`). Remoto `mccdrive`, ámbito `drive.file`, cliente propio.
@@ -1494,9 +1494,11 @@ La cuenta tiene 5 TB libres. Las opciones son las de `mcc`: `--retries=1 --drive
 |---|---|---|---|---|---|
 | Nube | 1 de 200 MB (`copyto` / `cat`) | 7,4 s | 6,8 s | sí | 1 de 1 |
 | Nube | 60 de 5 MB (`copy`, 4 a la vez) | 15,0 s | 8,9 s | sí | 60 de 60 |
-| PC de Miguel (Fedora 44) | 1 de 2 GB y 200 de 5 MB | pendiente | pendiente | pendiente | pendiente |
+| PC de Miguel (Fedora 44) | 1 de 2 GB y 200 de 5 MB (`copy`, 4 a la vez) | 271 s | 270 s | sí | 201 de 201 |
 
-La clave es `Hashes.sha256`, como suponía `mcc`. El listado de los 61 archivos tardó 0,7 s.
+La clave es `Hashes.sha256`, como suponía `mcc`. El listado de los 61 archivos tardó 0,7 s, y el
+de los 201, 1 s. En el PC, unos 10 MiB/s en cada sentido. Antes de subir nada, el PC ya veía los 80 archivos creados desde la nube:
+dos máquinas con el mismo cliente comparten carpeta aunque el ámbito sea `drive.file`.
 
 **Reemplazos, cortes y rarezas.**
 
@@ -1514,6 +1516,16 @@ La clave es `Hashes.sha256`, como suponía `mcc`. El listado de los 61 archivos 
 | Acceso directo en el listado | sin las opciones, como un archivo más, con el tamaño y la huella del destino; con `--drive-skip-shortcuts`, no sale |
 | Documento de Google en el listado | sin las opciones, `doc.docx`, tamaño -1 y sin huella; con `--drive-skip-gdocs`, no sale |
 | Archivo creado por otra aplicación en la misma carpeta | **`drive.file` no lo muestra** |
+
+**Listado de un reemplazo de 1 MB por 40 MB, cortado a la mitad** (`ID` abreviado; igual con `SIGKILL` y con `SIGTERM`):
+
+| Momento | `f/x.bin` | `_versions/r1/f/x.bin` |
+|---|---|---|
+| Antes | 1 MB, `1CFtR` | no está |
+| A los 1,5 s | 1 MB, `1CFtR` | no está |
+| Subiendo | **no está** | 1 MB, `1CFtR` |
+| Tras el corte y 8 s después | **no está** | 1 MB, `1CFtR` |
+| Tras repetir la orden | 40 MB, `f8MaF` | 1 MB, `1CFtR` |
 
 **Errores.**
 
@@ -1548,6 +1560,9 @@ Cualquier proceso de la sesión puede leer esas variables. Con `drive.file` alca
   siempre. Anotar el reemplazo antes de empezar es necesario: el hueco sin nombre final es real.
 - `--immutable` y `--backup-dir` **no** protegen entre dos máquinas que suben a la vez. Hace falta volver a listar después, y no
   reemplazar nunca un nombre repetido, como ya hace `mcc`. No se ha probado `mcc` con dos `push` simultáneos.
+- **Un nombre repetido detiene el proyecto entero.** Comprobado con `mcc` y Drive: `push` y `pull` salen con código 5 sin copiar
+  nada, y `resolve` lo rechaza (`RESOLVE_REFUSED`). Miguel tiene que quitar uno a mano en Drive. El consejo de `push` y `pull`
+  apunta a `resolve`, que en este caso no sirve: pendiente de cambiar el texto.
 - **AD-10:** se propone al arquitecto la excepción ya supuesta: rclone lee su credencial de su archivo o de sus variables y `mcc`
   no la usa ni la muestra.
 - Lo que Miguel suba a mano a la carpeta de Drive no aparecerá en `mcc` (OQ-8).
@@ -1566,5 +1581,21 @@ Para que no caduque hay que publicar la aplicación («Publish app») y **volver
 
 Mientras no se publique, el permiso se renueva a mano cada semana. **La decisión es de Miguel.**
 
-**Pendiente.** Los 3 GB desde el PC, que el PC y la nube vean los mismos archivos, y la lectura del día 8. La carpeta
-`mcc-spike-sp5` la borra Miguel desde Drive cuando acabe la prueba.
+**Lista «verificar con rclone real» de E06 (historias 6.2 y 6.3).**
+
+| Punto | Estado |
+|---|---|
+| Clave `sha256` de `lsjson --hash`; código 3 de una carpeta que no existe | como se suponía |
+| `listremotes --long` con un remoto definido solo por variables | sale igual: `mccdrive: drive` |
+| `copyto` con `--immutable`, `--ignore-times` y `--backup-dir`, con la carpeta aún sin crear | como se suponía |
+| Un reemplazo no deja dos archivos con el mismo nombre | cierto, si antes no estaba repetido |
+| Dos altas del mismo archivo a la vez; subida matada a la mitad | medidas arriba |
+| `drive.file` oculta archivos existentes | sí, los que creó otra aplicación |
+| Accesos directos y documentos de Google | no salen con las opciones de `mcc` |
+| Renovar el token escribe configuración | con el remoto en variables, no crea ningún archivo. **Abierto** con un `rclone.conf` ya existente, el caso del PC |
+| Carpetas repetidas en Drive | **abierto** |
+| `trashed_only` y `root_folder_id` en la configuración del remoto | **abierto** |
+| `cat` de un archivo grande dentro del límite de una hora | probado con 200 MB. **Abierto** para más: a los 10 MiB/s del PC caben unos 35 GB en una hora |
+
+**Pendiente.** La lectura del día 8, en una PR aparte. La carpeta `mcc-spike-sp5` se conserva de momento para la historia de
+recomendaciones de borrado; después la borra Miguel desde Drive.
