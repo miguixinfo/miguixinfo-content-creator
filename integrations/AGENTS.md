@@ -7,6 +7,8 @@ Cada servicio externo es una carpeta `integrations/<id>/`; `mcc integrations lis
 - `integration.yaml`, con todos los campos de [su esquema](../schemas/integration.schema.json). `id` es el nombre de la
   carpeta y el del servicio en los topes y en el libro de gasto. Copia la de [ElevenLabs](elevenlabs/integration.yaml).
 - Si el servicio necesita código propio, `adapter.py`, y sus tests (`test_*.py`).
+- Un generador de pago implementa `MediaGenerator` de `mcc.integrations.api`: `estimate` sin red ni ficheros, por exceso
+  y con la fecha en que se leyó el precio. Nunca abre conexiones: el envío es del núcleo.
 
 ## Qué no va
 

@@ -5,12 +5,9 @@ which is what works in the cloud. No redirect is followed.
 """
 
 import base64
-import contextlib
 import json
 import math
 import re
-import socket
-import threading
 import time
 from decimal import Decimal
 from typing import Any, Final
@@ -25,7 +22,12 @@ from mcc.integrations.api import (
     use_grant,
     variable_of,
 )
-from mcc.shared.api import AUTH_REJECTED, PROVIDER_UNAVAILABLE, CommandError
+from mcc.shared.api import (
+    AUTH_REJECTED,
+    PROVIDER_UNAVAILABLE,
+    CommandError,
+    SocketDeadline,
+)
 from mcc.voice.application.ports import SynthesisFailed
 from mcc.voice.domain.speech import (
     CREDENTIAL_REF,
@@ -117,47 +119,10 @@ class ElevenLabs:
         return outcome
 
 
-class _Deadline:
-    """Shuts the socket down when the time is up, so that no wait of `httpx` outlasts it.
-
-    Its own timeouts are per read: headers that drip in never reach them.
-    """
-
-    def __init__(self, seconds: float) -> None:
-        self.ends = time.monotonic() + seconds
-        self._socket: socket.socket | None = None
-        self._lock = threading.Lock()
-        self._timer = threading.Timer(max(seconds, 0.0), self._cut)
-        self._timer.daemon = True
-
-    def __enter__(self) -> "_Deadline":
-        self._timer.start()
-        return self
-
-    def __exit__(self, *error: object) -> None:
-        self._timer.cancel()
-
-    def trace(self, event: str, info: dict[str, Any]) -> None:
-        """What `httpx` tells of the connection: its socket is kept."""
-        if event.endswith(("connect_tcp.complete", "start_tls.complete")):
-            with self._lock:
-                self._socket = info["return_value"].get_extra_info("socket")
-            if time.monotonic() >= self.ends:
-                self._cut()
-
-    def _cut(self) -> None:
-        with self._lock:
-            if self._socket is None:
-                return
-            # The plain call: that of a TLS socket also drops its state under a reader.
-            with contextlib.suppress(OSError):
-                socket.socket.shutdown(self._socket, socket.SHUT_RDWR)
-
-
 def _send(
     client: httpx.Client, message: httpx.Request, credential: Credential
 ) -> Speech | SynthesisFailed:
-    with _Deadline(DEADLINE_S) as deadline:
+    with SocketDeadline(DEADLINE_S) as deadline:
         message.extensions["trace"] = deadline.trace
         return _exchange(client, message, credential, deadline.ends)
 

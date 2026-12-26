@@ -7,7 +7,13 @@ from typing import Final
 import httpx
 import typer
 
-from mcc.integrations.api import release_grant, reserve_budget, resolve_credential, settle_grant
+from mcc.integrations.api import (
+    release_grant,
+    reserve_budget,
+    resolve_credential,
+    settle_grant,
+    spend_balance,
+)
 from mcc.media.api import audio_tool
 from mcc.shared.api import CommandResult, HealthCheck, InstallHint, SchemaDocument
 from mcc.voice.adapters.inbound.commands import script_app, voice_app
@@ -26,7 +32,7 @@ from mcc.voice.application.speak import Speaker, SpeechOrder, Spoken
 from mcc.voice.application.take import TakeOrder, TakeVoice, VideoState
 from mcc.voice.domain.review import Review
 from mcc.voice.domain.script import ScriptSheet
-from mcc.voice.domain.speech import Speech
+from mcc.voice.domain.speech import PROVIDER, UNIT, Speech
 from mcc.voice.domain.timings import Timings
 from mcc.workspace.api import (
     cache_folder,
@@ -129,6 +135,7 @@ def voice_commands() -> typer.Typer:
             timings_bytes,
             reviewers(),
             review_bytes,
+            lambda project: spend_balance(project, PROVIDER, UNIT),
         )
         return use_case.take(TakeOrder(project_id, video_id, request_id, execute, max_takes))
 

@@ -1,5 +1,6 @@
 """Public facade of mcc.shared."""
 
+from mcc.shared.adapters.outbound.deadline import SocketDeadline
 from mcc.shared.adapters.outbound.whole_files import add_whole, folder_turn, rename_if_absent
 from mcc.shared.application.health import (
     HealthCheck,
@@ -31,6 +32,7 @@ from mcc.shared.domain.errors import (
     CONTENT_ROOT_MISSING,
     CONTENT_ROOT_NOT_FOUND,
     CONTENT_ROOT_NOT_WRITABLE,
+    COST_CAP_REQUIRED,
     CREDENTIAL_MISSING,
     DUPLICATE_CONTENT,
     EVIDENCE_MISSING,
@@ -42,6 +44,7 @@ from mcc.shared.domain.errors import (
     HOST_UNREACHABLE,
     INTEGRATION_INVALID,
     INTEGRATION_NOT_FOUND,
+    INTEGRATION_NOT_RUNNABLE,
     INTERNAL_ERROR,
     INVALID_CREDENTIAL_REF,
     INVALID_FACT,
@@ -131,6 +134,7 @@ __all__ = [
     "CONTENT_ROOT_MISSING",
     "CONTENT_ROOT_NOT_FOUND",
     "CONTENT_ROOT_NOT_WRITABLE",
+    "COST_CAP_REQUIRED",
     "CREDENTIAL_MISSING",
     "DUPLICATE_CONTENT",
     "EVIDENCE_MISSING",
@@ -142,6 +146,7 @@ __all__ = [
     "HOST_UNREACHABLE",
     "INTEGRATION_INVALID",
     "INTEGRATION_NOT_FOUND",
+    "INTEGRATION_NOT_RUNNABLE",
     "INTERNAL_ERROR",
     "INVALID_CREDENTIAL_REF",
     "INVALID_FACT",
@@ -212,6 +217,7 @@ __all__ = [
     "ProcessResult",
     "ProcessRunner",
     "SchemaDocument",
+    "SocketDeadline",
     "ToolCheck",
     "WarningInfo",
     "add_whole",

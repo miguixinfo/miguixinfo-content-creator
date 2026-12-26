@@ -5,6 +5,7 @@ from typing import Annotated
 
 import typer
 
+from mcc.integrations.application.generation import PlanOrder
 from mcc.shared.api import Actor, CommandResult
 
 ProjectId = Annotated[str, typer.Option("--project", help="Proyecto.")]
@@ -45,7 +46,9 @@ def budget_app(
 
 
 def integrations_app(
-    list_all: Callable[[], CommandResult], validate: Callable[[], CommandResult]
+    list_all: Callable[[], CommandResult],
+    validate: Callable[[], CommandResult],
+    generate: Callable[[PlanOrder], CommandResult],
 ) -> typer.Typer:
     app = typer.Typer(rich_markup_mode=None, help="Servicios declarados en `integrations/`.")
 
@@ -62,5 +65,27 @@ def integrations_app(
     def validate_command() -> CommandResult:
         """Comprueba cada carpeta: declaración, adaptador y tests, sin ejecutar su código."""
         return validate()
+
+    @app.command("generate")
+    def generate_command(
+        integration_id: Annotated[str, typer.Argument(help="Carpeta de `integrations/`.")],
+        project: ProjectId,
+        capability: Annotated[str, typer.Option("--capability", help="Operación declarada.")],
+        model: Annotated[str, typer.Option("--model", help="Modelo del servicio.")],
+        prompt_file: Annotated[str, typer.Option("--prompt-file", help="Texto de la petición.")],
+        param: Annotated[
+            list[str] | None, typer.Option("--param", help="`clave=valor`; se puede repetir.")
+        ] = None,
+        max_cost: Annotated[
+            float | None,
+            typer.Option("--max-cost", help="Lo máximo que puede costar, en su unidad."),
+        ] = None,
+    ) -> CommandResult:
+        """Cuánto costaría y cuánto queda del presupuesto. No pide nada ni escribe."""
+        return generate(
+            PlanOrder(
+                project, integration_id, capability, model, prompt_file, param or [], max_cost
+            )
+        )
 
     return app
