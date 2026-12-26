@@ -267,6 +267,9 @@
     },
     "GENERATION_UNKNOWN": {
       "exit_code": 9
+    },
+    "JOB_NOT_FOUND": {
+      "exit_code": 4
     }
   }
 }

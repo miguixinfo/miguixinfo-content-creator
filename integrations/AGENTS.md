@@ -9,8 +9,11 @@ Cada servicio externo es una carpeta `integrations/<id>/`; `mcc integrations lis
 - Si el servicio necesita código propio, `adapter.py`, y sus tests (`test_*.py`).
 - Un generador de pago implementa `MediaGenerator` de `mcc.integrations.api`: `estimate` sin red ni ficheros, por exceso
   y con la fecha en que se leyó el precio; `submit` arma la petición de pago, `submitted` saca el número de la respuesta
-  y `charged` dice lo que un rechazo cobró (o `None`). Nunca abre conexiones: el envío es del núcleo. Su test de
-  contrato es una subclase de `GeneratorContract` (`tests/support/generation.py`).
+  y `charged` dice lo que un rechazo cobró (o `None`). Para seguir el trabajo, `status` arma la consulta gratuita (un
+  `GET` sin cuerpo; el número del proveedor es un dato y se codifica) y `progress` la entiende: `Progress` con
+  `running`, `succeeded` o `failed` y el coste, `None` solo si la respuesta no lo nombra; ante una respuesta que no
+  entiende, lanza. Nunca abre conexiones: enviar y consultar es del núcleo. Su test de contrato es una subclase de
+  `GeneratorContract` (`tests/support/generation.py`).
 
 - Si tiene servidor MCP o cobra, `guard.json` con todos los campos de [su esquema](../schemas/guard.schema.json):
   `mcp_url` o `mcp_command` (la dirección, o la orden entera con la que se lanza; `null` si no hay), `mcp_servers`

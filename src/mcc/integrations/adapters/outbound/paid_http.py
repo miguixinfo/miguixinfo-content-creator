@@ -58,6 +58,22 @@ def send(
     return outcome
 
 
+def query(
+    request: OutboundRequest,
+    domains: Sequence[str],
+    transport: httpx.BaseTransport | None = None,
+) -> Answer:
+    """A free question, with no grant: only a `GET` with no body may be one (INV-5.14)."""
+    if request.method != "GET" or request.body:
+        error = CommandError(
+            INTEGRATION_NOT_RUNNABLE,
+            "El adaptador pide consultar el estado con algo que no es un `GET` sin cuerpo.",
+            "No se ha enviado nada; corrige la carpeta de la integración.",
+        )
+        raise SendFailed(error, sent=False)
+    return send(request, domains, lambda: None, transport)
+
+
 def _prepared(
     request: OutboundRequest, domains: Sequence[str], transport: httpx.BaseTransport | None
 ) -> tuple[httpx.Client, httpx.Request]:

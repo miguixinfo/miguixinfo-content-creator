@@ -1,5 +1,6 @@
 """A paid job kept in its project, and what an answer of its provider means (story 9.4). Pure."""
 
+import hashlib
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -16,6 +17,11 @@ JOB_ID_PATTERN: Final = r"^gen_[0-9A-HJKMNP-TV-Z]{26}$"
 REMOTE_ID_PATTERN: Final = r"^[!-~]{1,512}$"
 # The provider answers these without doing the work: nothing is charged.
 REFUSED: Final = frozenset({400, 401, 402, 403, 404, 413, 422, 429})
+# Seconds of `--wait`, and between the free queries it makes.
+DEFAULT_WAIT_S: Final = 600
+MAX_WAIT_S: Final = 1800
+FIRST_PAUSE_S: Final = 5.0
+LAST_PAUSE_S: Final = 30.0
 
 
 class JobStatus(StrEnum):
@@ -27,6 +33,9 @@ class JobStatus(StrEnum):
     SUCCEEDED = "succeeded"
     FAILED = "failed"
     UNKNOWN = "unknown"
+
+
+FINAL: Final = (JobStatus.SUCCEEDED, JobStatus.FAILED)
 
 
 @dataclass(frozen=True)
@@ -64,6 +73,11 @@ def subject_of(fingerprint: str) -> str:
     """The `subject_id` of the spend comes from the request, not from its job: an approval
     holds for the order repeated."""
     return f"gen:{fingerprint}"
+
+
+def number_mark(remote_id: str) -> str:
+    """What the history keeps of the number given at acceptance, outside `job.json`."""
+    return f"remote_sha256:{hashlib.sha256(remote_id.encode()).hexdigest()}"
 
 
 def is_job_id(value: str) -> bool:

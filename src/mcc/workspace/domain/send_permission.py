@@ -76,6 +76,7 @@ class HistoryEvent:
     host_id: str | None = None
     actor: str | None = None
     file: str | None = None
+    source: str | None = None
 
 
 @dataclass(frozen=True)

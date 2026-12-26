@@ -19,6 +19,7 @@ from mcc.integrations.domain.generation import (
     Estimate,
     GenerationRequest,
     OutboundRequest,
+    Progress,
 )
 from mcc.integrations.domain.spend import estimate_credits
 from mcc.integrations.wiring import (
@@ -38,6 +39,7 @@ __all__ = [
     "GenerationRequest",
     "MediaGenerator",
     "OutboundRequest",
+    "Progress",
     "ProxyInjected",
     "Secret",
     "estimate_credits",

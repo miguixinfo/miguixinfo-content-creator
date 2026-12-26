@@ -17,8 +17,10 @@ from mcc.integrations.domain.generation import (
     Estimate,
     GenerationRequest,
     OutboundRequest,
+    Progress,
     price_is_old,
 )
+from mcc.integrations.domain.jobs import DEFAULT_WAIT_S, MAX_WAIT_S
 from mcc.shared.api import (
     COST_CAP_REQUIRED,
     INTEGRATION_NOT_FOUND,
@@ -61,6 +63,15 @@ class MediaGenerator(Protocol):
         """What a refusal says it cost all the same; None if it says nothing."""
         ...
 
+    def status(self, remote_id: str, credential: Credential) -> OutboundRequest:
+        """The free query of an accepted job: a `GET` with no body. The number of the
+        provider is data: encode it."""
+        ...
+
+    def progress(self, answer: Answer) -> Progress:
+        """What the answer to that query says; raises for one it does not understand."""
+        ...
+
 
 @dataclass(frozen=True)
 class PlanOrder:
@@ -74,6 +85,8 @@ class PlanOrder:
     max_cost: float | None
     execute: bool = False
     again: bool = False
+    # Seconds to follow the job after asking for it.
+    wait_s: int = DEFAULT_WAIT_S
     # The one of this run, for the history of the project.
     request_id: str = ""
 
@@ -113,6 +126,7 @@ class Planner:
     today: Callable[[], date]
 
     def prepare(self, order: PlanOrder) -> Prepared:
+        require_wait(order.wait_s)  # the same with and without `--execute`
         declaration = self.declaration(order.integration_id)
         declared = declaration.declared
         cost = declared["cost"]
@@ -271,6 +285,15 @@ class Planner:
         if priced_on > self.today():
             raise not_runnable("la fecha de su precio es posterior a hoy")
         return Estimate(value, priced_on)
+
+
+def require_wait(seconds: int) -> None:
+    if not 0 <= seconds <= MAX_WAIT_S:
+        raise CommandError(
+            USAGE_ERROR,
+            f"`--wait` va de 0 a {MAX_WAIT_S} segundos.",
+            "Para esperar más, repite `resume`.",
+        )
 
 
 def _why(reason: str, plan: dict[str, Any] | None = None, unit: str = "") -> str:
