@@ -6,6 +6,7 @@
     "elevenlabs",
     "claude_ai_ElevenLabs"
   ],
+  "mcp_env": [],
   "free_tools": [],
   "paid_hosts": [
     "api.elevenlabs.io"

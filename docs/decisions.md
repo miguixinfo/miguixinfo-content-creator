@@ -649,20 +649,37 @@ posteriores están en
     un servidor que se lanza, que no tiene dirección). La dirección y la orden se comparan exactas.
   - Lleva `guard.json` toda integración que cobra, también si no tiene MCP. El test de la historia 9.3 lo crea ahora
     para sus integraciones de pago. `paid_hosts` puede llevar sitios de más: solo bloquean más.
-  - **Credenciales.** Toda cabecera debe ser `${VAR}` (con `Bearer`, `Basic`, `Token` o `ApiKey` delante si hace
-    falta), salvo `Accept`, `Content-Type` y `User-Agent`. En `env`, argumentos y dirección, lo que tenga nombre de
-    credencial debe ser `${VAR}`, y nada puede tener forma de clave. Se rechaza `${VAR:-…}` en cualquier sitio, sea o
-    no una credencial. Límite: una clave corta, sin forma conocida y con un nombre neutro pasa.
-  - **Versión exacta.** Solo `npx [-y] paquete@X.Y.Z`, `uvx paquete@X.Y.Z` o `uvx --from paquete==X.Y.Z orden`, y
-    `docker run [-i --rm --init -e] imagen@sha256:…`. Se rechazan etiquetas de imagen, direcciones git (también con
-    commit), otras opciones del lanzador, rutas al programa y cualquier otro programa. También las variables que
-    cambian qué se ejecuta o de dónde baja (`npm_config_*`, `UV_*`, `PIP_*`, `PATH`, `NODE_OPTIONS`…). Límite: la
-    versión fija el paquete, no sus dependencias.
+  - **Credenciales: lista de lo admitido.** En una posición que puede llevar una clave no se busca «algo con forma de
+    clave»: el valor es una referencia `${VAR}` o un literal inofensivo (`true`, `false`, hasta cinco cifras, un nivel
+    de registro, `stdio`, `http`, `sse`, `serve`, `start`, `mcp` o vacío).
+    - Cabeceras: nombre válido (sin espacios ni `:`) y valor `${VAR}`, con `Bearer`, `Basic`, `Token` o `ApiKey`
+      delante si hace falta. `Accept`, `Content-Type` y `User-Agent` admiten además su forma habitual.
+    - `env`: cada nombre está en `mcp_env` del `guard.json`; con nombre de credencial, solo `${VAR}`.
+    - Argumentos del programa: opciones (`--letras` o `-x`), literales inofensivos, cabeceras como las de arriba y
+      direcciones `https://` sin usuario y con parámetros `${VAR}` o inofensivos. `${VAR}` solo detrás de una opción
+      con nombre de credencial, y lo que sigue a esa opción es `${VAR}` aunque parezca otra opción.
+    - `oauth`: `clientId` (identificador sin forma de clave, o `${VAR}`) y `callbackPort` (número de puerto).
+    - Además, nada puede tener forma de clave (tampoco de UUID), se rechaza `${VAR:-…}` en cualquier sitio y un texto
+      de más de 4096 caracteres. Límite: un valor de hasta cinco cifras en un nombre neutro, o una clave en la ruta de
+      una dirección sin forma conocida, pasa.
+  - `guard.json` está en git: su `mcp_command` pasa las mismas comprobaciones, y sus direcciones deben ser de
+    `domains`. **Para el arquitecto:** campo nuevo y obligatorio `mcp_env` (nombres de variables admitidas).
+  - **Versión exacta.** Solo `npx [-y] paquete@X.Y.Z` (semver estricto, cifras ASCII), `uvx paquete@X.Y.Z` o
+    `uvx --from paquete==X.Y.Z orden`, y `docker run [-i --rm --init -e] imagen@sha256:…`. Se rechazan etiquetas,
+    direcciones git, otras opciones del lanzador, rutas y, como paquete u orden, los lanzadores e intérpretes (`npm`,
+    `npx`, `node`, `python*`, `uv`, `pip*`, `sh`, `bash`, `env`, `docker`…). Con `mcp-remote`, el destino va escrito.
+    Las variables que cambian qué se ejecuta o de dónde baja (`npm_config_*`, `UV_*`, `PIP_*`, `DOCKER_*`, `LD_*`,
+    `DYLD_*`, `NODE_*`, `PYTHON*`, `XDG_*`, `SSL_CERT_*`, `*_PROXY`, `PATH`, `HOME`, `APPDATA`, `ENV`…) se rechazan
+    sin mirar mayúsculas, aunque estén en `mcp_env`. Límite: la versión fija el paquete, no sus dependencias, y la
+    lista de intérpretes no es completa.
+  - **Sin escritura externa:** se rechaza el MCP de una integración `publishing` o `storage`. Límite: el manifiesto no
+    dice si las de otro `kind` escriben fuera.
   - **Lo que se admite en el archivo:** solo `mcpServers`, hasta 20 servidores y 64 KiB; en un servidor `stdio`,
     `type`, `command`, `args` y `env`; en uno `http` o `sse`, `type`, `url`, `headers` y `oauth` (`clientId`,
     `callbackPort`). `headersHelper` y cualquier otro campo o tipo se rechazan.
   - **De pago:** un servidor con nombre de un servicio que cobra, o que nombre uno de sus sitios en cualquier campo,
     se rechaza aunque otra integración lo declare. Higgsfield aún no tiene carpeta: hoy se rechaza por no declarado.
+    Antes de buscar el sitio se deshacen los `%XX`, las formas Unicode equivalentes, los puntos IDNA y lo invisible.
   - ElevenLabs: `mcp_url` `https://api.elevenlabs.io/v1/mcp` (docs/research/B-video-tools.md); `free_tools` queda
     vacío hasta verificar los nombres de sus herramientas y `unit` `credits` está **sin verificar** para el MCP.
   - Límite conocido: solo se revisa `.mcp.json` de la raíz, no uno en una subcarpeta.

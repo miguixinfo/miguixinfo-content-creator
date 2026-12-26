@@ -978,7 +978,7 @@ integración desactivada.
 
 Historia 9.6, primera parte (pendiente del arquitecto). `integrations validate` revisa además `.mcp.json` y cada
 `integrations/<id>/guard.json` (`schemas/guard.schema.json`: `schema_version`, `mcp_url`, `mcp_command`,
-`mcp_servers[]`, `free_tools[]`, `paid_hosts[]` y `unit`). Sus faltas van en el mismo `data.problems[]`: las de
+`mcp_servers[]`, `mcp_env[]`, `free_tools[]`, `paid_hosts[]` y `unit`). Sus faltas van en el mismo `data.problems[]`: las de
 `.mcp.json` con `folder` y `path` `.mcp.json` y `field` `mcpServers.<nombre>[.<campo>]` (`file` si no se puede leer).
 Ningún valor del archivo se repite. Código `INTEGRATION_INVALID` (3).
 

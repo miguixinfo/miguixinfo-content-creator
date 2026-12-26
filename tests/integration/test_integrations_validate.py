@@ -68,6 +68,7 @@ def guarded(folder: Path) -> None:
         "mcp_url": None,
         "mcp_command": None,
         "mcp_servers": [],
+        "mcp_env": [],
         "free_tools": [],
         "paid_hosts": declaration["domains"],
         "unit": "usd",

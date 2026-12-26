@@ -19,7 +19,17 @@ from mcc.integrations.adapters.outbound.declarations import (
     said,
 )
 from mcc.integrations.domain.declaration import Declaration, Problem
-from mcc.integrations.domain.mcp_rules import FILE, KnownService, has_credential, review_document
+from mcc.integrations.domain.mcp_rules import (
+    ENV_NAME,
+    FILE,
+    MAX_VALUE,
+    KnownService,
+    command_breaches,
+    has_credential,
+    label,
+    redirects,
+    review_document,
+)
 from mcc.shared.api import SchemaDocument
 
 GUARD_FILE: Final = "guard.json"
@@ -30,6 +40,10 @@ _Address = Annotated[str, StringConstraints(pattern=rf"^https://{HOST_PATTERN}(/
 _Word = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,127}$")]
 
 
+_EnvName = Annotated[str, StringConstraints(pattern=rf"^{ENV_NAME}$")]
+_WRITES: Final = ("publishing", "storage")
+
+
 class GuardModel(StrictModel):
     """`integrations/<id>/guard.json`: every field is required. The hook reads it too."""
 
@@ -37,6 +51,7 @@ class GuardModel(StrictModel):
     mcp_url: _Address | None
     mcp_command: Annotated[list[str], Field(min_length=1, max_length=50)] | None
     mcp_servers: Annotated[list[_Word], Field(max_length=20)]
+    mcp_env: Annotated[list[_EnvName], Field(max_length=50)]
     free_tools: Annotated[list[_Word], Field(max_length=200)]
     paid_hosts: Domains
     unit: ServiceName | None
@@ -124,6 +139,7 @@ class McpReview:
             guard, found = _guard(file)
             if guard is not None:
                 found = list(_disagreements(guard, declared))
+                found += _launched(guard, declared["domains"])
         elif paid:
             found = [("guard.json", "falta: un servicio que cobra lo necesita")]
         problems += [
@@ -141,8 +157,15 @@ class McpReview:
             names += guard.mcp_servers
         else:
             names = list(guard.mcp_servers)
-        command = tuple(guard.mcp_command) if guard.mcp_command else None
-        return KnownService(paid, tuple(names), guard.mcp_url, command, tuple(dict.fromkeys(hosts)))
+        return KnownService(
+            paid,
+            tuple(names),
+            guard.mcp_url,
+            tuple(guard.mcp_command) if guard.mcp_command else None,
+            tuple(dict.fromkeys(hosts)),
+            tuple(guard.mcp_env),
+            declared["kind"] in _WRITES,
+        )
 
 
 def _guard(file: Path) -> tuple[GuardModel | None, list[tuple[str, str]]]:
@@ -154,14 +177,26 @@ def _guard(file: Path) -> tuple[GuardModel | None, list[tuple[str, str]]]:
         guard = GuardModel.model_validate(document)
     except ValidationError as error:
         fields = {
-            ".".join(said(str(part)) for part in one["loc"]) or GUARD_FILE
+            ".".join(label(str(part)) for part in one["loc"]) or GUARD_FILE
             for one in error.errors(include_input=False, include_url=False)
         }
         return None, [(field, "no cumple el esquema") for field in sorted(fields)]
-    written = [*(guard.mcp_command or []), *guard.mcp_servers, *guard.free_tools]
-    if any(has_credential(value) for value in [*written, guard.mcp_url or ""]):
+    written = [*(guard.mcp_command or []), *guard.mcp_servers, *guard.free_tools, *guard.mcp_env]
+    written.append(guard.mcp_url or "")
+    if any(len(value) > MAX_VALUE for value in written):
+        return None, [(GUARD_FILE, "tiene un texto demasiado largo")]
+    if any(has_credential(value) for value in written):
         return None, [(GUARD_FILE, "tiene forma de credencial; escribe solo su nombre")]
     return guard, []
+
+
+def _launched(guard: GuardModel, domains: list[str]) -> Iterator[tuple[str, str]]:
+    """The variables and the command that it declares."""
+    for position, name in enumerate(guard.mcp_env):
+        if redirects(name):
+            yield f"mcp_env.{position}", "cambia qué programa se ejecuta o de dónde se descarga"
+    if guard.mcp_command:
+        yield from command_breaches(guard.mcp_command, guard.mcp_env, domains)
 
 
 def _disagreements(guard: GuardModel, declared: Any) -> Iterator[tuple[str, str]]:

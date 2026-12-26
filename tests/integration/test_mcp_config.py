@@ -6,6 +6,7 @@ No test uses the network, and no server is launched.
 import json
 import socket
 import subprocess
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -65,6 +66,7 @@ def integration(
                 "mcp_command": None,
                 "mcp_servers": [name],
                 "free_tools": [],
+                "mcp_env": [],
                 "paid_hosts": list(domains) if paid else [],
                 "unit": "usd" if paid else None,
                 **(guard or {}),
@@ -75,9 +77,9 @@ def integration(
     return folder
 
 
-def local(root: Path, command: list[str]) -> None:
-    """A free integration whose server is launched by `command`."""
-    integration(root, "ejemplo", mcp_url=None, mcp_command=command)
+def local(root: Path, command: list[str], env: tuple[str, ...] = ()) -> None:
+    """A free integration whose server is launched by `command` with the variables `env`."""
+    integration(root, "ejemplo", mcp_url=None, mcp_command=command, mcp_env=list(env))
 
 
 def configure(root: Path, servers: dict[str, Any]) -> None:
@@ -211,7 +213,7 @@ def test_a_written_credential_of_a_launched_server_is_refused(
     repo: Path, run: Run, extra: list[str], env: dict[str, str], field: str, secret: str
 ) -> None:
     command = [*PACKAGE, *extra]
-    integration(repo, "ejemplo", mcp_url=None, mcp_command=PACKAGE)
+    local(repo, PACKAGE, tuple(env))
     configure(repo, {"ejemplo": stdio(*command, env=env)})
 
     assert f"mcpServers.ejemplo.{field}" in fields(run, secret)
@@ -219,7 +221,7 @@ def test_a_written_credential_of_a_launched_server_is_refused(
 
 def test_references_in_env_args_and_address_pass(repo: Path, run: Run) -> None:
     command = [*PACKAGE, "--api-key", "${TOKEN}", "--header", "Authorization: Bearer ${TOKEN}"]
-    local(repo, command)
+    local(repo, command, ("API_KEY", "NIVEL"))
     configure(repo, {"ejemplo": stdio(*command, env={"API_KEY": "${TOKEN}", "NIVEL": "info"})})
     passes(run)
 
@@ -274,7 +276,7 @@ def test_a_server_is_declared_with_its_name_and_address(
     ],
 )
 def test_an_exact_version_passes(repo: Path, run: Run, command: list[str]) -> None:
-    local(repo, command)
+    local(repo, command, ("TOKEN",))
     configure(repo, {"ejemplo": stdio(*command)})
 
     passes(run)
@@ -500,3 +502,311 @@ def test_a_free_integration_needs_no_guard(repo: Path, run: Run) -> None:
     integration(repo, "ejemplo", guard="")
 
     passes(run)
+
+
+def guarded(run: Run, *secrets: str) -> list[str]:
+    """The fields of the `guard.json` problems."""
+    return [f for folder, f in refused(run, *secrets) if folder == "integrations/ejemplo"]
+
+
+def launched(repo: Path, *extra: str, env: dict[str, str] | None = None) -> None:
+    """`.mcp.json` asks for `extra` after a well declared package and its variables."""
+    local(repo, PACKAGE, tuple(env or {}))
+    configure(repo, {"ejemplo": stdio(*PACKAGE, *extra, env=env or {})})
+
+
+UUID = "3f2b8c1a-9d4e-4f6a-" + "8b2c-7e5d1a0c9f34"
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("EJ_CLAVE", "abc123"),
+        ("CONTRASENA", "abc123"),
+        ("EJ_JWT", "abc123"),
+        ("CREDS", "abc123"),
+        ("EJ_JWT", "12345"),
+        ("NEUTRA", "abc123"),
+        ("NEUTRA", UUID),
+        ("NEUTRA", "123456789012"),
+        ("NEUTRA", "${A}abc123"),
+    ],
+)
+def test_a_variable_of_env_is_a_reference_or_a_harmless_literal(
+    repo: Path, run: Run, name: str, value: str
+) -> None:
+    launched(repo, env={name: value})
+
+    assert fields(run, value) == [f"mcpServers.ejemplo.env.{name}"]
+
+
+@pytest.mark.parametrize("value", ["${OTRA}", "true", "FALSE", "8080", "debug", ""])
+def test_a_harmless_variable_of_env_passes(repo: Path, run: Run, value: str) -> None:
+    launched(repo, env={"NEUTRA": value})
+
+    passes(run)
+
+
+@pytest.mark.parametrize(
+    ("extra", "position"),
+    [
+        (['--config={"apiKey":"abc123"}'], 2),
+        (['{"apiKey":"abc123"}'], 2),
+        (["--clave", "abc123"], 3),
+        (["--headers=Authorization: abc123"], 2),
+        (["--api-key", "-abc123"], 3),
+        (["--api-key", "--abc"], 3),
+        (["-abc123"], 2),
+        (["--opcion", "abc123"], 3),
+        (["--opcion=abc123"], 2),
+        (["NEUTRA=abc123"], 2),
+        (["--header", 'Accept: {"apiKey":"abc123"}'], 3),
+        (["https://mcp.ejemplo.com/mcp?q=abc123"], 2),
+        ([f"https://mcp.ejemplo.com/{UUID}"], 2),
+    ],
+)
+def test_an_argument_is_a_reference_or_a_known_literal(
+    repo: Path, run: Run, extra: list[str], position: int
+) -> None:
+    launched(repo, *extra)
+
+    assert f"mcpServers.ejemplo.args.{position}" in fields(run, "abc123", UUID)
+
+
+@pytest.mark.parametrize(
+    ("oauth", "field"),
+    [
+        ({"clientId": {"clientSecret": "abc123"}}, "oauth.clientId"),
+        ({"clientId": '{"clientSecret":"abc123"}'}, "oauth.clientId"),
+        ({"clientSecret": "abc123"}, "oauth"),
+        ({"callbackPort": "abc123"}, "oauth.callbackPort"),
+    ],
+)
+def test_oauth_is_typed(repo: Path, run: Run, oauth: dict[str, Any], field: str) -> None:
+    integration(repo, "ejemplo")
+    configure(repo, {"ejemplo": http(oauth=oauth)})
+
+    assert f"mcpServers.ejemplo.{field}" in fields(run, "abc123")
+
+
+@pytest.mark.parametrize(
+    ("extra", "field"),
+    [
+        (["--api-key", "abc123"], "mcp_command.4"),
+        (["--api-key", "${X:-abc123}"], "mcp_command.4"),
+        (["--opcion", "abc123"], "mcp_command.4"),
+        (["https://otro.ejemplo.net/mcp"], "mcp_command.3"),
+    ],
+)
+def test_the_command_of_guard_is_checked_too(
+    repo: Path, run: Run, extra: list[str], field: str
+) -> None:
+    """INV-2: `guard.json` is in git."""
+    local(repo, [*PACKAGE, *extra])
+
+    assert field in guarded(run, "abc123")
+
+
+@pytest.mark.parametrize(
+    "command", [["npx", "paquete"], ["node", "server.js"], ["uvx", "--from", "p==1.2.3", "bash"]]
+)
+def test_the_command_of_guard_is_pinned_too(repo: Path, run: Run, command: list[str]) -> None:
+    local(repo, command)
+
+    assert guarded(run)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["npx", "p@1.2.3-a..b"],
+        ["npx", "p@1.2.3-01"],
+        ["npx", "p@01.2.3"],
+        ["npx", "p@1.2.3+a..b"],
+        ["npx", "p@1.2.\u0663"],
+        ["uvx", "p@1.2.\u0663"],
+        ["npx", "npm@10.0.0", "exec", "-y", "evil@latest"],
+        ["npx", "node@22.0.0", "-e", "x"],
+        ["uvx", "python@3.12.1", "-c", "x"],
+        ["uvx", "--from", "p==1.2.3", "bash", "-c", "npx evil"],
+        ["uvx", "--from", "p==1.2.3", "/bin/sh"],
+        ["uvx", "--from", "p==1.2.3", "Python3.12"],
+        ["uvx", "--from", "p==1.2.3", "--with"],
+        ["uvx", "--from", "pip==1.2.3", "orden"],
+    ],
+)
+def test_a_launcher_or_a_mutable_tag_is_not_pinned(
+    repo: Path, run: Run, command: list[str]
+) -> None:
+    local(repo, command)
+    configure(repo, {"ejemplo": stdio(*command)})
+
+    assert "mcpServers.ejemplo.args" in fields(run)
+
+
+@pytest.mark.parametrize("version", ["1.2.3-alpha.1.x-y+build.007", "10.20.30"])
+def test_a_semver_version_passes(repo: Path, run: Run, version: str) -> None:
+    command = ["npx", f"paquete@{version}"]
+    local(repo, command)
+    configure(repo, {"ejemplo": stdio(*command)})
+
+    passes(run)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "XDG_CONFIG_HOME",
+        "HTTPS_PROXY",
+        "http_proxy",
+        "ALL_PROXY",
+        "NO_PROXY",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+        "NODE_EXTRA_CA_CERTS",
+        "NODE_OPTIONS",
+        "PYTHONHOME",
+        "PYTHONPATH",
+        "BASH_ENV",
+        "ENV",
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "Path",
+        "LD_PRELOAD",
+        "LD_LIBRARY_PATH",
+        "DYLD_INSERT_LIBRARIES",
+        "NPM_CONFIG_REGISTRY",
+        "UV_INDEX_URL",
+        "PIP_INDEX_URL",
+        "DOCKER_HOST",
+    ],
+)
+def test_a_redirect_is_refused_even_if_declared(repo: Path, run: Run, name: str) -> None:
+    launched(repo, env={name: "${X}"})
+
+    problems = refused(run)
+    assert (".mcp.json", f"mcpServers.ejemplo.env.{name}") in problems
+    assert ("integrations/ejemplo", "mcp_env.0") in problems
+
+
+def test_a_variable_that_is_not_declared_is_refused(repo: Path, run: Run) -> None:
+    local(repo, PACKAGE, ("NEUTRA",))
+    configure(repo, {"ejemplo": stdio(*PACKAGE, env={"OTRA": "${X}"})})
+
+    assert fields(run) == ["mcpServers.ejemplo.env.OTRA"]
+
+
+def test_docker_variables_follow_the_same_rules(repo: Path, run: Run) -> None:
+    command = ["docker", "run", "-e", "HTTPS_PROXY", "-e", "NEUTRA=abc123", f"img{DIGEST}"]
+    local(repo, command, ("NEUTRA",))
+    configure(repo, {"ejemplo": stdio(*command)})
+
+    assert {"mcpServers.ejemplo.args.2", "mcpServers.ejemplo.args.4"} <= set(fields(run, "abc123"))
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "https://%41pi.elevenlabs.io/v1",
+        "https://%2541pi.elevenlabs.io/v1",
+        "https://\uff41pi.elevenlabs.io/v1",
+        "https://api\u3002elevenlabs\uff0eio/v1",
+        "https://api.eleven\tlabs.io/v1",
+        "https://api.eleven\u200blabs.io/v1",
+        "https://%EF%BD%81pi.elevenlabs.io/v1",
+    ],
+)
+def test_a_disguised_paid_site_is_refused(repo: Path, run: Run, written: str) -> None:
+    """INV-5.16."""
+    host = "api.elevenlabs.io"
+    integration(repo, "elevenlabs", paid=True, domains=(host,), mcp_url=ELEVENLABS)
+    launched(repo, env={"BASE_URL": written})
+
+    code, document, _ = run()
+    assert code == 3
+    assert any("cobra" in p["message"] for p in document["data"]["problems"])
+
+
+def test_a_paid_site_is_found_in_any_value(repo: Path, run: Run) -> None:
+    host = "api.elevenlabs.io"
+    integration(repo, "elevenlabs", paid=True, domains=(host,), mcp_url=ELEVENLABS)
+    integration(repo, "ejemplo")
+    configure(repo, {"ejemplo": http(otro={"a": [f"%41{host[1:]}"]})})
+
+    code, document, _ = run()
+    assert code == 3
+    assert any("cobra" in p["message"] for p in document["data"]["problems"])
+
+
+@pytest.mark.parametrize("value", ["x", "${X}"])
+@pytest.mark.parametrize(
+    "change", [lambda n, v: {"headers": {n: v}}, lambda n, v: {n: v}], ids=["header", "key"]
+)
+def test_a_name_that_is_not_a_name_is_hidden(
+    repo: Path, run: Run, value: str, change: Callable[[str, str], dict[str, Any]]
+) -> None:
+    integration(repo, "ejemplo")
+    configure(repo, {"ejemplo": http(**change("X-Api-Key: abc123", value))})
+
+    assert any("[oculto]" in field for field in fields(run, "abc123"))
+
+
+def test_the_name_of_a_variable_is_a_name(repo: Path, run: Run) -> None:
+    launched(repo, env={"A=abc123": "${X}"})
+
+    problems = refused(run, "abc123")
+    assert (".mcp.json", "mcpServers.ejemplo.env.[oculto]") in problems
+
+
+@pytest.mark.parametrize("url", ["${MCP_URL}", "https://${SITIO}/mcp", "http://mcp.ejemplo.com"])
+def test_the_destination_of_a_bridge_is_a_literal(repo: Path, run: Run, url: str) -> None:
+    command = ["npx", "mcp-remote@1.0.0", url]
+    local(repo, command)
+    configure(repo, {"ejemplo": stdio(*command)})
+
+    problems = refused(run)
+    assert (".mcp.json", "mcpServers.ejemplo.args.1") in problems
+    assert ("integrations/ejemplo", "mcp_command.2") in problems
+
+
+@pytest.mark.parametrize("kind", ["publishing", "storage"])
+def test_a_server_that_writes_outside_is_refused(repo: Path, run: Run, kind: str) -> None:
+    folder = integration(repo, "ejemplo")
+    file = folder / "integration.yaml"
+    file.write_text(file.read_text("utf-8").replace("kind: stock", f"kind: {kind}"), "utf-8")
+    configure(repo, {"ejemplo": http()})
+
+    assert fields(run) == ["mcpServers.ejemplo"]
+
+
+@pytest.mark.parametrize("where", ["value", "name"])
+def test_a_very_long_text_is_refused_at_once(repo: Path, run: Run, where: str) -> None:
+    long = "${" * 30_000
+    integration(repo, "ejemplo")
+    server = http(headers={"Accept": long}) if where == "value" else http(headers={long: "x"})
+    configure(repo, {"ejemplo": server})
+
+    started = time.monotonic()
+    assert fields(run)
+    assert time.monotonic() - started < 3
+
+
+@pytest.mark.parametrize(
+    ("url", "secret"),
+    [
+        ("https://yo:cl'ave@mcp.ejemplo.com/mcp", "cl'ave"),
+        (f"{URL}#pwd=zq1", "zq1"),
+    ],
+)
+def test_user_and_fragment_of_an_address(repo: Path, run: Run, url: str, secret: str) -> None:
+    integration(repo, "ejemplo", mcp_url=URL)
+    configure(repo, {"ejemplo": http(url=url)})
+
+    assert "mcpServers.ejemplo.url" in fields(run, secret)
+
+
+def test_the_site_of_the_paid_address_is_a_paid_site(repo: Path, run: Run) -> None:
+    integration(repo, "ejemplo", paid=True, domains=("otro.ejemplo.com",))
+
+    assert guarded(run) == ["paid_hosts"]

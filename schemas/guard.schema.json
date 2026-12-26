@@ -45,6 +45,15 @@
       "title": "Mcp Servers",
       "type": "array"
     },
+    "mcp_env": {
+      "items": {
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$",
+        "type": "string"
+      },
+      "maxItems": 50,
+      "title": "Mcp Env",
+      "type": "array"
+    },
     "free_tools": {
       "items": {
         "pattern": "^[A-Za-z0-9][A-Za-z0-9 _.-]{0,127}$",
@@ -83,6 +92,7 @@
     "mcp_url",
     "mcp_command",
     "mcp_servers",
+    "mcp_env",
     "free_tools",
     "paid_hosts",
     "unit"

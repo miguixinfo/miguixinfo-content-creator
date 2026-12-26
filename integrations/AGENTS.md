@@ -17,7 +17,8 @@ Cada servicio externo es una carpeta `integrations/<id>/`; `mcc integrations lis
 
 - Si tiene servidor MCP o cobra, `guard.json` con todos los campos de [su esquema](../schemas/guard.schema.json):
   `mcp_url` o `mcp_command` (la dirección, o la orden entera con la que se lanza; `null` si no hay), `mcp_servers`
-  (nombres con los que se conoce), `free_tools`, `paid_hosts` y `unit`. Si cobra, `paid_hosts` lleva todos sus
+  (nombres con los que se conoce), `mcp_env` (nombres de las variables que se le pueden dar), `free_tools`,
+  `paid_hosts` y `unit`. Si cobra, `paid_hosts` lleva todos sus
   `domains` y el sitio de `mcp_url`, y `unit` no es `null`; si es gratuito, van vacío y `null`, y el sitio de
   `mcp_url` está en `domains`. Copia el de [ElevenLabs](elevenlabs/guard.json).
 
@@ -41,6 +42,8 @@ Las carpetas que empiezan por `_` son plantillas y no se listan.
   clase `Test…` la hereda (en `conftest.py` no cuenta).
 
 La misma orden revisa `.mcp.json` sin conectar ni lanzar nada. Solo admite servidores de integraciones gratuitas,
-declarados en su `guard.json` con el mismo nombre y la misma dirección u orden; las credenciales van como `${VAR}`
-(sin valor por defecto) u OAuth, y una orden solo puede ser `npx`, `uvx` o `docker` con versión o `sha256` exactos.
+declarados en su `guard.json` con el mismo nombre y la misma dirección u orden, y no los de `publishing` o `storage`.
+Las credenciales van como `${VAR}` (sin valor por defecto) u OAuth; en `env`, argumentos y cabeceras solo se escribe
+`${VAR}` o un literal inofensivo (ver [decisiones](../docs/decisions.md)). Una orden solo puede ser `npx`, `uvx` o
+`docker` con versión o `sha256` exactos; `guard.json` cumple las mismas reglas.
 Un MCP de pago no va nunca en ese archivo.
