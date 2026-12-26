@@ -1569,13 +1569,11 @@ cambios, primera bajada, reemplazo con copia en `_versions/` y conflicto (códig
 `mcc` con `SIGKILL` en mitad de una subida de 60 MB no quedó rclone vivo ni archivo a medias, y repetir `push` subió solo lo que
 faltaba. Para esta prueba hubo que dejar pasar a rclone las variables del remoto, solo en el programa de prueba.
 
-**Desde la nube, `mcc` no ve el remoto (pendiente, para la historia 5 o un bug propio).** La credencial está solo en las variables
-`RCLONE_CONFIG_MCCDRIVE_TYPE`, `_SCOPE`, `_CLIENT_ID`, `_CLIENT_SECRET` y `_TOKEN` del entorno. rclone renueva el acceso con ellas
-sin escribir ningún archivo. Pero `RcloneTool` las descarta de su entorno:
-
-- `sync status` sale con `SYNC_REMOTE_INVALID`. Hay que dejar pasar solo esas cinco del remoto configurado, no cualquier
-  `RCLONE_*`.
-- `doctor --profile sync` da `rclone-config` por ausente aunque el remoto venga del entorno.
+**Desde la nube, `mcc` ve el remoto desde la PR 67.** La credencial está solo en las variables `RCLONE_CONFIG_MCCDRIVE_TYPE`,
+`_SCOPE`, `_CLIENT_ID`, `_CLIENT_SECRET` y `_TOKEN` del entorno. rclone renueva el acceso con ellas sin escribir ningún archivo.
+Al hacer la prueba, `RcloneTool` las descartaba y `sync status` salía con `SYNC_REMOTE_INVALID`. Repetido el 2026-12-26 con la
+PR 67, sin programa de prueba y contra el Drive real: `sync status` da código 0 y `doctor --profile sync` pone en verde `rclone`,
+`rclone-config` y `sync-remotes`. Sin la variable `_TYPE`, vuelven a fallar los dos, como se espera.
 
 Cualquier proceso de la sesión puede leer esas variables. Con `drive.file` alcanzan solo a lo que creó ese cliente.
 
@@ -1604,7 +1602,8 @@ Para que no caduque hay que publicar la aplicación («Publish app») y **volver
 3. Hay un modo «Personal» que tampoco pide verificación. Que no tenga vuelta atrás viene de notas sin comprobar: no usarlo sin
    confirmarlo.
 
-Mientras no se publique, el permiso se renueva a mano cada semana. **La decisión es de Miguel.**
+**Decisión de Miguel (2026-12-26): no se publica y el permiso se renueva a mano cada semana**, en el PC y en la nube. Consecuencia:
+si se pasa la semana, `mcc sync` falla con `AUTH_REJECTED` hasta renovarlo. Los pasos de arriba quedan por si cambia de idea.
 
 **Lista «verificar con rclone real» de E06 (historias 6.2 y 6.3).**
 
