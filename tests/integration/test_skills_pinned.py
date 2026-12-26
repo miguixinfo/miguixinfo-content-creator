@@ -169,6 +169,69 @@ def test_the_mac_folder_file_is_ignored(tmp_path: Path, lint: Run) -> None:
     assert lint()[0] == 0
 
 
+@pytest.mark.parametrize("folder", [".agents/skills", ".claude/skills"])
+@pytest.mark.parametrize("name", [".DS_Store-evil", ".DS_Store"])
+def test_a_folder_named_like_the_mac_file_is_not_ignored(
+    tmp_path: Path, lint: Run, folder: str, name: str
+) -> None:
+    add(tmp_path)
+    lock(tmp_path, ajena=ENTRY)
+    (tmp_path / folder / name).mkdir()
+    (tmp_path / folder / name / "SKILL.md").write_text("x")
+
+    code, document, _ = lint()
+
+    assert code == 3, document
+    assert [p["skill"] for p in document["data"]["problems"]] == [name]
+
+
+@pytest.mark.parametrize("folder", [".agents", ".agents/skills", ".claude", ".claude/skills"])
+def test_no_folder_on_the_way_to_a_skill_is_a_link(
+    tmp_path: Path, tmp_path_factory: pytest.TempPathFactory, lint: Run, folder: str
+) -> None:
+    add(tmp_path)
+    lock(tmp_path, ajena=ENTRY)
+    outside = tmp_path_factory.mktemp("fuera") / "movida"
+    shutil.move(tmp_path / folder, outside)
+    (tmp_path / folder).symlink_to(outside)
+
+    code, document, _ = lint()
+
+    assert code == 3, document
+    found = [(p["field"], p["path"]) for p in document["data"]["problems"]]
+    assert ("entry", folder) in found
+
+
+@pytest.mark.parametrize("name", ["ajena", "mcc-propia"])
+def test_a_link_that_goes_through_another_one_fails(tmp_path: Path, lint: Run, name: str) -> None:
+    add(tmp_path, name, link=False)
+    header = f"---\nname: {name}\ndescription: x\n---\n"
+    (tmp_path / ".agents/skills" / name / "SKILL.md").write_text(header)
+    lock(tmp_path, **({} if name.startswith("mcc-") else {name: ENTRY}))
+    (tmp_path / "fuera").symlink_to(Path(".agents/skills") / name)
+    (tmp_path / ".claude/skills").mkdir(parents=True)
+    (tmp_path / ".claude/skills" / name).symlink_to(Path("../../fuera"))
+
+    assert_fails(lint, name, "link", f".claude/skills/{name}")
+
+
+def test_a_link_must_say_its_target_character_by_character(tmp_path: Path, lint: Run) -> None:
+    add(tmp_path, link=False)
+    lock(tmp_path, ajena=ENTRY)
+    (tmp_path / ".claude/skills").mkdir(parents=True)
+    (tmp_path / ".claude/skills/ajena").symlink_to("../../.agents/skills/./ajena")
+
+    assert_fails(lint, "ajena", "link", ".claude/skills/ajena")
+
+
+def test_a_long_name_is_said_in_the_message(tmp_path: Path, lint: Run) -> None:
+    name = "imagegeneration002preview"
+    add(tmp_path, name)
+    lock(tmp_path)
+
+    assert_fails(lint, name, "skills-lock.json", f".agents/skills/{name}")
+
+
 def test_no_key_of_the_list_is_repeated(tmp_path: Path, lint: Run) -> None:
     lock(tmp_path, **{KEY: {"source": KEY, "commit": KEY}})
 

@@ -3,6 +3,7 @@
 import ast
 import io
 import os
+import re
 import tokenize
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -26,7 +27,10 @@ from mcc.shared.api import has_secret_prefix, looks_secret, looks_secret_strict
 MAX_CODE_BYTES: Final = 256 * 1024
 # What may lie loose in `integrations/`.
 _LOOSE: Final = ("AGENTS.md",)
-_IGNORED: Final = (".DS_Store", "__pycache__")
+# Runs that the strict detector would take for a key in a name such as `imagegeneration002`.
+_IDENTIFIER: Final = re.compile(r"[a-z0-9_.-]+")
+_HEX: Final = re.compile(r"[0-9a-f]{16,}")
+_UNBROKEN: Final = re.compile(r"[a-z0-9]{32,}")
 _PARSE_ERRORS: Final = (OSError, SyntaxError, ValueError, RecursionError, MemoryError)
 
 
@@ -50,7 +54,8 @@ class IntegrationReview:
         problems: list[Problem] = []
         for entry in sorted(base.iterdir()):
             path = shown_path(entry)
-            if entry.name in _IGNORED:
+            mac_file = entry.name == ".DS_Store" and entry.is_file() and not entry.is_symlink()
+            if mac_file or entry.name == "__pycache__":
                 continue
             if entry.is_symlink():
                 problems.append(_entry(path, path, "es un enlace"))
@@ -90,10 +95,12 @@ class IntegrationReview:
         contract = False
         for file in code:
             shown = _relative(file, folder)
-            is_test = file.name.startswith("test_") or file.name == "conftest.py"
+            # pytest runs `test_*.py`: a contract inherited in `conftest.py` tests nothing.
+            is_contract_test = file.name.startswith("test_")
+            is_test = is_contract_test or file.name == "conftest.py"
             is_adapter = adapter is not None and file == folder / entry_file
             if is_test and not is_adapter:
-                contract = contract or self._uses_contract(file)
+                contract = contract or (is_contract_test and self._uses_contract(file))
                 continue
             try:
                 source = _source(file)
@@ -187,4 +194,16 @@ def _is_key(value: str) -> bool:
         return True
     if len(value.split()) != 1:
         return False
-    return has_secret_prefix(value) or any(looks_secret_strict(p) for p in value.split("/"))
+    return has_secret_prefix(value) or any(
+        looks_secret_strict(p) and (has_secret_prefix(p) or not _is_identifier(p))
+        for p in value.split("/")
+    )
+
+
+def _is_identifier(word: str) -> bool:
+    """Lowercase and digits, as the name of a model: not hexadecimal and no very long run."""
+    return (
+        _IDENTIFIER.fullmatch(word) is not None
+        and _HEX.search(word) is None
+        and _UNBROKEN.search(word) is None
+    )

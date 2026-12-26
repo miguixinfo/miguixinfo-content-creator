@@ -4,6 +4,7 @@ It stops carelessness, not someone who wants to get around it: the review of the
 """
 
 import ast
+import sys
 from collections.abc import Iterator
 from typing import Final
 
@@ -36,8 +37,12 @@ ALLOWED_STDLIB: Final = frozenset(
         "zoneinfo",
     }
 )
-# Names that load or run what the imports do not show.
-_DYNAMIC: Final = frozenset({"__builtins__", "__import__", "compile", "eval", "exec"})
+# Names that open a file, or load or run what the imports do not show.
+_FORBIDDEN_NAMES: Final = frozenset(
+    {"__builtins__", "__import__", "compile", "eval", "exec", "open"}
+)
+# `datetime.time` is a class, although a module has that name; `bltns` is `builtins`.
+_NOT_MODULES: Final = frozenset({"datetime.time"})
 _SUPPORT: Final = ("tests", "support")
 
 
@@ -49,12 +54,22 @@ def forbidden_uses(tree: ast.AST) -> list[tuple[int, str]]:
             found += [(node.lineno, a.name) for a in node.names if not _allowed(a.name)]
         elif isinstance(node, ast.ImportFrom):
             module = "." * node.level + (node.module or "")
-            if not _allowed(module):
-                joint = "" if module.endswith(".") else "."
-                names = [f"{module}{joint}{a.name}" for a in node.names]
-                found += [(node.lineno, name) for name in names if not _allowed(name)]
-        elif isinstance(node, ast.Name) and node.id in _DYNAMIC:
+            joint = "" if module.endswith(".") else "."
+            names = [(a.name, f"{module}{joint}{a.name}") for a in node.names]
+            if _allowed(module):
+                found += [(node.lineno, full) for name, full in names if _is_hidden(name, full)]
+            else:
+                found += [(node.lineno, full) for _, full in names if not _allowed(full)]
+        elif isinstance(node, ast.Name) and node.id in _FORBIDDEN_NAMES:
             found.append((node.lineno, node.id))
+        elif (
+            # `import urllib.parse` binds `urllib`, and with it whatever else is loaded.
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id == "urllib"
+            and node.attr != "parse"
+        ):
+            found.append((node.lineno, f"urllib.{node.attr}"))
     return sorted(found)
 
 
@@ -62,6 +77,13 @@ def _allowed(module: str) -> bool:
     parts = module.split(".")
     facade = len(parts) == 3 and parts[0] == "mcc" and parts[2] == "api"
     return facade or module in ALLOWED_STDLIB
+
+
+def _is_hidden(name: str, full: str) -> bool:
+    """A module that an allowed one imports, taken from it: `from uuid import os`."""
+    if full.startswith("__future__.") or full in _NOT_MODULES or _allowed(name):
+        return False
+    return name in sys.stdlib_module_names or name.startswith("_") or name == "bltns"
 
 
 def defines_function(tree: ast.Module, name: str) -> bool:

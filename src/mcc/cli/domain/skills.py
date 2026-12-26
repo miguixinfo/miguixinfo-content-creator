@@ -1,7 +1,7 @@
 """The rules of an own skill: the Agent Skills standard and citations that exist."""
 
 import re
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final
 
@@ -78,8 +78,13 @@ class Citation:
     repository: bool
 
 
+def link_target(name: str) -> str:
+    """What `.claude/skills/<name>` must say, character by character."""
+    return f"../../.agents/skills/{name}"
+
+
 def link_order(name: str) -> str:
-    return f"ln -s ../../.agents/skills/{name} .claude/skills/{name}"
+    return f"ln -s {link_target(name)} .claude/skills/{name}"
 
 
 def header_problems(skill: Skill) -> Iterator[tuple[str, str]]:
@@ -222,10 +227,14 @@ class Installed:
     links: Mapping[str, bool]
     # `skills` of `skills-lock.json`, or None if the file cannot be used.
     pins: Mapping[str, object] | None
+    # The folders on the way to a skill that are links: what they hold may be outside git.
+    linked_folders: Sequence[str] = ()
 
 
 def pin_problems(installed: Installed) -> Iterator[tuple[str, str, str, str]]:
     """(skill, field, path, message) of every breach of E09-REQ-10."""
+    for path in installed.linked_folders:
+        yield path, "entry", path, f"`{path}` debe ser una carpeta real, no un enlace."
     for name, linked in installed.links.items():
         if not linked:
             path = f".claude/skills/{name}"

@@ -22,6 +22,7 @@ Las carpetas que empiezan por `_` son plantillas y no se listan.
 `uv run mcc integrations validate` (parte de `make contracts`) lee cada carpeta sin ejecutarla:
 
 - Un adaptador (todo `.py` salvo `test_*.py` y `conftest.py`) solo importa las fachadas `mcc.<módulo>.api` y la
-  biblioteca estándar de `ALLOWED_STDLIB` (`mcc.integrations.domain.adapter_rules`): sin red, procesos ni entorno.
+  biblioteca estándar de `ALLOWED_STDLIB` (`mcc.integrations.domain.adapter_rules`): sin red, procesos, entorno ni
+  ficheros (`open`), y sin tomar de un módulo admitido otro que no lo esté.
 - Con `adapter`, un `test_*.py` de la carpeta importa de `tests/support/` la clase `…Contract` de su puerto y una
-  clase `Test…` la hereda.
+  clase `Test…` la hereda (en `conftest.py` no cuenta).
