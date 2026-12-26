@@ -1,7 +1,8 @@
 """A stand-in for rclone over local folders, for tests: no network and no copy.
 
 The script reads its behaviour from `fake.json` next to it, because `mcc` runs rclone with a
-minimal environment, and notes every command line and environment in `calls.jsonl`.
+minimal environment, and notes every command line and the names of its environment in
+`calls.jsonl`. As rclone does, it takes remotes from `RCLONE_CONFIG_<NAME>_*` variables too.
 """
 
 import json
@@ -10,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 _SCRIPT = """
-import hashlib, json, os, subprocess, sys, time
+import hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
 
 here = Path(__file__).resolve().parent
@@ -22,8 +23,24 @@ command = args[0]
 
 
 def fail(code, text="boom"):
+    # A real rclone may write a key on stderr.
+    if config.get("leak"):
+        text += "".join(v for n, v in os.environ.items() if n.startswith("RCLONE_CONFIG_"))
     sys.stderr.write(text + "\\n")
     sys.exit(code)
+
+
+def remote_of(name):
+    # A variable weighs more than the file, and finds the name whatever its case.
+    prefix = "RCLONE_CONFIG_" + name.upper() + "_"
+    kind = os.environ.get(prefix + "TYPE")
+    if kind is None:
+        if name not in config["remotes"]:
+            fail(1, "didn't find section in config file")
+        return config["remotes"][name]
+    if kind == "drive" and prefix + "TOKEN" not in os.environ:
+        fail(1, "empty token found")
+    return {"type": kind, "root": config["env_root"]}
 
 
 if command == "version":
@@ -32,12 +49,22 @@ elif command == "config":
     print("Configuration file is stored at:")
     print(config["config_file"])
 elif command == "listremotes":
+    failure = config.get("fail", {}).get(command)
+    if failure:
+        fail(failure["code"])
+    listed = {}
+    for variable, value in os.environ.items():
+        match = re.match(r"^RCLONE_CONFIG_(.*?)_TYPE$", variable)
+        if match:
+            listed[match[1].lower()] = value
     for name, remote in config["remotes"].items():
-        print(f"{name}:    {remote['type']}")
+        listed.setdefault(name, remote["type"])
+    for name, kind in listed.items():
+        print(f"{name}:    {kind}")
 else:
     where = args[args.index("--") + (2 if command == "copyto" else 1)]
     name, _, path = where.partition(":")
-    root = Path(config["remotes"][name]["root"])
+    root = Path(remote_of(name)["root"])
     target = root / path
     for hook in config.get("hooks", []):
         if hook["command"] == command and hook["match"] in path and not hook.get("done"):
@@ -108,7 +135,7 @@ else:
     elif command == "copyto":
         source = Path(args[args.index("--") + 1])
         other, _, rest = args[args.index("--") + 2].partition(":")
-        target = Path(config["remotes"][other]["root"]) / rest
+        target = Path(remote_of(other)["root"]) / rest
         failure = config.get("fail", {}).get("upload")
         content = source.read_bytes()
         immutable = "--immutable" in args and not config.get("ignore_immutable")
@@ -117,7 +144,7 @@ else:
         for arg in args:
             if arg.startswith("--backup-dir=") and target.is_file():
                 kept = arg.partition("=")[2].partition(":")[2]
-                backup = Path(config["remotes"][other]["root"]) / kept / target.name
+                backup = Path(remote_of(other)["root"]) / kept / target.name
                 if config.get("no_backup"):
                     target.unlink()
                 else:
@@ -150,6 +177,7 @@ class FakeRclone:
             version="v1.76.1",
             remotes={"mccdrive": {"type": "drive", "root": str(remote_root)}},
             config_file=str(folder / "rclone-settings"),
+            env_root=str(remote_root),
         )
 
     def configure(self, **changes: Any) -> None:

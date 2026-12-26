@@ -30,6 +30,8 @@ class Cloud:
         self.home = base / "home"
         self.home.mkdir(exist_ok=True)
         self.path = f"{self.fake.folder}{os.pathsep}{os.environ['PATH']}"
+        # What the machine of a test adds to the environment of `mcc`.
+        self.extra: dict[str, str] = {}
 
     def mcc(self, *args: str, store_variable: bool = True) -> subprocess.CompletedProcess[str]:
         env = {
@@ -44,7 +46,7 @@ class Cloud:
             "MCC_CONTENT_ROOT": str(self.store),
             "MCC_SECRET_X": "value",
             "RCLONE_EXCLUDE": "*",
-        }
+        } | self.extra
         if not store_variable:
             del env["MCC_CONTENT_ROOT"]
         return subprocess.run(

@@ -20,6 +20,7 @@ from mcc.shared.api import (
     InstallHint,
     SchemaDocument,
     WarningInfo,
+    printable,
 )
 from mcc.storage.adapters.inbound.sync_commands import sync_app
 from mcc.storage.adapters.outbound.base_models import sync_base_schema
@@ -97,7 +98,8 @@ def sync_commands(
                 data={"configured": False},
                 text=f"«{project_id}» no tiene nube: no hay nada que comparar.",
             )
-        cloud = RcloneCloud(RcloneTool(env), settings.remote)
+        tool = RcloneTool(env)
+        cloud = RcloneCloud(tool, settings.remote)
         cloud.check_type()
         local = LocalTree(settings.store)
         looked = look(
@@ -108,7 +110,7 @@ def sync_commands(
             remote=settings.remote,
             include_raw=settings.include_raw and not common,
         )
-        notes = report.warnings(looked)
+        notes = [*_variable_notes(tool, settings.remote), *report.warnings(looked)]
         if not common:
             notes += _project_notes(settings, cloud, local)
         elif settings.paused:
@@ -159,6 +161,7 @@ def sync_commands(
             # Looked before anything is copied: a failure here must not hide what was.
             notes = _common_notes(settings) if common else _project_notes(settings, cloud, local)
             result = push(order, cloud, local, lambda: project_hold(project_id))
+        notes += _variable_notes(tool, remote)
         return replace(result, warnings=(*result.warnings, *notes))
 
     def pull_command(
@@ -236,6 +239,7 @@ def sync_commands(
             turn = partial(_turn, local, project_id, common)
             hooks = Hooks(turn, partial(check_incoming, project_id), prepare, record, publication)
             result = pull(order, cloud, local, hooks)
+        notes += _variable_notes(tool, remote)
         return replace(result, warnings=(*result.warnings, *notes))
 
     def resolve_command(
@@ -287,9 +291,25 @@ def sync_commands(
                 tool.inherit(handle)
             turn = partial(_turn, local, project_id, common)
             hooks = ResolveHooks(turn, partial(check_incoming, project_id), publication, record)
-            return resolve(order, cloud, local, scratch, hooks)
+            result = resolve(order, cloud, local, scratch, hooks)
+        return replace(result, warnings=(*result.warnings, *_variable_notes(tool, remote)))
 
     return sync_app(status, push_command, pull_command, resolve_command)
+
+
+def _variable_notes(tool: RcloneTool, remote: str) -> list[WarningInfo]:
+    """By name alone: a value may be a key."""
+    ignored = tool.ignored_variables(remote.partition(":")[0])
+    if not ignored:
+        return []
+    return [
+        WarningInfo(
+            "RCLONE_VARIABLES_IGNORED",
+            "rclone no recibe estas variables, así que no cuentan: "
+            f"{printable(', '.join(ignored))}. De un remoto solo pasan `_TYPE`, `_SCOPE`, "
+            "`_CLIENT_ID`, `_CLIENT_SECRET` y `_TOKEN`, y solo si está `_TYPE`.",
+        )
+    ]
 
 
 def _project_notes(
@@ -408,6 +428,6 @@ def health_checks(
 
     return (
         RcloneVersionCheck(rclone, install),
-        RcloneConfigCheck(rclone, forbidden, configure),
+        RcloneConfigCheck(rclone, forbidden, connected, configure),
         RemotesCheck(rclone, connected, configure),
     )
