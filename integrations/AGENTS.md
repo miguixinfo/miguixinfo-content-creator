@@ -16,3 +16,12 @@ Cada servicio externo es una carpeta `integrations/<id>/`; `mcc integrations lis
 - Medios, enlaces simbólicos ni código del núcleo.
 
 Las carpetas que empiezan por `_` son plantillas y no se listan.
+
+## Comprobación
+
+`uv run mcc integrations validate` (parte de `make contracts`) lee cada carpeta sin ejecutarla:
+
+- Un adaptador (todo `.py` salvo `test_*.py` y `conftest.py`) solo importa las fachadas `mcc.<módulo>.api` y la
+  biblioteca estándar de `ALLOWED_STDLIB` (`mcc.integrations.domain.adapter_rules`): sin red, procesos ni entorno.
+- Con `adapter`, un `test_*.py` de la carpeta importa de `tests/support/` la clase `…Contract` de su puerto y una
+  clase `Test…` la hereda.

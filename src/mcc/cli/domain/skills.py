@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Final
 
 PREFIX: Final = "mcc-"
+LOCK: Final = "skills-lock.json"
 MAX_NAME = 64
 MAX_DESCRIPTION = 1024
 MAX_COMPATIBILITY = 500
@@ -13,6 +14,7 @@ MAX_COMPATIBILITY = 500
 MAX_LINES = 500
 STANDARD_FIELDS = ("name", "description", "license", "compatibility", "metadata", "allowed-tools")
 
+_COMMIT = re.compile(r"[0-9a-f]{40}")
 _NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 # A fence may open on a list or quote line, as `- ```bash`.
 _FENCE = re.compile(r"[ \t]*(?:(?:[-*+]|\d+[.)]|>)[ \t]+)*(`{3,}|~{3,})(.*)")
@@ -208,3 +210,56 @@ def _unknown_order(words: list[str], commands: Collection[tuple[str, ...]]) -> s
         if rest:
             break
     return None
+
+
+@dataclass(frozen=True)
+class Installed:
+    """What is on disk and in the list of third-party skills."""
+
+    # Every entry of `.agents/skills` that is not ours: whether it is a real folder.
+    third_party: Mapping[str, bool]
+    # Every entry of `.claude/skills` that is not ours: whether it is the link to its skill.
+    links: Mapping[str, bool]
+    # `skills` of `skills-lock.json`, or None if the file cannot be used.
+    pins: Mapping[str, object] | None
+
+
+def pin_problems(installed: Installed) -> Iterator[tuple[str, str, str, str]]:
+    """(skill, field, path, message) of every breach of E09-REQ-10."""
+    for name, linked in installed.links.items():
+        if not linked:
+            path = f".claude/skills/{name}"
+            message = f"`{path}` solo puede ser el enlace `{link_order(name)}`."
+            yield name, "link", path, message
+    for name, real in installed.third_party.items():
+        if not real:
+            path = f".agents/skills/{name}"
+            yield name, "entry", path, f"`{path}` debe ser una carpeta real, no un enlace."
+    if installed.pins is None:
+        message = f"`{LOCK}` debe ser un JSON con el mapa `skills`, sin claves repetidas."
+        yield LOCK, LOCK, LOCK, message
+        return
+    for name, real in installed.third_party.items():
+        if real and name not in installed.pins:
+            message = f"La skill de terceros «{name}» no está fijada en `{LOCK}`."
+            yield name, LOCK, f".agents/skills/{name}", message
+    for name, entry in installed.pins.items():
+        if name not in installed.third_party:
+            yield name, LOCK, LOCK, f"`{LOCK}` nombra «{name}», que no está instalada."
+            continue
+        fields = entry if isinstance(entry, Mapping) else {}
+        for field, valid, wanted in (
+            ("source", _is_text, "su origen"),
+            ("commit", _is_commit, "un commit de 40 cifras hexadecimales"),
+            ("computedHash", _is_text, "su huella"),
+        ):
+            if not valid(fields.get(field)):
+                yield name, field, LOCK, f"A «{name}» le falta {wanted} en `{field}`."
+
+
+def _is_text(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _is_commit(value: object) -> bool:
+    return isinstance(value, str) and _COMMIT.fullmatch(value) is not None

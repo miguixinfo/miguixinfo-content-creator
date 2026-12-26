@@ -266,6 +266,10 @@ def test_every_failure_is_reported_at_once(tmp_path: Path, lint: Any) -> None:
 
 def test_skills_of_others_are_ignored(tmp_path: Path, lint: Any) -> None:
     add_skill(tmp_path, "bmad-ajena", header="name: Otra\nown-field: x\n", link=False)
+    # Its rules are still not ours; since E09-REQ-10 it only has to be pinned.
+    entry = {"source": "a/b", "commit": "0" * 40, "computedHash": "c"}
+    lock = {"skills": {"bmad-ajena": entry}}
+    (tmp_path / "skills-lock.json").write_text(json.dumps(lock), encoding="utf-8")
 
     code, document = lint()
 

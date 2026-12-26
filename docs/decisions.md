@@ -554,6 +554,21 @@ posteriores están en
   - Si no se lee ninguna carpeta (sin repositorio git, en el almacén o `integrations/` enlazada), la respuesta es
     `INTEGRATION_NOT_FOUND` con el motivo. Una carpeta enlazada es `INTEGRATION_INVALID`. El `id` escrito no se repite.
 
+- 2026-12-26 — Historia 9.3: `mcc integrations validate` y skills de terceros fijadas (**pendiente de la PO**):
+  - La «documentación» que la historia dice revisar son `license_note` y `terms_url`: no se exige ningún archivo más.
+  - Las reglas de importación se aplican a todo `.py` de la carpeta, no solo al adaptador, salvo `test_*.py` y
+    `conftest.py`. También se rechazan `eval`, `exec`, `compile` y `__builtins__`. La biblioteca estándar admitida
+    incluye `urllib.parse`; no incluye `pathlib`, `logging` ni `time`.
+  - El contrato de un puerto es una clase `…Contract` de `tests/support/`. Todavía no se comprueba que sea la del
+    puerto de esa integración: no hay ningún puerto con contrato (**del arquitecto**).
+  - En el código, un texto de una sola palabra se mira con el detector estricto; la prosa y los comentarios, solo
+    por formas conocidas, para no rechazar código corriente.
+  - Sin carpeta `integrations/` no hay nada que comprobar (código 0). Si existe y no se puede leer (enlace, sin
+    repositorio git o en el almacén), falla. Las carpetas `_*` no se revisan, salvo que sean un enlace.
+  - `.DS_Store` se ignora. Una carpeta de skill de terceros en `.agents/skills/` sin enlace en `.claude/skills/` pasa:
+    E09-REQ-10 no lo pide.
+  - El test de E01-REQ-04.21 añade ahora la skill ajena a `skills-lock.json`: sin fijar ya no pasa.
+
 ## Resultados de spikes
 
 Cada spike añade aquí su fecha, lo que se probó, el resultado y la decisión que sale de él.

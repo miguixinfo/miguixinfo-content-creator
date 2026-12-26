@@ -44,7 +44,9 @@ def budget_app(
     return app
 
 
-def integrations_app(list_all: Callable[[], CommandResult]) -> typer.Typer:
+def integrations_app(
+    list_all: Callable[[], CommandResult], validate: Callable[[], CommandResult]
+) -> typer.Typer:
     app = typer.Typer(rich_markup_mode=None, help="Servicios declarados en `integrations/`.")
 
     @app.callback()
@@ -55,5 +57,10 @@ def integrations_app(list_all: Callable[[], CommandResult]) -> typer.Typer:
     def list_command() -> CommandResult:
         """Qué declara cada carpeta y si se puede usar en esta máquina."""
         return list_all()
+
+    @app.command("validate")
+    def validate_command() -> CommandResult:
+        """Comprueba cada carpeta: declaración, adaptador y tests, sin ejecutar su código."""
+        return validate()
 
     return app

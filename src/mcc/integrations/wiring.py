@@ -14,10 +14,12 @@ from mcc.integrations.adapters.outbound.declarations import IntegrationFolders, 
 from mcc.integrations.adapters.outbound.keychain import read_keychain
 from mcc.integrations.adapters.outbound.ledger import project_ledger, spend_schema
 from mcc.integrations.adapters.outbound.prober import HttpProber
+from mcc.integrations.adapters.outbound.review import IntegrationReview
 from mcc.integrations.application.credentials import CredentialResolver
 from mcc.integrations.application.diagnosis import HostProber, diagnose_integration
 from mcc.integrations.application.gate import BudgetGrant, Gate
 from mcc.integrations.application.registry import list_integrations
+from mcc.integrations.application.validation import validate_integrations
 from mcc.integrations.domain.credentials import Credential
 from mcc.shared.api import Actor, CommandResult, SchemaDocument, WarningInfo
 from mcc.workspace.api import configured_store, credentials_mode, host_role, note_change
@@ -85,7 +87,10 @@ def integration_commands(repository: Callable[[], Path]) -> typer.Typer:
         folders = IntegrationFolders(repository(), configured_store)
         return list_integrations(folders, resolve_credential, host_role)
 
-    return integrations_app(list_all)
+    def validate() -> CommandResult:
+        return validate_integrations(IntegrationReview(repository(), configured_store))
+
+    return integrations_app(list_all, validate)
 
 
 def _prober() -> HostProber:

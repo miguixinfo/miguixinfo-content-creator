@@ -917,7 +917,13 @@ Alta:
 `mcc skills lint` comprueba: cabecera con `name` igual a la carpeta, en minúsculas y guiones, hasta 64
 caracteres; `description` hasta 1.024; menos de 500 líneas; solo campos del estándar; enlace en
 `.claude/skills/`; referencias internas existentes, y que toda orden `mcc` citada exista. Se aplica a `mcc-*`; las
-de BMAD son de terceros y quedan fijadas en `skills-lock.json`.
+de BMAD son de terceros: cada una necesita en `skills-lock.json` su `source`, un `commit` de 40 cifras
+hexadecimales y su `computedHash`, la lista no nombra skills que falten y `.claude/skills/` solo contiene enlaces
+a `.agents/skills/`.
+
+`mcc integrations validate` revisa sin ejecutar nada la declaración, el adaptador y el test de contrato de cada
+carpeta de `integrations/`, y devuelve todas las faltas en `data.problems[]` (`folder`, `field`, `path`,
+`message`) con `INTEGRATION_INVALID` (3). Las dos órdenes forman parte de `make contracts`.
 
 `.mcp.json` contiene solo servidores gratuitos y sin escritura externa, con `${VAR}` para cualquier dato
 variable. Al empezar está vacío. ElevenLabs se usa por HTTP detrás de `voice`; Higgsfield entra en E09 como
