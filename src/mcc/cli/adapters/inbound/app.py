@@ -15,6 +15,7 @@ def build_app(
     report_version: Callable[[], CommandResult],
     export_schemas: Callable[[Path], CommandResult],
     doctor: Callable[[str], CommandResult],
+    diagnose_integration: Callable[[str, bool], CommandResult],
     lint_skills: Callable[[], CommandResult],
     modules: Mapping[str, typer.Typer],
 ) -> typer.Typer:
@@ -45,11 +46,26 @@ def build_app(
     @app.command("doctor")
     def check_environment(
         profile: Annotated[
-            str, typer.Option("--profile", help="Perfil de comprobaciones.")
-        ] = DEFAULT_PROFILE,
+            str | None,
+            typer.Option("--profile", help=f"Perfil de comprobaciones ({DEFAULT_PROFILE})."),
+        ] = None,
+        integration: Annotated[
+            str | None,
+            typer.Option("--integration", help="Comprueba solo este servicio de `integrations/`."),
+        ] = None,
+        online: Annotated[
+            bool,
+            typer.Option("--online", help="Con `--integration`: prueba si se llega a sus sitios."),
+        ] = False,
     ) -> CommandResult:
         """Comprueba el entorno y dice cómo instalar lo que falte."""
-        return doctor(profile)
+        if integration is None:
+            if online:
+                raise typer.BadParameter("--online necesita --integration")
+            return doctor(DEFAULT_PROFILE if profile is None else profile)
+        if profile is not None:
+            raise typer.BadParameter("--profile no se combina con --integration")
+        return diagnose_integration(integration, online)
 
     skills = typer.Typer(rich_markup_mode=None, help="Skills propias (mcc-*).")
     app.add_typer(skills, name="skills")

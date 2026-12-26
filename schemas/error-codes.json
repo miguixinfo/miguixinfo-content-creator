@@ -172,6 +172,15 @@
     "CREDENTIAL_MISSING": {
       "exit_code": 3
     },
+    "HOST_UNREACHABLE": {
+      "exit_code": 7
+    },
+    "INTEGRATION_NOT_FOUND": {
+      "exit_code": 4
+    },
+    "INTEGRATION_INVALID": {
+      "exit_code": 3
+    },
     "AUTH_REJECTED": {
       "exit_code": 8
     },

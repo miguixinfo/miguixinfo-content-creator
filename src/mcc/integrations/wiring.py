@@ -13,7 +13,9 @@ from mcc.integrations.adapters.inbound.commands import budget_app, integrations_
 from mcc.integrations.adapters.outbound.declarations import IntegrationFolders, integration_schema
 from mcc.integrations.adapters.outbound.keychain import read_keychain
 from mcc.integrations.adapters.outbound.ledger import project_ledger, spend_schema
+from mcc.integrations.adapters.outbound.prober import HttpProber
 from mcc.integrations.application.credentials import CredentialResolver
+from mcc.integrations.application.diagnosis import HostProber, diagnose_integration
 from mcc.integrations.application.gate import BudgetGrant, Gate
 from mcc.integrations.application.registry import list_integrations
 from mcc.integrations.domain.credentials import Credential
@@ -84,6 +86,25 @@ def integration_commands(repository: Callable[[], Path]) -> typer.Typer:
         return list_integrations(folders, resolve_credential, host_role)
 
     return integrations_app(list_all)
+
+
+def _prober() -> HostProber:
+    """Over the network; tests put a fake here."""
+    return HttpProber()
+
+
+def integration_diagnosis(
+    repository: Callable[[], Path],
+) -> Callable[[str, bool], CommandResult]:
+    """`mcc doctor --integration <id> [--online]`."""
+
+    def diagnose(integration_id: str, online: bool) -> CommandResult:
+        folders = IntegrationFolders(repository(), configured_store)
+        return diagnose_integration(
+            integration_id, online, folders, resolve_credential, host_role, _prober()
+        )
+
+    return diagnose
 
 
 def contract_documents() -> tuple[SchemaDocument, ...]:

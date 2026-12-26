@@ -123,21 +123,44 @@ class IntegrationFolders:
             entries = []
             skipped.append(Skipped(FOLDER, "no se puede leer la carpeta"))
         for entry in entries:
-            # Whatever fails in one folder leaves only that one out.
-            try:
-                if entry.is_symlink():
-                    skipped.append(Skipped(_shown_path(entry), "es un enlace: no se lee"))
-                elif not entry.is_dir():
-                    continue
-                elif self._in_store(entry):
-                    skipped.append(Skipped(_shown_path(entry), "está en el almacén: no se lee"))
-                else:
-                    declarations.append(self._read(entry))
-            except _Invalid as error:
-                skipped.append(Skipped(_shown_path(entry), str(error)))
-            except OSError:
-                skipped.append(Skipped(_shown_path(entry), "no se puede leer la carpeta"))
+            found = self._load(entry)
+            if isinstance(found, Declaration):
+                declarations.append(found)
+            elif found is not None:
+                skipped.append(found)
         return declarations, skipped
+
+    def find(self, integration_id: str) -> Declaration | Skipped | None:
+        """Only a folder that is listed is opened: no path is built from what was typed."""
+        try:
+            entries = self._entries([])
+        except OSError:
+            return Skipped(FOLDER, "no se puede leer la carpeta")
+        return next((self._load(e) for e in entries if e.name == integration_id), None)
+
+    def closed(self) -> str | None:
+        """Why no folder at all is read here, if so."""
+        skipped: list[Skipped] = []
+        try:
+            self._entries(skipped)
+        except OSError:
+            return "no se puede leer la carpeta"
+        return skipped[0].reason if skipped else None
+
+    def _load(self, entry: Path) -> Declaration | Skipped | None:
+        """None for what is not a folder. Whatever fails in one leaves only that one out."""
+        try:
+            if entry.is_symlink():
+                return Skipped(_shown_path(entry), "es un enlace: no se lee")
+            if not entry.is_dir():
+                return None
+            if self._in_store(entry):
+                return Skipped(_shown_path(entry), "está en el almacén: no se lee")
+            return self._read(entry)
+        except _Invalid as error:
+            return Skipped(_shown_path(entry), str(error))
+        except OSError:
+            return Skipped(_shown_path(entry), "no se puede leer la carpeta")
 
     def _entries(self, skipped: list[Skipped]) -> list[Path]:
         """What `integrations/` holds that may be a service, if it can be read at all."""

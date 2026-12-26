@@ -892,6 +892,13 @@ de un MCP no va aquí: va en `guard.json`. `mcc integrations list` devuelve `dat
 `available`, `reasons[]` (`credential_missing`, `wrong_host`) y `credential_status` (`present`, `missing`, `unknown`,
 `not_needed`); cada carpeta que deja fuera es un aviso `INTEGRATION_SKIPPED` con su ruta.
 
+`mcc doctor --integration <id> [--online]` devuelve `data` con `integration`, `online`, `available`, `reasons[]`,
+`credential_status`, `credentials[]` (`ref`, `required`, `status`) y `domains[]` (`host`, `use`: `api` o `download`;
+`status`: `not_checked`, `reachable`, `blocked` o `unreachable`; `reason`: `proxy`, `dns`, `timeout`, `tls`,
+`connection` o `null`). Si algún sitio no se alcanza, falla con `HOST_UNREACHABLE` (7), con el mismo `data` y con
+`details.blocked[]` y `details.unreachable[]`. Un `id` sin carpeta es `INTEGRATION_NOT_FOUND` (4) y una declaración
+que no se puede usar, `INTEGRATION_INVALID` (3), con `details.path` y `details.reason`.
+
 Resultado común de generación: `path`, `sha256`, `provider`, `model`, `prompt`, `seed`, `cost`, `license`,
 `created_at`.
 
