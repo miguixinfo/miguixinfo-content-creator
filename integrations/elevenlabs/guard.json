@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "mcp_url": "https://api.elevenlabs.io/v1/mcp",
+  "mcp_command": null,
+  "mcp_servers": [
+    "elevenlabs",
+    "claude_ai_ElevenLabs"
+  ],
+  "free_tools": [],
+  "paid_hosts": [
+    "api.elevenlabs.io"
+  ],
+  "unit": "credits"
+}

@@ -19,6 +19,7 @@ FILES = [
     "frames-review.schema.json",
     "frames-sheet.schema.json",
     "generation-job.schema.json",
+    "guard.schema.json",
     "ingest.schema.json",
     "integration.schema.json",
     "knowledge-card.schema.json",
