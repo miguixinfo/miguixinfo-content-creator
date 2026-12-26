@@ -58,5 +58,15 @@ class Answer:
     body: bytes
 
 
+@dataclass(frozen=True)
+class Progress:
+    """What a provider says of an accepted job, as its adapter understands it."""
+
+    # `running`, `succeeded` or `failed`.
+    state: str
+    # None only when the answer names no cost; one it cannot understand is not None.
+    cost: Decimal | None = None
+
+
 def price_is_old(priced_on: date, today: date) -> bool:
     return (today - priced_on).days > PRICE_DAYS

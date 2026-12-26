@@ -61,6 +61,10 @@ _UNCONFIRMED = "no se puede confirmar en el libro que lo reservado sigue contand
 _CLAIMED: set[str] = set()
 
 
+class InDoubt(Exception):
+    """The ledger does not show that nothing was sent: what is reserved stays counted."""
+
+
 @dataclass(frozen=True, slots=True)
 class BudgetGrant:
     """Permission for one paid call, not to be changed or copied.
@@ -83,6 +87,9 @@ class BudgetGrant:
 class Hold:
     """A reservation as the ledger tells it: what was held, and what became of it."""
 
+    reservation_id: str
+    # The machine that opened it, the only one that closes it.
+    host_id: str
     provider: str
     unit: str
     amount: Decimal
@@ -330,6 +337,8 @@ class Gate:
                 counted = Decimal(0)
             holds.append(
                 Hold(
+                    key,
+                    entry.host_id,
                     entry.provider,
                     entry.unit,
                     entry.amount,
@@ -343,22 +352,46 @@ class Gate:
             )
         return holds
 
+    def close(
+        self, project_id: str, hold: Hold, cost: Decimal | None, *, release: bool = False
+    ) -> tuple[WarningInfo, ...]:
+        """Closes by `reservation_id` what a process that is gone reserved. What was held is
+        read from the ledger, never from who asks, and only the machine that reserved closes."""
+        grant = BudgetGrant(
+            hold.reservation_id,
+            project_id,
+            hold.provider,
+            hold.unit,
+            hold.amount,
+            hold.subject_id,
+        )
+        if release:
+            self._take_back(grant)
+            return ()
+        return self.settle(grant, cost)
+
+    def _take_back(self, grant: BudgetGrant) -> None:
+        """Releases what another process reserved, only if the ledger, read under its turn,
+        is whole and has no `used` line for it: a damaged one may have lost that line."""
+        with self.ledgers(grant.project_id, True) as ledger:
+            book = spend.open_book(*ledger.read(), self._now())
+            if book.problems or grant.reservation_id in book.uses:
+                raise InDoubt
+            self._finish_in(ledger, book, grant, Kind.RELEASED, grant.amount, False)
+
+    def doubts(self, project_id: str) -> list[WarningInfo]:
+        """Why the ledger of the project cannot be trusted; empty if it can. Writes nothing."""
+        with self.ledgers(project_id, False) as ledger:
+            return _doubts(spend.open_book(*ledger.read(), self._now()))
+
     def _finish(self, grant: BudgetGrant, kind: Kind, amount: Decimal, assumed: bool) -> None:
         counted = _UNCONFIRMED
         try:
             with self.ledgers(grant.project_id, True) as ledger:
                 # Recording what happened does not need a clean ledger.
                 book = spend.open_book(*ledger.read(), self._now())
-                reserved = _reservation(ledger, book, grant)
-                if reserved is None:
-                    raise _grant_rejected("no corresponde a una reserva de esta máquina")
-                done = book.closes.get(reserved.entry_id)
-                counted = _counted(done)
-                if done is not None:
-                    if (done.kind, done.amount) != (kind, amount):
-                        raise _grant_rejected("su reserva ya está cerrada de otra forma")
-                    return
-                ledger.append(self._follow(ledger, reserved, kind, amount, assumed))
+                counted = _counted(book.closes.get(grant.reservation_id))
+                self._finish_in(ledger, book, grant, kind, amount, assumed)
         except CommandError as error:
             # Whatever failed, the call may be out: no hint may lead to paying it twice.
             raise CommandError(
@@ -367,6 +400,26 @@ class Gate:
                 _maybe_sent(counted),
                 details=error.details,
             ) from error
+
+    def _finish_in(
+        self,
+        ledger: Ledger,
+        book: Book,
+        grant: BudgetGrant,
+        kind: Kind,
+        amount: Decimal,
+        assumed: bool,
+    ) -> None:
+        """Writes the close of a reservation of this machine; the same one twice is one."""
+        reserved = _reservation(ledger, book, grant)
+        if reserved is None:
+            raise _grant_rejected("no corresponde a una reserva de esta máquina")
+        done = book.closes.get(reserved.entry_id)
+        if done is not None:
+            if (done.kind, done.amount) != (kind, amount):
+                raise _grant_rejected("su reserva ya está cerrada de otra forma")
+            return
+        ledger.append(self._follow(ledger, reserved, kind, amount, assumed))
 
     def approve(
         self,
@@ -464,14 +517,7 @@ class Gate:
         services = set(budgets) | {(e.provider, e.unit) for e in book.reservations.values()}
         closed = blocked is not None or bool(book.problems)
         items: list[dict[str, Any]] = []
-        warnings = [
-            WarningInfo(
-                LEDGER_UNREADABLE,
-                f"«{p.path}»{'' if p.line is None else f', línea {p.line}'}: {p.reason}. "
-                "No se concede ningún gasto hasta corregirlo.",
-            )
-            for p in book.problems
-        ]
+        warnings = _doubts(book)
         lines = []
         for provider, unit in sorted(services):
             used = spend.usage(book, provider, unit, now)
@@ -592,6 +638,17 @@ class Gate:
             reservation_id=reserved.entry_id,
             assumed=assumed,
         )
+
+
+def _doubts(book: Book) -> list[WarningInfo]:
+    return [
+        WarningInfo(
+            LEDGER_UNREADABLE,
+            f"«{p.path}»{'' if p.line is None else f', línea {p.line}'}: {p.reason}. "
+            "No se concede ningún gasto hasta corregirlo.",
+        )
+        for p in book.problems
+    ]
 
 
 def _clean(ledger: Ledger, now: datetime) -> Book:

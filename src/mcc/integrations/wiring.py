@@ -17,7 +17,7 @@ from mcc.integrations.adapters.outbound.generators import load_generator, read_p
 from mcc.integrations.adapters.outbound.job_file import job_bytes, job_schema, read_job
 from mcc.integrations.adapters.outbound.keychain import read_keychain
 from mcc.integrations.adapters.outbound.ledger import project_ledger, spend_schema
-from mcc.integrations.adapters.outbound.paid_http import SendFailed, send
+from mcc.integrations.adapters.outbound.paid_http import SendFailed, query, send
 from mcc.integrations.adapters.outbound.prober import HttpProber
 from mcc.integrations.adapters.outbound.review import IntegrationReview
 from mcc.integrations.application.credentials import CredentialResolver
@@ -34,6 +34,7 @@ from mcc.shared.api import Actor, CommandResult, SchemaDocument, WarningInfo
 from mcc.workspace.api import (
     configured_store,
     credentials_mode,
+    event_sources,
     generated_folder,
     host_role,
     note_change,
@@ -111,6 +112,18 @@ def _send_job(grant: BudgetGrant, request: OutboundRequest, domains: Sequence[st
         raise Refused(failure.error, sent=failure.sent) from None
 
 
+def _query(request: OutboundRequest, domains: Sequence[str]) -> Answer:
+    try:
+        return query(request, domains, _transport())
+    except SendFailed as failure:
+        raise Refused(failure.error, sent=failure.sent) from None
+
+
+def _sleep(seconds: float) -> None:
+    """Between two queries; tests put their own here."""
+    time.sleep(seconds)
+
+
 def use_grant(
     grant: BudgetGrant, project_id: str, provider: str, unit: str, amount: float | Decimal
 ) -> None:
@@ -164,15 +177,27 @@ def integration_commands(repository: Callable[[], Path]) -> typer.Typer:
             lambda project, name, timeout: store_lock(project, name, timeout=timeout),
             resolve_credential,
             _send_job,
+            _query,
             note_change,
+            event_sources,
             _now,
             _new_id,
+            _clock,
+            _sleep,
         )
 
     def generate(order: PlanOrder) -> CommandResult:
         return jobs().generate(order) if order.execute else planner().plan(order)
 
-    return integrations_app(list_all, validate, generate)
+    def resume(
+        project_id: str, job_id: str, wait_s: int, execute: bool, request_id: str
+    ) -> CommandResult:
+        return jobs().resume(project_id, job_id, wait_s, execute, request_id)
+
+    def list_jobs(project_id: str) -> CommandResult:
+        return jobs().jobs(project_id)
+
+    return integrations_app(list_all, validate, generate, resume, list_jobs)
 
 
 def _prober() -> HostProber:

@@ -553,6 +553,18 @@ def note_change(project_id: str, change: ProjectChange) -> tuple[WarningInfo, ..
     return _project_status().note(project_id, change)
 
 
+def event_sources(project_id: str, event_type: str, subject_id: str) -> tuple[str | None, ...]:
+    """The `source` of each event of that type about a subject, from every file of the history
+    of the project that can be read. Writes nothing."""
+    manifests, _ = _projects().open_store(writes=False)
+    history = read_history(manifests.project(project_id).path(""))
+    return tuple(
+        event.source
+        for event in history.events
+        if (event.type, event.subject_id) == (event_type, subject_id)
+    )
+
+
 def send_permission(
     project_id: str,
     video_id: str,

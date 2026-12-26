@@ -642,6 +642,30 @@ posteriores están en
     `LEDGER_UNREADABLE`. `--execute` avisa `PRICE_STALE` como el plan.
   - `--execute` no mira `hosts` ni si la integración está activada (historia 9.5). Aviso nuevo: `JOB_UNREADABLE`.
 
+- 2026-12-26 — Historia 9.4, tercera parte: consulta, `resume`, `jobs`, `--wait` y cierre (**pendiente de la PO**;
+  puerto, del arquitecto).
+  - **Puerto.** `status(remote_id, credential)` arma la consulta y `progress(answer)` la entiende. El núcleo solo la
+    envía si es un `GET` sin cuerpo a un sitio declarado. Un adaptador sin las dos no se paga
+    (`INTEGRATION_NOT_RUNNABLE`): no se podría seguir.
+  - **Para la PO:** «running» de E09-REQ-08.9 es el aviso `JOB_RUNNING`; `job.status` sigue en `submitted`, que es el
+    estado de la historia.
+  - Dentro de `generate`, un fallo al seguir no es un error: ya está pagado. Solo `failed` sale como
+    `GENERATION_FAILED`. Un `resume` posterior de un trabajo ya cerrado devuelve 0 con su estado, también si falló.
+  - El cierre usa la reserva que el libro liga al trabajo (`request_id`, servicio y huella); nunca el
+    `reservation_id`, las cifras ni el estado de `job.json`. Un `job.json` que dice haber acabado con la reserva
+    abierta se vuelve a consultar. Si dos trabajos del proyecto tienen el mismo número del proveedor, no se cierra.
+  - Desde otra máquina se anota el resultado y la reserva sigue abierta; la cierra un `resume` en la que reservó.
+  - `resume --execute` libera la reserva de un trabajo `prepared` sin línea `used` (un proceso muerto antes de enviar),
+    y solo con el libro entero: con cualquier línea en duda responde `GENERATION_UNKNOWN` (9) y no libera, porque la
+    línea perdida podría ser esa.
+  - **Número del proveedor.** El libro no lo guarda (su formato no cambia). Al aceptar, `generation.submitted` lleva en
+    `source` su huella (`remote_sha256:<huella>`). El coste del proveedor solo cierra la reserva si esa huella coincide
+    con el `remote_id` de `job.json` y todos los trabajos del proyecto se leen. Si no, o si falta (también los
+    aceptados antes de este cambio, o si el evento no se pudo escribir), la reserva queda abierta con
+    `SPEND_NOT_SETTLED`: cuenta lo reservado.
+  - **Límite conocido, para el arquitecto:** quien pueda editar a la vez `job.json` y los eventos (o el libro) del
+    proyecto todavía puede hacer cerrar con el coste de otro trabajo de la cuenta del proveedor.
+
 ## Resultados de spikes
 
 Cada spike añade aquí su fecha, lo que se probó, el resultado y la decisión que sale de él.

@@ -91,6 +91,7 @@ def _events(name: str, content: bytes | None) -> list[HistoryEvent]:
                 model.host_id,
                 model.actor,
                 name,
+                model.source,
             )
         )
     return found

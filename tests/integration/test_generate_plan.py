@@ -4,16 +4,18 @@ The service is invented and nothing is sent: asking with `--execute` is in `test
 """
 
 import importlib.util
+import json
 import subprocess
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
 from mcc.cli.api import create_app, execute
 from mcc.integrations import wiring
-from mcc.integrations.api import GenerationRequest, reserve_budget, settle_grant, use_grant
+from mcc.integrations.api import Answer, GenerationRequest, reserve_budget, settle_grant, use_grant
 from tests.integration import test_budget as budgets
 from tests.support import generation
 from tests.support.elevenlabs import refuse_the_network
@@ -244,6 +246,18 @@ def test_the_invented_adapter_keeps_the_contract(machine: Machine, repo: Path) -
     class Contract(generation.GeneratorContract):
         domains = ("api.inventado.test",)
         request = GenerationRequest("inventado", "video.generate", "corto", "Un faro.", {})
+
+        charged_amount = Decimal("0.3")
+        answers: ClassVar = {
+            name: Answer(200, {}, json.dumps(body).encode())
+            for name, body in (
+                ("running", {"state": "running"}),
+                ("succeeded", {"state": "done"}),
+                ("failed", {"state": "error"}),
+                ("charged", {"state": "done", "cost": 0.3}),
+                ("unreadable", {"state": "done", "cost": "mucho"}),
+            )
+        }
 
         def generator(self) -> Any:
             return module.create()

@@ -908,16 +908,44 @@ o la causa del bloqueo), `reasons[]`, `approval_required` y `budget` (`provider`
 `null` si el libro no se puede leer, con el aviso `LEDGER_UNREADABLE`). Códigos:
 `COST_CAP_REQUIRED` (6), `INTEGRATION_NOT_FOUND` (4) e `INTEGRATION_NOT_RUNNABLE` (7); aviso `PRICE_STALE`.
 `voice take` añade el mismo `budget` a `data.plan`. El `adapter.py` implementa `MediaGenerator`
-(`mcc.integrations.api`): `estimate`, `submit`, `submitted` y `charged`, todos sin red.
+(`mcc.integrations.api`): `estimate`, `submit`, `submitted`, `charged`, `status` y `progress`, todos sin red.
 
 Con `--execute [--again]` (historia 9.4, segunda parte) pide una vez. El trabajo queda en
 `projects/<p>/library/generated/<job_id>/job.json` (`schemas/generation-job.schema.json`). `data`: `changed` y `job`
 (`job.json` sin `prompt`, `params` ni `revision`, con `spend`: `state` `open`, `settled`, `released`, `none` o
 `unconfirmed`, `counted`, `assumed` y `unit`, leídos del libro). `generation.submitted`, `generation.failed` y
-`generation.unknown` llevan el `job_id` y `reason: sha256:<huella>`. Códigos: `GENERATION_UNKNOWN` (9),
+`generation.unknown` llevan el `job_id` y `reason: sha256:<huella>`; `generation.submitted` lleva además
+`source: remote_sha256:<huella del número del proveedor>`. Códigos: `GENERATION_UNKNOWN` (9),
 `GENERATION_FAILED` (8), `AUTH_REJECTED` y `PROVIDER_UNAVAILABLE` (8), `ALREADY_EXISTS` (5) y `WRITE_LOCKED` (5); avisos `JOB_UNREADABLE`, `PRICE_STALE` y `LEDGER_UNREADABLE`
 (el proveedor aceptó y el libro no se puede leer: `spend.state` es `unconfirmed`).
-Todavía no hay `resume`, `jobs` ni `--wait`.
+
+Historia 9.4, tercera parte. Seguir no envía ninguna petición de pago: solo la consulta del adaptador, un `GET` sin
+cuerpo y sin concesión.
+
+- `generate … --execute [--wait <s>]` y `mcc integrations resume <job_id> --project <p> [--wait <s>] [--execute]`:
+  `--wait` de 0 a 1.800 segundos (600 por defecto; fuera de ahí, `USAGE_ERROR` antes de pagar, también sin `--execute`), con consultas a los 5,
+  10, 20 y después cada 30 segundos. Sin `--execute`, `resume` no consulta ni escribe. `data`: `changed`, `job` y,
+  mientras quede algo que hacer, `resume` (la orden completa). Si la espera se acaba: código 0 y aviso `JOB_RUNNING`;
+  el `status` del trabajo sigue siendo `submitted`. En un proyecto en pausa se puede; en uno archivado, no con
+  `--execute` (5).
+- Consulta: sin respuesta, 429, 5xx o una que no se entiende no cambian nada (`JOB_RUNNING`, código 0). 404 y 410:
+  `GENERATION_UNKNOWN` (9), sin liberar. 401 y 403: `AUTH_REJECTED` (8). Otro código: `PROVIDER_UNAVAILABLE` (8,
+  `retryable`). Dentro de `generate`, ya pagado, ninguno de estos fallos es un error: se devuelve el trabajo con
+  `JOB_RUNNING`.
+- Cierre: al acabar (`succeeded` o `failed`) se liquida por `reservation_id`, leído del libro, el coste que diga el
+  proveedor; sin coste, o con uno que no se entiende, lo reservado (`SPEND_ASSUMED`); por encima de lo reservado cuenta
+  entero (`SPEND_OVERRUN`). Solo en la máquina que reservó; si no, `SPEND_NOT_SETTLED`, que dice en cuál. Se cierra
+  una vez. `failed` sale con `GENERATION_FAILED` (8, no `retryable`) y el trabajo en `data.job`.
+- El coste del proveedor solo cierra la reserva si `remote_id` coincide con la huella de `generation.submitted`, ningún
+  otro trabajo del proyecto tiene ese número y todos se leen; si no, queda abierta (`SPEND_NOT_SETTLED`).
+- Un trabajo que quedó `prepared` con reserva sin línea `used` no envió nada: `resume --execute` la libera. Con
+  cualquier línea del libro en duda, no: `GENERATION_UNKNOWN` (9), no `retryable`.
+- Ctrl-C durante la espera: código 0, el trabajo, `resume` y el aviso `JOB_RUNNING`, como al acabarse la espera.
+- `mcc integrations jobs --project <p>`: `data.jobs[]`, del más antiguo al más nuevo, cada uno como `job` más `age_s`
+  (`null` si la fecha no se lee) y `resume` (o `null`). No escribe ni consulta. Un `job.json` ilegible es el aviso
+  `JOB_UNREADABLE` y los demás se listan; una línea del libro ilegible, `LEDGER_UNREADABLE`.
+- Eventos: `generation.succeeded` y `generation.failed`. Código nuevo: `JOB_NOT_FOUND` (4). Avisos: `JOB_RUNNING` y
+  `SPEND_NOT_SETTLED`.
 
 Resultado común de generación: `path`, `sha256`, `provider`, `model`, `prompt`, `seed`, `cost`, `license`,
 `created_at`.

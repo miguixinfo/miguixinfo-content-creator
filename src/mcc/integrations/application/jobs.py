@@ -1,4 +1,4 @@
-"""The paid jobs of a project (E09-REQ-08): asked for once.
+"""The paid jobs of a project (E09-REQ-08): asked for once, followed for free.
 
 With `--execute` the order is: the turn of this request on this machine, a job that already
 holds it (returned, nothing is paid), credential and request built, `prepared` written,
@@ -7,11 +7,16 @@ process that dies leaves at most a `prepared` job, which sent nothing, or a `sub
 which is `unknown`: what may have been charged stays counted and is never asked again on its
 own.
 
-The ledger is the truth: what was held and sent is read there, by `request_id` (the job), and
-never from the figures of `job.json`.
+Following (`resume`, `--wait`) only makes the free query of the port. When the provider says
+that the job ended, its reservation is closed, on the machine that opened it, with the cost it
+tells; with none, or one that means nothing, with what was reserved.
+
+The ledger is the truth: what was held, sent and closed is read there, by `request_id` (the
+job), and never from the figures of `job.json`.
 """
 
 import contextlib
+import time
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import asdict, dataclass, replace
@@ -19,23 +24,35 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any, Final, NoReturn
 
-from mcc.integrations.application.gate import LEDGER_UNREADABLE, BudgetGrant, Gate, Hold
+from mcc.integrations.application.gate import (
+    LEDGER_UNREADABLE,
+    SPEND_ASSUMED,
+    BudgetGrant,
+    Gate,
+    Hold,
+    InDoubt,
+)
 from mcc.integrations.application.generation import (
     MediaGenerator,
     Planner,
     PlanOrder,
     Prepared,
     not_runnable,
+    require_wait,
 )
 from mcc.integrations.domain import spend
 from mcc.integrations.domain.credentials import Credential
-from mcc.integrations.domain.generation import Answer, OutboundRequest
+from mcc.integrations.domain.generation import Answer, OutboundRequest, Progress
 from mcc.integrations.domain.jobs import (
+    FINAL,
+    FIRST_PAUSE_S,
+    LAST_PAUSE_S,
     REFUSED,
     Job,
     JobStatus,
     is_job_id,
     is_remote_id,
+    number_mark,
     subject_of,
 )
 from mcc.shared.api import (
@@ -44,16 +61,23 @@ from mcc.shared.api import (
     COST_CAP_REQUIRED,
     GENERATION_FAILED,
     GENERATION_UNKNOWN,
+    INTEGRATION_NOT_RUNNABLE,
+    JOB_NOT_FOUND,
+    MANIFEST_INVALID,
     PROVIDER_UNAVAILABLE,
     WRITE_LOCKED,
     Actor,
     CommandError,
     CommandResult,
     WarningInfo,
+    shown,
+    shown_found,
 )
 from mcc.workspace.api import ProjectChange, TextStore
 
+JOB_RUNNING: Final = "JOB_RUNNING"
 JOB_UNREADABLE: Final = "JOB_UNREADABLE"
+SPEND_NOT_SETTLED: Final = "SPEND_NOT_SETTLED"
 JOB_FILE: Final = "job.json"
 # Longer than a whole exchange with the provider.
 _TURN_WAIT_S: Final = 150.0
@@ -85,11 +109,16 @@ class Jobs:
     # One turn of this machine for a name, asked in the name of a project.
     turn: Callable[[str, str, float], AbstractContextManager[None]]
     resolve: Callable[[str], Credential]
-    # Raises `Refused`; it uses the grant right before sending.
+    # Both raise `Refused`. `send` uses the grant right before sending; `query` is free.
     send: Callable[[BudgetGrant, OutboundRequest, Sequence[str]], Answer]
+    query: Callable[[OutboundRequest, Sequence[str]], Answer]
     note: Callable[[str, ProjectChange], tuple[WarningInfo, ...]]
+    # The `source` of every event of a type about a job, as the history of a project has it.
+    sources: Callable[[str, str, str], Sequence[str | None]]
     now: Callable[[], datetime]
     new_id: Callable[[str], str]
+    clock: Callable[[], float] = time.monotonic
+    sleep: Callable[[float], None] = time.sleep
 
     # Orders.
 
@@ -113,7 +142,31 @@ class Jobs:
         if not sent:
             # What the other order left is returned.
             return self._found(order.project_id, job, warnings)
-        return self._sent(order.project_id, job, warnings)
+        asked = self._sent(order.project_id, job, warnings)
+        if order.wait_s == 0:
+            return asked
+        told = list(warnings)
+        try:
+            return self._follow(order.project_id, job, order.wait_s, order.request_id, told, True)
+        except Exception as error:
+            if isinstance(error, CommandError) and error.code == GENERATION_FAILED:
+                raise
+            # It is accepted and paid: no failure of a query may hide its job.
+            said = f" {error.message}" if isinstance(error, CommandError) else ""
+            # Read again: following may have closed the spend before it failed.
+            asked = self._sent(order.project_id, job, told)
+            spent = asked.data["job"]["spend"]["state"] == "settled"
+            what = (
+                "El gasto está cerrado en el libro. No se ha podido actualizar el trabajo."
+                if spent
+                else "No se ha podido seguir el trabajo."
+            )
+            late = WarningInfo(
+                JOB_RUNNING,
+                f"{what}{said} Retómalo con `{_resume_order(order.project_id, job)}`; "
+                "no lo pidas otra vez.",
+            )
+            return replace(asked, warnings=(*asked.warnings, late))
 
     def _sent(self, project: str, job: Job, warnings: list[WarningInfo]) -> CommandResult:
         """Paid already: a ledger that cannot be read now must not hide it."""
@@ -126,15 +179,93 @@ class Jobs:
                 f"El proveedor la ha aceptado (número {job.remote_id}) y puede estar cobrada; "
                 "el gasto queda sin confirmar porque el libro no se puede leer."
             )
-            warnings.append(
-                WarningInfo(
-                    LEDGER_UNREADABLE,
-                    "No se puede leer el libro de gasto: el gasto del trabajo está sin "
-                    "confirmar. Míralo con `mcc budget status` y no repitas la petición.",
-                )
+            unread = WarningInfo(
+                LEDGER_UNREADABLE,
+                "No se puede leer el libro de gasto: el gasto del trabajo está sin "
+                "confirmar. Míralo con `mcc budget status` y no repitas la petición.",
             )
-        text = f"Pedido una vez: trabajo {job.job_id}. {money}"
-        return _result(job, hold, True, text, warnings, executed=True)
+            if unread not in warnings:
+                warnings.append(unread)
+        order = _resume_order(project, job)
+        text = f"Pedido una vez: trabajo {job.job_id}. {money} Para seguirlo, `{order}`."
+        return _result(job, hold, True, text, warnings, executed=True, resume=order)
+
+    def resume(
+        self, project_id: str, job_id: str, wait_s: int, execute: bool, request_id: str
+    ) -> CommandResult:
+        """E09-REQ-08.3: asks how a job goes. No paid request is ever sent from here."""
+        require_wait(wait_s)
+        job, _ = self._load(self.folder(project_id, False), project_id, job_id)
+        warnings: list[WarningInfo] = []
+        if execute:
+            # Before asking anybody: an archived project takes no turn. Whoever is sending
+            # this request holds it, so what it left is read once it is done.
+            store = self.folder(project_id, True)
+            name = f"generation/{project_id}/{job.request_sha256}"
+            with self.turn(project_id, name, _TURN_WAIT_S):
+                job, _ = self._load(store, project_id, job_id)
+                if job.remote_id is None and (freed := self._free(project_id, job, warnings)):
+                    return freed
+        hold = self._hold(project_id, job)
+        if job.remote_id is None:
+            if job.status == JobStatus.PREPARED and self.gate.doubts(project_id):
+                raise _doubtful(job, hold)
+            if job.status == JobStatus.PREPARED and (hold is None or not hold.used):
+                text = f"El trabajo {job_id} no llegó a enviarse: no se ha pagado."
+                order = None
+                if hold is not None and hold.live:
+                    order = _resume_order(project_id, job)
+                    text += f" {_money(job, hold)} Para liberar la reserva, `{order}`."
+                return _result(job, hold, False, text, warnings, resume=order)
+            return self._found(project_id, job, warnings, "Nada que preguntar")
+        # One that says it ended while its reservation is open is asked about again.
+        if job.status in FINAL and (hold is None or hold.closed is not None):
+            return self._found(project_id, job, warnings, "El trabajo ya acabó")
+        if not execute:
+            order = _resume_order(project_id, job)
+            text = f"{_money(job, hold)} Para preguntar cómo va, `{order}`."
+            return _result(job, hold, False, text, warnings, resume=order)
+        return self._follow(project_id, job, wait_s, request_id, warnings, False)
+
+    def jobs(self, project_id: str) -> CommandResult:
+        """The jobs of one project, oldest first. Writes nothing and asks nobody."""
+        found, warnings = self._all(self.folder(project_id, False))
+        holds = self.gate.holds(project_id)
+        warnings += self.gate.doubts(project_id)
+        items: list[dict[str, Any]] = []
+        lines: list[str] = []
+        for job in sorted(found, key=lambda job: (job.created_at, job.job_id)):
+            hold = _hold(job, holds)
+            age = _age(job.created_at, self.now())
+            order = _resume_order(project_id, job) if _pending(job, hold) else None
+            view = _view(job, hold)
+            items.append(view | {"age_s": age, "resume": order})
+            line = f"{job.job_id}: {view['status']}"
+            line += "" if age is None else f", hace {_ago(age)}"
+            line += f". {_money(job, hold)}"
+            lines.append(line + ("" if order is None else f" Retómalo con `{order}`."))
+        text = "\n".join(lines) or "No hay trabajos."
+        return CommandResult(data={"jobs": items}, text=text, warnings=tuple(warnings))
+
+    def _free(self, project: str, job: Job, warnings: list[WarningInfo]) -> CommandResult | None:
+        """Releases what a run that died before sending still holds. The gate only does it
+        with a whole ledger and no `used` line, so that nothing left this machine. Called with
+        the turn of its request."""
+        hold = self._hold(project, job)
+        if job.status != JobStatus.PREPARED or hold is None or hold.closed:
+            return None
+        if hold.host_id != self.gate.host(project):
+            warnings.append(_elsewhere(hold))
+            return None
+        try:
+            self.gate.close(project, hold, None, release=True)
+        except InDoubt:
+            raise _doubtful(job, hold) from None
+        text = (
+            f"El trabajo {job.job_id} no llegó a enviarse: no se ha pagado y la reserva se ha "
+            "liberado. Si aún lo quieres, repite `generate`."
+        )
+        return _result(job, self._hold(project, job), True, text, warnings, executed=True)
 
     # Asking.
 
@@ -200,6 +331,9 @@ class Jobs:
         declared = prepared.declaration.declared["credentials"]
         if not declared:
             raise not_runnable("no declara ninguna credencial")
+        generator = prepared.generator
+        if not all(callable(getattr(generator, name, None)) for name in ("status", "progress")):
+            raise not_runnable("su adaptador no sabe consultar el estado")
         credential = self.resolve(declared[0]["ref"])
         try:
             message = prepared.generator.submit(prepared.request, credential)
@@ -299,7 +433,9 @@ class Jobs:
                 f"Anota el número {remote_id}: el gasto cuenta y no se repite sola. {_CHECK}",
                 details={"job_id": job.job_id, "remote_id": remote_id},
             ) from None
-        self._event(order.project_id, job, "submitted", "submitting", order.request_id)
+        assert job.remote_id is not None
+        mark = number_mark(job.remote_id)
+        self._event(order.project_id, job, "submitted", "submitting", order.request_id, mark)
         return job, True
 
     def _lost(
@@ -364,9 +500,200 @@ class Jobs:
             details=error.details | {"job_id": job.job_id},
         )
 
+    # Following.
+
+    def _follow(
+        self,
+        project: str,
+        job: Job,
+        wait_s: int,
+        request_id: str,
+        warnings: list[WarningInfo],
+        changed: bool,
+    ) -> CommandResult:
+        """Free queries until the job ends or the wait runs out (E09-REQ-08.9)."""
+        declaration = self.planner.declaration(job.integration)
+        generator = self.planner.load(declaration)
+        declared = declaration.declared
+        assert job.remote_id is not None
+        if not declared["credentials"]:
+            raise not_runnable("no declara ninguna credencial")
+        credential = self.resolve(declared["credentials"][0]["ref"])
+        try:
+            message = generator.status(job.remote_id, credential)
+            assert isinstance(message, OutboundRequest)
+        except Exception:
+            raise not_runnable("su adaptador no sabe consultar el estado") from None
+        ends = self.clock() + wait_s
+        pause = FIRST_PAUSE_S
+        progress = None
+        try:
+            while True:
+                progress = self._poll(project, job, generator, message, declared["domains"])
+                if progress is not None and progress.state != "running":
+                    return self._ended(project, job, progress, request_id, warnings, changed)
+                if self.clock() + pause > ends:
+                    break
+                self.sleep(pause)
+                pause = min(pause * 2, LAST_PAUSE_S)
+            said = "sigue en marcha" if progress else "no ha contestado a la consulta"
+        except KeyboardInterrupt:
+            # It is paid: whoever stops waiting still needs its number.
+            said = "sigue pedido y la espera se ha interrumpido"
+        order = _resume_order(project, job)
+        warnings.append(WarningInfo(JOB_RUNNING, f"El trabajo {said}; retómalo con `{order}`."))
+        hold = self._hold(project, job)
+        text = f"El trabajo {job.job_id} {said}. {_money(job, hold)} Retómalo con `{order}`."
+        return _result(job, hold, changed, text, warnings, executed=True, resume=order)
+
+    def _poll(
+        self,
+        project: str,
+        job: Job,
+        generator: MediaGenerator,
+        message: OutboundRequest,
+        domains: Sequence[str],
+    ) -> Progress | None:
+        """None when there is nothing to believe yet: asking again is free."""
+        try:
+            answer = self.query(message, domains)
+        except Refused as refused:
+            if refused.error.code == INTEGRATION_NOT_RUNNABLE:
+                raise refused.error from None
+            return None
+        status = answer.status
+        if status == 429 or status >= 500:
+            return None
+        if status in (404, 410):
+            # Accepted once and unknown now: it may have been charged all the same.
+            raise CommandError(
+                GENERATION_UNKNOWN,
+                f"El proveedor no conoce el trabajo {job.job_id}.",
+                f"{_money(job, self._hold(project, job))} No se libera ni se repite sola. {_CHECK}",
+                details={"job_id": job.job_id, "status": status},
+            )
+        if not 200 <= status < 300:
+            said = f"El proveedor ha respondido {status} a la consulta del trabajo {job.job_id}."
+            hint = "Consultar no gasta y no cambia nada; no vuelvas a pedirlo."
+            details: dict[str, Any] = {"job_id": job.job_id, "status": status}
+            if status in (401, 403):
+                raise CommandError(AUTH_REJECTED, said, hint, details=details)
+            raise CommandError(PROVIDER_UNAVAILABLE, said, hint, retryable=True, details=details)
+        try:
+            progress = generator.progress(answer)
+            if progress.state not in ("running", "succeeded", "failed"):
+                return None
+        except Exception:
+            return None
+        return progress
+
+    def _ended(
+        self,
+        project: str,
+        job: Job,
+        progress: Progress,
+        request_id: str,
+        warnings: list[WarningInfo],
+        changed: bool,
+    ) -> CommandResult:
+        """Closes the reservation once, and keeps what the provider said."""
+        # What means nothing is None: the reserved amount counts, never zero.
+        cost = spend.as_amount(progress.cost)
+        store = self.folder(project, True)
+        with self.turn(project, f"generation/{project}/{job.request_sha256}", _TURN_WAIT_S):
+            fresh, stored = self._load(store, project, job.job_id)
+            closed = self._settle(project, store, fresh, cost, warnings)
+            done = fresh
+            if closed or fresh.status not in FINAL:
+                done = replace(fresh, status=JobStatus(progress.state), cost=_number(cost))
+            if done != fresh:
+                done, _ = self._write(store, done, stored)
+                if done.status != fresh.status:
+                    what, before = done.status.value, fresh.status.value
+                    self._event(project, done, what, before, request_id)
+                changed = True
+        hold = self._hold(project, done)
+        changed = changed or closed
+        if done.status == JobStatus.FAILED:
+            said = [_money(done, hold), *(w.message for w in warnings), "No se repite sola."]
+            raise CommandError(
+                GENERATION_FAILED,
+                f"El proveedor da por fallido el trabajo {done.job_id}.",
+                " ".join(said),
+                details={"job_id": done.job_id, "warnings": [w.code for w in warnings]},
+                data={"changed": changed, "job": _view(done, hold)},
+            )
+        text = f"Trabajo {done.job_id} terminado. {_money(done, hold)}"
+        return _result(done, hold, changed, text, warnings, executed=True)
+
+    def _settle(
+        self,
+        project: str,
+        store: TextStore,
+        job: Job,
+        cost: Decimal | None,
+        warnings: list[WarningInfo],
+    ) -> bool:
+        """Whether this run has closed the reservation the ledger links to the job."""
+        try:
+            hold = self._hold(project, job)
+            if hold is None:
+                message = (
+                    "El libro de gasto no tiene aquí la reserva del trabajo: no se cierra nada. "
+                    f"Se cierra con `resume` en la máquina «{shown_found(job.host_id)}», que la "
+                    "abrió, y hasta entonces cuenta lo reservado."
+                )
+                warnings.append(WarningInfo(SPEND_NOT_SETTLED, message))
+                return False
+            if hold.closed is not None:
+                return False
+            if hold.host_id != self.gate.host(project):
+                warnings.append(_elsewhere(hold))
+                return False
+            if (why := self._unsure(project, store, job)) is not None:
+                message = f"{why} Lo reservado sigue contando; revísalo a mano."
+                warnings.append(WarningInfo(SPEND_NOT_SETTLED, message))
+                return False
+            warnings += self.gate.close(project, hold, cost)
+        except CommandError as error:
+            message = f"{error.message} {error.hint}"
+            warnings.append(WarningInfo(SPEND_NOT_SETTLED, message))
+            return False
+        if cost is None:
+            message = (
+                "No consta lo que ha costado: cuentan los "
+                f"{spend.plain(hold.amount)} {hold.unit} reservados."
+            )
+            warnings.append(WarningInfo(SPEND_ASSUMED, message))
+        return True
+
+    def _unsure(self, project: str, store: TextStore, job: Job) -> str | None:
+        """Why what the provider says may not be the cost of this job."""
+        assert job.remote_id is not None
+        # `job.json` can be edited: the number must be the one noted when it was accepted.
+        noted = set(self.sources(project, "generation.submitted", job.job_id))
+        if noted != {number_mark(job.remote_id)}:
+            return (
+                "El historial del proyecto no confirma que ese número del proveedor sea el "
+                "que se dio al aceptar el trabajo."
+            )
+        others, unreadable = self._all(store)
+        if unreadable:
+            return "Hay trabajos del proyecto que no se pueden leer: puede repetir su número."
+        number = (job.integration, job.remote_id)
+        if any((j.integration, j.remote_id) == number for j in others if j.job_id != job.job_id):
+            return "Otro trabajo del proyecto tiene el mismo número del proveedor."
+        return None
+
     # Reading and writing.
 
-    def _found(self, project: str, job: Job, warnings: list[WarningInfo]) -> CommandResult:
+    def _found(
+        self,
+        project: str,
+        job: Job,
+        warnings: list[WarningInfo],
+        lead: str = "Ya hay un trabajo con esa petición",
+    ) -> CommandResult:
         """A job that is already there: nothing is asked for or paid."""
         hold = self._hold(project, job)
         released = hold is not None and not hold.live
@@ -374,10 +701,13 @@ class Jobs:
         if job.remote_id is None and not released and job.status != JobStatus.FAILED:
             raise _unknown_error(job, None, _money(replace(job, status=JobStatus.UNKNOWN), hold))
         text = (
-            f"Ya hay un trabajo con esa petición: {job.job_id}, {job.status.value}. "
+            f"{lead}: {job.job_id}, {job.status.value}. "
             f"{_money(job, hold)} No se ha pedido ni pagado nada."
         )
-        return _result(job, hold, False, text, warnings)
+        order = _resume_order(project, job) if _pending(job, hold) else None
+        if order is not None:
+            text += f" Para seguirlo, `{order}`."
+        return _result(job, hold, False, text, warnings, resume=order)
 
     def _hold(self, project: str, job: Job) -> Hold | None:
         return _hold(job, self.gate.holds(project))
@@ -402,6 +732,28 @@ class Jobs:
                 warnings.append(WarningInfo(JOB_UNREADABLE, message))
         return found, warnings
 
+    def _load(self, store: TextStore, project: str, job_id: str) -> tuple[Job, bytes]:
+        content = store.read(_path(job_id)) if is_job_id(job_id) else None
+        if content is None:
+            raise CommandError(
+                JOB_NOT_FOUND,
+                f"No hay ningún trabajo «{shown_found(job_id)}» en «{shown(project)}».",
+                "Mira cuáles hay con `mcc integrations jobs`.",
+                details={"job_id": shown_found(job_id)},
+            )
+        try:
+            job = self.codec.read(content)
+            if job.job_id != job_id:
+                raise ValueError("another job")
+        except ValueError:
+            raise CommandError(
+                MANIFEST_INVALID,
+                f"El trabajo «{job_id}» no se puede leer.",
+                "Revísalo a mano; lo gastado está en el libro de gasto.",
+                details={"job_id": job_id},
+            ) from None
+        return job, content
+
     def _write(self, store: TextStore, job: Job, previous: bytes | None) -> tuple[Job, bytes]:
         """Whole or not at all, and only over what was read (AD-7)."""
         now = self.now().isoformat(timespec="seconds")
@@ -410,7 +762,15 @@ class Jobs:
         store.write(_path(job.job_id), content, previous)
         return job, content
 
-    def _event(self, project: str, job: Job, what: str, before: str, request_id: str) -> None:
+    def _event(
+        self,
+        project: str,
+        job: Job,
+        what: str,
+        before: str,
+        request_id: str,
+        source: str | None = None,
+    ) -> None:
         """INV-11.15: the fingerprint of the request, never its text."""
         change = ProjectChange(
             f"generation.{what}",
@@ -420,6 +780,7 @@ class Jobs:
             Actor.AGENT,
             request_id,
             reason=f"sha256:{job.request_sha256}",
+            source=source,
         )
         # The job and the ledger rule; a lost line never changes what was paid.
         with contextlib.suppress(CommandError):
@@ -434,8 +795,11 @@ def _result(
     warnings: Sequence[WarningInfo],
     *,
     executed: bool = False,
+    resume: str | None = None,
 ) -> CommandResult:
-    data = {"changed": changed, "job": _view(job, hold)}
+    data: dict[str, Any] = {"changed": changed, "job": _view(job, hold)}
+    if resume is not None:
+        data["resume"] = resume
     return CommandResult(data=data, text=text, warnings=tuple(warnings), executed=executed)
 
 
@@ -485,7 +849,14 @@ def _view(job: Job, hold: Hold | None) -> dict[str, Any]:
     """The job without the text of its request, and what the ledger says it cost."""
     document = asdict(replace(job, params={}))
     del document["prompt"], document["params"], document["revision"]
-    document["status"] = job.status.value
+    # `submitting` with no number reads as `unknown` (E09-REQ-08.2).
+    lost = job.status == JobStatus.SUBMITTING and job.remote_id is None
+    document["status"] = JobStatus.UNKNOWN.value if lost else job.status.value
+    # An edited file never makes a key be printed.
+    for name in ("integration", "capability", "model", "unit", "host_id"):
+        document[name] = shown_found(document[name])
+    for name in ("reservation_id", "created_at", "updated_at"):
+        document[name] = None if document[name] is None else shown(document[name])
     document["spend"] = {
         "state": "none" if job.status == JobStatus.PREPARED else "unconfirmed",
         "counted": None,
@@ -500,6 +871,42 @@ def _view(job: Job, hold: Hold | None) -> dict[str, Any]:
             "unit": hold.unit,
         }
     return document
+
+
+def _resume_order(project: str, job: Job) -> str:
+    return f"mcc integrations resume {job.job_id} --project {project} --execute"
+
+
+def _pending(job: Job, hold: Hold | None) -> bool:
+    """Whether `resume` still has something to ask or to release."""
+    if hold is not None and not hold.live:
+        return False
+    held = hold is not None and hold.closed is None
+    if job.remote_id is None:
+        unsent = hold is not None and not hold.used and job.status == JobStatus.PREPARED
+        return held and unsent
+    return held or job.status not in FINAL
+
+
+def _age(created_at: str, now: datetime) -> int | None:
+    try:
+        return max(int((now - datetime.fromisoformat(created_at)).total_seconds()), 0)
+    except (ValueError, TypeError):
+        return None
+
+
+def _ago(seconds: int) -> str:
+    if seconds < 3600:
+        return f"{seconds // 60} min"
+    return f"{seconds // 3600} h" if seconds < 86400 else f"{seconds // 86400} días"
+
+
+def _elsewhere(hold: Hold) -> WarningInfo:
+    message = (
+        f"La reserva la abrió la máquina «{shown_found(hold.host_id)}» y solo ella la cierra: "
+        "lo reservado sigue contando. Repite `resume` allí."
+    )
+    return WarningInfo(SPEND_NOT_SETTLED, message)
 
 
 def _money(job: Job, hold: Hold | None) -> str:
@@ -533,6 +940,15 @@ def _unknown_error(job: Job, status: int | None, money: str | None = None) -> Co
         f"{said} No se repite sola. {_CHECK}",
         details=details,
     )
+
+
+def _doubtful(job: Job, hold: Hold | None) -> CommandError:
+    """A job that looks unsent, with a ledger that does not show it: possibly charged."""
+    money = None
+    if hold is not None and hold.live:
+        amount = f"{spend.plain(hold.counted)} {hold.unit}"
+        money = f"Puede que se hayan gastado {amount}: cuentan contra el tope."
+    return _unknown_error(job, None, money)
 
 
 def _refusal(status: int, charged: Decimal | None) -> CommandError:
