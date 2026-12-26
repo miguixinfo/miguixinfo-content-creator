@@ -553,6 +553,33 @@ posteriores están en
     `sslip.io`: nunca son un servicio público.
   - Si no se lee ninguna carpeta (sin repositorio git, en el almacén o `integrations/` enlazada), la respuesta es
     `INTEGRATION_NOT_FOUND` con el motivo. Una carpeta enlazada es `INTEGRATION_INVALID`. El `id` escrito no se repite.
+- 2026-12-26 — Historia 9.4, primera parte: coste y saldo antes de pedir y función de envío (**todo pendiente de la PO**;
+  órdenes y puerto, del arquitecto).
+  - Entra el paso 1 de la historia: `integrations generate` (solo el plan), tope para un coste desconocido, envío único
+    contra una concesión y saldo en `voice take`. **No hay `--execute`, trabajos, `resume` ni `jobs`**: hasta la segunda
+    PR ninguna orden envía una petición de pago de una integración.
+  - **Precio declarado.** `integration.yaml` no cambia: el adaptador devuelve `Estimate(amount, priced_on)` y la fecha
+    es la de su precio. Sin fecha, la estimación se rechaza. Con `cost.estimate: unknown` en la declaración se ignora la
+    cifra del adaptador.
+  - `--max-cost` con un coste estimado también limita: si el estimado lo pasa, el plan dice `over_max_cost`.
+  - Un coste desconocido sin `--max-cost` sale con `COST_CAP_REQUIRED` también en el plan, con el saldo en `data.plan`.
+  - El tope de un coste desconocido necesita su aprobación aunque no haya tope de proyecto; motivo `cost_unknown`
+    (`reserve_budget(..., approval_required=True)`). La prueba de CLI de E09-REQ-06.1 llega con `--execute`.
+  - Códigos nuevos que la historia no listaba: `INTEGRATION_NOT_FOUND` (4, el que la historia 9.2 ya preveía) e
+    `INTEGRATION_NOT_RUNNABLE` (7, el que la historia 9.5 preveía): sin adaptador, sin cobro, adaptador que no carga o
+    no estima, o que pide un sitio no declarado.
+  - El plan no mira la credencial, la máquina (`hosts`) ni si la integración está activada (historia 9.5).
+  - `voice take`: `data.plan.budget` va con y sin `--execute` (leído antes de pedir nada); si el libro no se puede leer
+    es `null` y la orden sigue como antes. Lo mismo en `integrations generate`, y las dos añaden el aviso
+    `LEDGER_UNREADABLE`, que nombra `ledger_unreadable`: un saldo desconocido nunca se muestra con cifras.
+  - `plan.reasons[]` lleva todos los motivos por los que no cabe (`reason` es el primero), y el texto de `--human` dice
+    lo mismo, con si hace falta el sí y la fecha del precio.
+  - Un precio con fecha posterior a hoy se rechaza (`INTEGRATION_NOT_RUNNABLE`): nunca llegaría a ser viejo.
+  - **Para la PO, a decidir en la segunda parte:** qué cantidad se reserva cuando hay estimación y además `--max-cost`
+    (el plan comprueba hoy la estimación contra los topes y `--max-cost` solo la limita); y que el saldo es por proyecto
+    y servicio, no por la cuenta del proveedor, que pueden compartir varios proyectos.
+  - El límite total de un intercambio (`SocketDeadline`) pasa de `mcc.voice` a `mcc.shared` para que lo usen los dos
+    envíos. La voz no cambia.
 
 ## Resultados de spikes
 

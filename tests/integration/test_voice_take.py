@@ -26,6 +26,7 @@ import keyring
 import pytest
 
 from mcc.cli.api import create_app, execute
+from mcc.shared.api import CommandError
 from mcc.voice import wiring
 from mcc.voice.adapters.outbound import cache_files, take_files
 from mcc.voice.domain.cache import entry_name
@@ -156,6 +157,8 @@ def test_without_execute_it_says_the_cost_and_writes_nothing(
     data = document["data"]
     assert data["changed"] is False and data["spent_credits"] == 0
     assert (data["audio"], data["timings"]) == (None, None)
+    # The balance has its own test.
+    del data["plan"]["budget"]
     assert data["plan"] == {
         "takes": [
             {"index": 0, "characters": 16, "cached": False, "credits": 16},
@@ -970,3 +973,56 @@ def test_the_plan_of_an_imported_video_says_why_it_counts_one_take(
     document = machine.ok(*take(video_id))
 
     assert document["data"]["plan"]["max_takes_reason"] == "imported_video"
+
+
+def test_the_plan_carries_what_is_left_to_spend(machine: Machine, serve: Serve) -> None:
+    """Story 9.4, E09-REQ-05.2."""
+    fake = serve()
+    video_id, _ = new(machine)
+    budget(machine)
+    before = tree(machine.store)
+
+    balance = machine.ok(*take(video_id))["data"]["plan"]["budget"]
+
+    assert (balance["provider"], balance["unit"], balance["blocked"]) == (
+        "elevenlabs",
+        "credits",
+        None,
+    )
+    assert (balance["day"]["remaining"], balance["month"]["remaining"]) == (1000, 15000)
+    assert tree(machine.store) == before and fake.requests == []
+
+
+def test_the_plan_with_a_ledger_in_doubt_says_the_balance_is_unknown(
+    machine: Machine, serve: Serve
+) -> None:
+    serve()
+    video_id, _ = new(machine)
+    budget(machine)
+    budgets.ledger_file(machine.folder("uno")).write_text("no\n", encoding="utf-8")
+
+    document = machine.ok(*take(video_id))
+
+    assert document["data"]["plan"]["budget"] is None
+    assert [w["code"] for w in document["warnings"]] == ["LEDGER_UNREADABLE"]
+    assert "ledger_unreadable" in document["warnings"][0]["message"]
+
+
+@pytest.mark.parametrize("execute", [False, True])
+def test_a_balance_that_cannot_be_read_does_not_fail_the_order(
+    machine: Machine, serve: Serve, monkeypatch: pytest.MonkeyPatch, execute: bool
+) -> None:
+    serve()
+    video_id, _ = new(machine)
+    budget(machine)
+
+    def broken(*args: str) -> dict[str, Any]:
+        raise CommandError("SPENDING_BLOCKED", "Sin reloj.", "Arréglalo.")
+
+    monkeypatch.setattr(wiring, "spend_balance", broken)
+
+    document = machine.ok(*take(video_id, *(["--execute"] if execute else [])))
+
+    assert document["data"]["plan"]["budget"] is None
+    codes = [w["code"] for w in document["warnings"]]
+    assert "LEDGER_UNREADABLE" in codes

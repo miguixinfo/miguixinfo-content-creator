@@ -181,6 +181,12 @@
     "INTEGRATION_INVALID": {
       "exit_code": 3
     },
+    "COST_CAP_REQUIRED": {
+      "exit_code": 6
+    },
+    "INTEGRATION_NOT_RUNNABLE": {
+      "exit_code": 7
+    },
     "AUTH_REJECTED": {
       "exit_code": 8
     },

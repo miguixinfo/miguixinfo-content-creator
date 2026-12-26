@@ -900,6 +900,16 @@ con `HOST_UNREACHABLE` (7), con el mismo `data` y con `details.blocked[]`, `deta
 `details.not_probed[]`. Un `id` sin carpeta es `INTEGRATION_NOT_FOUND` (4) y una declaración
 que no se puede usar, `INTEGRATION_INVALID` (3), con `details.path` y `details.reason`.
 
+Historia 9.4, primera parte (pendiente del arquitecto). `mcc integrations generate <id> --project <p> --capability <c>
+--model <m> --prompt-file <f> [--param clave=valor]… [--max-cost <n>]` solo planea: no hay `--execute` todavía.
+`data` lleva `changed: false`, `integration`, `capability`, `model`, `request_sha256` y `plan`: `estimated` (o `null`),
+`unit`, `max_cost`, `priced_on`, `fits`, `reason` (`no_budget`, `daily`, `monthly`, `over_max_cost`, `ledger_unreadable`
+o la causa del bloqueo), `reasons[]`, `approval_required` y `budget` (`provider`, `unit`, `day`, `month`, `blocked`;
+`null` si el libro no se puede leer, con el aviso `LEDGER_UNREADABLE`). Códigos:
+`COST_CAP_REQUIRED` (6), `INTEGRATION_NOT_FOUND` (4) e `INTEGRATION_NOT_RUNNABLE` (7); aviso `PRICE_STALE`.
+`voice take` añade el mismo `budget` a `data.plan`. El `adapter.py` implementa `MediaGenerator`
+(`mcc.integrations.api`); por ahora solo `estimate`, sin red.
+
 Resultado común de generación: `path`, `sha256`, `provider`, `model`, `prompt`, `seed`, `cost`, `license`,
 `created_at`.
 
