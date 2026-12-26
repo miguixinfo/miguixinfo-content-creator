@@ -541,8 +541,8 @@ El perfil inicial de volumen es −14 LUFS, el que ya usa el estudio. No es una 
   listar lo pendiente.
 - **E06-REQ-10 — Recomendar limpieza:** CUANDO se consulta la limpieza de la nube, `mcc` debe listar los vídeos
   publicados hace 14 días o más cuya copia en la nube es idéntica a la local.
-- **E06-REQ-11 — Limpiar con confirmación:** CUANDO Miguel confirma una lista de vídeos recomendados, `mcc` debe llevar
-  su copia de la nube a la papelera sin tocar la local.
+- **E06-REQ-11 — Limpiar con confirmación (pendiente de que Miguel apruebe el cambio de AD-12):** CUANDO Miguel confirma
+  una lista de vídeos recomendados, `mcc` debe llevar su copia de la nube a la papelera sin tocar la local.
 
 ### Requisitos de E07 (CAP-7)
 
