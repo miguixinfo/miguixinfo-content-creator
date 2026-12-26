@@ -22,7 +22,7 @@ from mcc.shared.api import (
     InstallHint,
     Probe,
     printable,
-    shown,
+    shown_found,
 )
 
 
@@ -58,7 +58,7 @@ def lint_skills(
     skills = repository.skills()
     problems = [problem for skill in skills for problem in _problems(skill, repository, commands)]
     problems += [_stray_problem(stray) for stray in repository.strays()]
-    # A name read from disk or from the list is not repeated if it has the shape of a key.
+    # A name read from disk or from the list is never repeated if it looks like a key.
     problems += [
         Problem(_said(skill), field, _said(message), _said(path))
         for skill, field, path, message in pin_problems(repository.installed())
@@ -83,8 +83,7 @@ def lint_skills(
 
 
 def _said(text: str) -> str:
-    """Names are shown: only a known shape of credential hides them, or none could be fixed."""
-    return printable(shown(text))
+    return printable(shown_found(text))
 
 
 def _stray_problem(stray: Stray) -> Problem:

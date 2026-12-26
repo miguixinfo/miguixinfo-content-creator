@@ -18,13 +18,12 @@ from pydantic_core import PydanticCustomError
 
 from mcc.integrations.domain.declaration import Declaration, Skipped
 from mcc.shared.api import (
-    REDACTED,
     SchemaDocument,
     has_secret_prefix,
     looks_secret,
     looks_secret_strict,
     printable,
-    shown,
+    shown_found,
 )
 from mcc.workspace.api import (
     CREDENTIAL_REF_PATTERN,
@@ -257,8 +256,7 @@ def _secrets(value: object, path: tuple[str, ...], depth: int = 0) -> Iterator[s
             yield ".".join(path)
     elif isinstance(value, dict):
         for key, child in value.items():
-            # In a declaration, a field named like a key is a key put in the wrong place.
-            name = (*path, REDACTED if _is_key(str(key), ()) else said(str(key)))
+            name = (*path, said(str(key)))
             yield from _secrets(str(key), name, depth + 1)
             yield from _secrets(child, name, depth + 1)
     elif isinstance(value, list):
@@ -278,11 +276,8 @@ def _is_key(value: str, path: tuple[str, ...]) -> bool:
 
 
 def said(name: str) -> str:
-    """A name read from disk as it can be said back: no key and no control characters.
-
-    Only a known shape of credential hides it, or the message would name nothing.
-    """
-    return printable(shown(name))
+    """A name read from disk as it can be said back: no key and no control characters."""
+    return printable(shown_found(name))
 
 
 def _problems(error: ValidationError) -> Iterator[tuple[str, str]]:

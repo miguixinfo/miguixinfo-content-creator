@@ -593,8 +593,9 @@ posteriores están en
   - En el código, un texto de una sola palabra se mira con el detector estricto, salvo un identificador en
     minúsculas y cifras (un nombre de modelo) que no sea hexadecimal ni tenga 32 o más caracteres seguidos; la
     prosa y los comentarios, solo por formas conocidas, para no rechazar código corriente.
-  - En los mensajes, los nombres de skills, carpetas y campos solo se ocultan si tienen la forma de una credencial
-    conocida. Los valores, y un campo de `integration.yaml` cuyo nombre parece una clave, se siguen ocultando.
+  - En los mensajes, los nombres de skills, carpetas y campos se muestran salvo que tengan la forma de una
+    credencial conocida o parezcan aleatorios (hexadecimal o mezcla de letras y cifras que no sea un identificador en
+    minúsculas como los de arriba). Los valores de `integration.yaml` se siguen ocultando ante la duda.
   - Sin carpeta `integrations/` no hay nada que comprobar (código 0). Si existe y no se puede leer (enlace, sin
     repositorio git o en el almacén), falla. Las carpetas `_*` no se revisan, salvo que sean un enlace.
   - Solo se ignora un archivo corriente llamado exactamente `.DS_Store`. `.agents`, `.agents/skills`, `.claude` y

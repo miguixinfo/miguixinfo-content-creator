@@ -232,6 +232,17 @@ def test_a_long_name_is_said_in_the_message(tmp_path: Path, lint: Run) -> None:
     assert_fails(lint, name, "skills-lock.json", f".agents/skills/{name}")
 
 
+def test_a_key_without_a_known_prefix_as_a_name_is_not_repeated(tmp_path: Path, lint: Run) -> None:
+    name = "0123456789abcdef" * 2
+    add(tmp_path, name)
+    lock(tmp_path)
+
+    code, _, output = lint()
+
+    assert code == 3
+    assert name not in output
+
+
 def test_no_key_of_the_list_is_repeated(tmp_path: Path, lint: Run) -> None:
     lock(tmp_path, **{KEY: {"source": KEY, "commit": KEY}})
 

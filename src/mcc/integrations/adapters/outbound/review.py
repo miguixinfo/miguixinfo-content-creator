@@ -3,7 +3,6 @@
 import ast
 import io
 import os
-import re
 import tokenize
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -22,15 +21,16 @@ from mcc.integrations.domain.adapter_rules import (
     inherited_contracts,
 )
 from mcc.integrations.domain.declaration import Problem, Skipped
-from mcc.shared.api import has_secret_prefix, looks_secret, looks_secret_strict
+from mcc.shared.api import (
+    has_secret_prefix,
+    is_plain_identifier,
+    looks_secret,
+    looks_secret_strict,
+)
 
 MAX_CODE_BYTES: Final = 256 * 1024
 # What may lie loose in `integrations/`.
 _LOOSE: Final = ("AGENTS.md",)
-# Runs that the strict detector would take for a key in a name such as `imagegeneration002`.
-_IDENTIFIER: Final = re.compile(r"[a-z0-9_.-]+")
-_HEX: Final = re.compile(r"[0-9a-f]{16,}")
-_UNBROKEN: Final = re.compile(r"[a-z0-9]{32,}")
 _PARSE_ERRORS: Final = (OSError, SyntaxError, ValueError, RecursionError, MemoryError)
 
 
@@ -195,15 +195,5 @@ def _is_key(value: str) -> bool:
     if len(value.split()) != 1:
         return False
     return has_secret_prefix(value) or any(
-        looks_secret_strict(p) and (has_secret_prefix(p) or not _is_identifier(p))
-        for p in value.split("/")
-    )
-
-
-def _is_identifier(word: str) -> bool:
-    """Lowercase and digits, as the name of a model: not hexadecimal and no very long run."""
-    return (
-        _IDENTIFIER.fullmatch(word) is not None
-        and _HEX.search(word) is None
-        and _UNBROKEN.search(word) is None
+        looks_secret_strict(p) and not is_plain_identifier(p) for p in value.split("/")
     )
