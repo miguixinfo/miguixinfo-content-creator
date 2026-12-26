@@ -642,6 +642,24 @@ posteriores están en
     `LEDGER_UNREADABLE`. `--execute` avisa `PRICE_STALE` como el plan.
   - `--execute` no mira `hosts` ni si la integración está activada (historia 9.5). Aviso nuevo: `JOB_UNREADABLE`.
 
+- 2026-12-26 — Historia 9.4, tercera parte: consulta, `resume`, `jobs`, `--wait` y cierre (**pendiente de la PO**;
+  puerto, del arquitecto).
+  - **Puerto.** `status(remote_id, credential)` arma la consulta y `progress(answer)` la entiende. El núcleo solo la
+    envía si es un `GET` sin cuerpo a un sitio declarado. Un adaptador sin las dos no se paga
+    (`INTEGRATION_NOT_RUNNABLE`): no se podría seguir.
+  - **Para la PO:** «running» de E09-REQ-08.9 es el aviso `JOB_RUNNING`; `job.status` sigue en `submitted`, que es el
+    estado de la historia.
+  - Dentro de `generate`, un fallo al seguir no es un error: ya está pagado. Solo `failed` sale como
+    `GENERATION_FAILED`. Un `resume` posterior de un trabajo ya cerrado devuelve 0 con su estado, también si falló.
+  - El cierre usa la reserva que el libro liga al trabajo (`request_id`, servicio y huella); nunca el
+    `reservation_id`, las cifras ni el estado de `job.json`. Un `job.json` que dice haber acabado con la reserva
+    abierta se vuelve a consultar. Si dos trabajos del proyecto tienen el mismo número del proveedor, no se cierra.
+  - Desde otra máquina se anota el resultado y la reserva sigue abierta; la cierra un `resume` en la que reservó.
+  - `resume --execute` libera la reserva de un trabajo `prepared` sin línea `used` (un proceso muerto antes de enviar).
+  - **Límite conocido, para el arquitecto:** el libro no guarda el número del proveedor (su formato no cambia). Quien
+    edite `remote_id` en `job.json` hacia otro trabajo de la cuenta del proveedor que no esté en el proyecto haría
+    cerrar con el coste de ese otro.
+
 ## Resultados de spikes
 
 Cada spike añade aquí su fecha, lo que se probó, el resultado y la decisión que sale de él.

@@ -16,6 +16,11 @@ JOB_ID_PATTERN: Final = r"^gen_[0-9A-HJKMNP-TV-Z]{26}$"
 REMOTE_ID_PATTERN: Final = r"^[!-~]{1,512}$"
 # The provider answers these without doing the work: nothing is charged.
 REFUSED: Final = frozenset({400, 401, 402, 403, 404, 413, 422, 429})
+# Seconds of `--wait`, and between the free queries it makes.
+DEFAULT_WAIT_S: Final = 600
+MAX_WAIT_S: Final = 1800
+FIRST_PAUSE_S: Final = 5.0
+LAST_PAUSE_S: Final = 30.0
 
 
 class JobStatus(StrEnum):
@@ -27,6 +32,9 @@ class JobStatus(StrEnum):
     SUCCEEDED = "succeeded"
     FAILED = "failed"
     UNKNOWN = "unknown"
+
+
+FINAL: Final = (JobStatus.SUCCEEDED, JobStatus.FAILED)
 
 
 @dataclass(frozen=True)

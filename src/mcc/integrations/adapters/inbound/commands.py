@@ -6,6 +6,7 @@ from typing import Annotated
 import typer
 
 from mcc.integrations.application.generation import PlanOrder
+from mcc.integrations.domain.jobs import DEFAULT_WAIT_S
 from mcc.shared.api import Actor, CommandResult
 
 ProjectId = Annotated[str, typer.Option("--project", help="Proyecto.")]
@@ -45,10 +46,15 @@ def budget_app(
     return app
 
 
+Wait = Annotated[int, typer.Option("--wait", help="Segundos de espera a que termine, de 0 a 1800.")]
+
+
 def integrations_app(
     list_all: Callable[[], CommandResult],
     validate: Callable[[], CommandResult],
     generate: Callable[[PlanOrder], CommandResult],
+    resume: Callable[[str, str, int, bool, str], CommandResult],
+    jobs: Callable[[str], CommandResult],
 ) -> typer.Typer:
     app = typer.Typer(rich_markup_mode=None, help="Servicios declarados en `integrations/`.")
 
@@ -84,6 +90,7 @@ def integrations_app(
         again: Annotated[
             bool, typer.Option("--again", help="Pedir otra vez lo ya pedido, pagando.")
         ] = False,
+        wait: Wait = DEFAULT_WAIT_S,
         execute: Annotated[bool, typer.Option("--execute", help="Pide y paga.")] = False,
     ) -> CommandResult:
         """Cuánto costaría y cuánto queda del presupuesto; con `--execute`, lo pide una vez."""
@@ -100,8 +107,29 @@ def integrations_app(
                 max_cost,
                 execute,
                 again,
+                wait,
                 request_id,
             )
         )
+
+    @app.command("resume")
+    def resume_command(
+        context: typer.Context,
+        job_id: Annotated[str, typer.Argument(help="Trabajo `gen_…`.")],
+        project: ProjectId,
+        wait: Wait = DEFAULT_WAIT_S,
+        execute: Annotated[
+            bool, typer.Option("--execute", help="Pregunta al proveedor y anota.")
+        ] = False,
+    ) -> CommandResult:
+        """Sigue un trabajo ya pedido, sin volver a pagarlo."""
+        request_id = context.find_root().obj
+        assert isinstance(request_id, str)
+        return resume(project, job_id, wait, execute, request_id)
+
+    @app.command("jobs")
+    def jobs_command(project: ProjectId) -> CommandResult:
+        """Los trabajos de pago de un proyecto y lo que ha costado cada uno."""
+        return jobs(project)
 
     return app

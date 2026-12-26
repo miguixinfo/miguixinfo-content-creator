@@ -40,7 +40,8 @@ human = plans.human
 
 KEY = "sk_" + "4b7d9f1a3c5e8024" * 2
 PROMPT = "Un faro al amanecer."
-ORDER = ("--execute",)
+# `--wait 0`: these are about asking; following is in `test_generate_follow`.
+ORDER = ("--execute", "--wait", "0")
 
 
 @pytest.fixture(autouse=True)

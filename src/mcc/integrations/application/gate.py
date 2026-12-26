@@ -83,6 +83,9 @@ class BudgetGrant:
 class Hold:
     """A reservation as the ledger tells it: what was held, and what became of it."""
 
+    reservation_id: str
+    # The machine that opened it, the only one that closes it.
+    host_id: str
     provider: str
     unit: str
     amount: Decimal
@@ -330,6 +333,8 @@ class Gate:
                 counted = Decimal(0)
             holds.append(
                 Hold(
+                    key,
+                    entry.host_id,
                     entry.provider,
                     entry.unit,
                     entry.amount,
@@ -342,6 +347,24 @@ class Gate:
                 )
             )
         return holds
+
+    def close(
+        self, project_id: str, hold: Hold, cost: Decimal | None, *, release: bool = False
+    ) -> tuple[WarningInfo, ...]:
+        """Closes by `reservation_id` what a process that is gone reserved. What was held is
+        read from the ledger, never from who asks, and only the machine that reserved closes."""
+        grant = BudgetGrant(
+            hold.reservation_id,
+            project_id,
+            hold.provider,
+            hold.unit,
+            hold.amount,
+            hold.subject_id,
+        )
+        if release:
+            self.release(grant)
+            return ()
+        return self.settle(grant, cost)
 
     def _finish(self, grant: BudgetGrant, kind: Kind, amount: Decimal, assumed: bool) -> None:
         counted = _UNCONFIRMED

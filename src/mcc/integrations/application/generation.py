@@ -17,8 +17,10 @@ from mcc.integrations.domain.generation import (
     Estimate,
     GenerationRequest,
     OutboundRequest,
+    Progress,
     price_is_old,
 )
+from mcc.integrations.domain.jobs import DEFAULT_WAIT_S
 from mcc.shared.api import (
     COST_CAP_REQUIRED,
     INTEGRATION_NOT_FOUND,
@@ -61,6 +63,15 @@ class MediaGenerator(Protocol):
         """What a refusal says it cost all the same; None if it says nothing."""
         ...
 
+    def status(self, remote_id: str, credential: Credential) -> OutboundRequest:
+        """The free query of an accepted job: a `GET` with no body. The number of the
+        provider is data: encode it."""
+        ...
+
+    def progress(self, answer: Answer) -> Progress:
+        """What the answer to that query says; raises for one it does not understand."""
+        ...
+
 
 @dataclass(frozen=True)
 class PlanOrder:
@@ -74,6 +85,8 @@ class PlanOrder:
     max_cost: float | None
     execute: bool = False
     again: bool = False
+    # Seconds to follow the job after asking for it.
+    wait_s: int = DEFAULT_WAIT_S
     # The one of this run, for the history of the project.
     request_id: str = ""
 
