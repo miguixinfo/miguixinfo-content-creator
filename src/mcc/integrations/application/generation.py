@@ -184,17 +184,9 @@ class Planner:
         if prepared.over_max_cost:
             reasons.append("over_max_cost")
         if amount is not None:
-            priced_on = prepared.priced_on
-            assert priced_on is not None  # checked in `_estimate`
-            plan["priced_on"] = priced_on.isoformat()
-            if price_is_old(priced_on, self.today()):
-                warnings.append(
-                    WarningInfo(
-                        PRICE_STALE,
-                        f"El precio de «{order.integration_id}» se leyó el "
-                        f"{priced_on.isoformat()}: compruébalo antes de gastar.",
-                    )
-                )
+            assert prepared.priced_on is not None  # checked in `_estimate`
+            plan["priced_on"] = prepared.priced_on.isoformat()
+        warnings += self.price_warnings(prepared)
         plan["fits"] = not reasons
         plan["reason"] = reasons[0] if reasons else None
         plan["reasons"] = reasons
@@ -215,6 +207,19 @@ class Planner:
         )
         text = f"{cost_text} {fits_text} {approval_text} {_left(balance)} No se ha pedido nada."
         return CommandResult(data=data, text=text, warnings=tuple(warnings))
+
+    def price_warnings(self, prepared: Prepared) -> list[WarningInfo]:
+        """E09-REQ-05.3, for the plan and for the order that pays."""
+        priced_on = prepared.priced_on
+        if prepared.estimated is None or priced_on is None:
+            return []
+        if not price_is_old(priced_on, self.today()):
+            return []
+        message = (
+            f"El precio de «{prepared.request.integration}» se leyó el "
+            f"{priced_on.isoformat()}: compruébalo antes de gastar."
+        )
+        return [WarningInfo(PRICE_STALE, message)]
 
     def declaration(self, integration_id: str) -> Declaration:
         for declaration in self.folders.read()[0]:

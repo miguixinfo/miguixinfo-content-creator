@@ -915,7 +915,8 @@ Con `--execute [--again]` (historia 9.4, segunda parte) pide una vez. El trabajo
 (`job.json` sin `prompt`, `params` ni `revision`, con `spend`: `state` `open`, `settled`, `released`, `none` o
 `unconfirmed`, `counted`, `assumed` y `unit`, leídos del libro). `generation.submitted`, `generation.failed` y
 `generation.unknown` llevan el `job_id` y `reason: sha256:<huella>`. Códigos: `GENERATION_UNKNOWN` (9),
-`GENERATION_FAILED` (8), `AUTH_REJECTED` y `PROVIDER_UNAVAILABLE` (8), `ALREADY_EXISTS` (5); aviso `JOB_UNREADABLE`.
+`GENERATION_FAILED` (8), `AUTH_REJECTED` y `PROVIDER_UNAVAILABLE` (8), `ALREADY_EXISTS` (5) y `WRITE_LOCKED` (5); avisos `JOB_UNREADABLE`, `PRICE_STALE` y `LEDGER_UNREADABLE`
+(el proveedor aceptó y el libro no se puede leer: `spend.state` es `unconfirmed`).
 Todavía no hay `resume`, `jobs` ni `--wait`.
 
 Resultado común de generación: `path`, `sha256`, `provider`, `model`, `prompt`, `seed`, `cost`, `license`,

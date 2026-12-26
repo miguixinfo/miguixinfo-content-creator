@@ -19,7 +19,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any, Final, NoReturn
 
-from mcc.integrations.application.gate import BudgetGrant, Gate, Hold
+from mcc.integrations.application.gate import LEDGER_UNREADABLE, BudgetGrant, Gate, Hold
 from mcc.integrations.application.generation import (
     MediaGenerator,
     Planner,
@@ -97,23 +97,44 @@ class Jobs:
         prepared = self.planner.prepare(order)
         fingerprint = prepared.request.fingerprint()
         name = f"generation/{order.project_id}/{fingerprint}"
-        warnings: list[WarningInfo] = []
+        warnings = self.planner.price_warnings(prepared)
         waited = False
-        try:
-            with self.turn(order.project_id, name, 0):
-                job, sent = self._ask(order, prepared, waited, warnings)
-        except CommandError as error:
-            if error.code != WRITE_LOCKED:
-                raise
-            # Another order has this very request in hand: what it leaves is returned.
-            waited = True
-            with self.turn(order.project_id, name, _TURN_WAIT_S):
-                job, sent = self._ask(order, prepared, waited, warnings)
+        with contextlib.ExitStack() as turn:
+            # Only a turn that is taken means that another order has this very request in
+            # hand; a lock met while asking is an error like any other.
+            try:
+                turn.enter_context(self.turn(order.project_id, name, 0))
+            except CommandError as error:
+                if error.code != WRITE_LOCKED:
+                    raise
+                waited = True
+                turn.enter_context(self.turn(order.project_id, name, _TURN_WAIT_S))
+            job, sent = self._ask(order, prepared, waited, warnings)
         if not sent:
+            # What the other order left is returned.
             return self._found(order.project_id, job, warnings)
-        money = _money(job, self._hold(order.project_id, job))
+        return self._sent(order.project_id, job, warnings)
+
+    def _sent(self, project: str, job: Job, warnings: list[WarningInfo]) -> CommandResult:
+        """Paid already: a ledger that cannot be read now must not hide it."""
+        try:
+            hold = self._hold(project, job)
+            money = _money(job, hold)
+        except Exception:
+            hold = None
+            money = (
+                f"El proveedor la ha aceptado (número {job.remote_id}) y puede estar cobrada; "
+                "el gasto queda sin confirmar porque el libro no se puede leer."
+            )
+            warnings.append(
+                WarningInfo(
+                    LEDGER_UNREADABLE,
+                    "No se puede leer el libro de gasto: el gasto del trabajo está sin "
+                    "confirmar. Míralo con `mcc budget status` y no repitas la petición.",
+                )
+            )
         text = f"Pedido una vez: trabajo {job.job_id}. {money}"
-        return self._result(order.project_id, job, True, text, warnings, executed=True)
+        return _result(job, hold, True, text, warnings, executed=True)
 
     # Asking.
 
@@ -252,8 +273,11 @@ class Jobs:
             try:
                 cost = generator.charged(answer)
                 charged = None if cost is None else spend.as_amount(cost)
+                # Only None says that nothing was charged.
+                if cost is not None and charged is None:
+                    raise ValueError("a cost that means nothing")
             except Exception:
-                self._lost(order, store, job, stored)
+                self._lost(order, store, job, stored, status=status)
             self._rejected(order, grant, store, job, stored, _refusal(status, charged), charged)
         remote_id: str | None = None
         if 200 <= status < 300:
@@ -307,6 +331,7 @@ class Jobs:
         """The provider did not get it or refused it (E09-REQ-08.6)."""
         project = order.project_id
         note = ""
+        freed = not charged
         hold = self._hold(project, job)
         # The gate releases by itself some it does not let go.
         if hold is not None and hold.closed is None:
@@ -317,6 +342,7 @@ class Jobs:
                     self.gate.release(grant)
             except CommandError as unclosed:
                 note = f" {unclosed.message} {unclosed.hint}"
+                freed = False
         failed = replace(job, status=JobStatus.FAILED, cost=_number(charged))
         try:
             self._write(store, failed, stored)
@@ -326,8 +352,10 @@ class Jobs:
         spent = (
             f"Cuentan {spend.plain(charged)} {job.unit} que el proveedor dice haber cobrado."
             if charged
-            else "No se ha cobrado nada y la reserva se ha liberado."
+            else "No se ha cobrado nada."
         )
+        if freed:
+            spent += " La reserva se ha liberado."
         raise CommandError(
             error.code,
             error.message,
@@ -349,7 +377,7 @@ class Jobs:
             f"Ya hay un trabajo con esa petición: {job.job_id}, {job.status.value}. "
             f"{_money(job, hold)} No se ha pedido ni pagado nada."
         )
-        return self._result(project, job, False, text, warnings)
+        return _result(job, hold, False, text, warnings)
 
     def _hold(self, project: str, job: Job) -> Hold | None:
         return _hold(job, self.gate.holds(project))
@@ -397,18 +425,18 @@ class Jobs:
         with contextlib.suppress(CommandError):
             self.note(project, change)
 
-    def _result(
-        self,
-        project: str,
-        job: Job,
-        changed: bool,
-        text: str,
-        warnings: Sequence[WarningInfo] = (),
-        *,
-        executed: bool = False,
-    ) -> CommandResult:
-        data = {"changed": changed, "job": _view(job, self._hold(project, job))}
-        return CommandResult(data=data, text=text, warnings=tuple(warnings), executed=executed)
+
+def _result(
+    job: Job,
+    hold: Hold | None,
+    changed: bool,
+    text: str,
+    warnings: Sequence[WarningInfo],
+    *,
+    executed: bool = False,
+) -> CommandResult:
+    data = {"changed": changed, "job": _view(job, hold)}
+    return CommandResult(data=data, text=text, warnings=tuple(warnings), executed=executed)
 
 
 def _path(job_id: str) -> str:

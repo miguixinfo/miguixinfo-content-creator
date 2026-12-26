@@ -8,6 +8,7 @@ import multiprocessing
 import os
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from multiprocessing.context import ForkProcess
 from multiprocessing.queues import Queue
 from pathlib import Path
@@ -19,6 +20,7 @@ import pytest
 
 from mcc.integrations import wiring
 from mcc.integrations.application.gate import Gate
+from mcc.shared.api import WRITE_LOCKED, CommandError
 from mcc.workspace.adapters.outbound.manifests import Disk
 from tests.integration import test_budget as budgets
 from tests.integration import test_generate_plan as plans
@@ -210,10 +212,17 @@ def test_nothing_is_sent_without_budget(
     "answer",
     [
         raising(httpx.ReadError),
+        replying(408),
+        replying(409),
         replying(500),
+        replying(502),
         replying(503),
+        replying(504),
         replying(200, {"nothing": 1}),
         replying(200, {"id": "con espacios no"}),
+        replying(200, {"id": "job\n77"}),
+        replying(200, {"id": "job\u000077"}),
+        replying(200, {"id": "x" * 513}),
     ],
 )
 def test_in_doubt_it_counts_and_is_not_repeated(
@@ -270,6 +279,139 @@ def test_a_refusal_that_charged_counts(machine: Machine, repo: Path, serve: Serv
     assert refused["error"]["retryable"] is False and remaining(machine) == 1.8
     assert kinds(machine) == ["reserved", "used", "settled"]
     assert again["data"]["changed"] is False and len(fake.requests) == 1
+
+
+CHARGED = "return None if cost is None else Decimal(str(cost))"
+
+
+@pytest.mark.parametrize("cost", ['"0.4"', 'float("nan")', "-1", "2000000000", "True"])
+@pytest.mark.parametrize("status", [422, 429])
+def test_a_cost_that_makes_no_sense_is_taken_as_charged(
+    machine: Machine, repo: Path, serve: Serve, status: int, cost: str
+) -> None:
+    assert CHARGED in generation.ADAPTER
+    generation.install(repo, generation.ADAPTER.replace(CHARGED, f"return {cost}"))
+    cap(machine)
+    serve(replying(status))
+
+    lost = failed(machine, 9, "GENERATION_UNKNOWN", *generate(*ORDER))["error"]
+
+    assert lost["retryable"] is False and "No se ha cobrado nada" not in lost["hint"]
+    assert kinds(machine) == ["reserved", "used"] and remaining(machine) == 1.5
+    assert job_of(job_files(machine)[0])["status"] == "unknown"
+
+
+def locked(*args: Any, **kwargs: Any) -> Any:
+    raise CommandError(WRITE_LOCKED, "Ocupado.", "Repite.", retryable=True)
+
+
+def test_a_release_that_fails_is_not_retryable(
+    machine: Machine, repo: Path, serve: Serve, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cap(machine)
+    serve(replying(429))
+    monkeypatch.setattr(Gate, "release", locked)
+
+    refused = failed(machine, 8, "PROVIDER_UNAVAILABLE", *generate(*ORDER))["error"]
+
+    assert refused["retryable"] is False and "reserva se ha liberado" not in refused["hint"]
+    assert kinds(machine) == ["reserved", "used"] and remaining(machine) == 1.5
+
+
+@pytest.mark.parametrize("steps", [("reserve",), ("use",), ("use", "release")])
+def test_a_lock_while_asking_is_an_error_and_not_the_old_job(
+    machine: Machine,
+    repo: Path,
+    serve: Serve,
+    monkeypatch: pytest.MonkeyPatch,
+    steps: tuple[str, ...],
+) -> None:
+    cap(machine)
+    fake = serve()
+    machine.ok(*generate(*ORDER))
+    broken: list[str] = []
+
+    def once(step: str) -> Callable[..., Any]:
+        real = getattr(Gate, step)
+
+        def call(*args: Any, **kwargs: Any) -> Any:
+            if step in broken:
+                return real(*args, **kwargs)
+            broken.append(step)
+            return locked()
+
+        return call
+
+    for step in steps:
+        monkeypatch.setattr(Gate, step, once(step))
+
+    status, document = machine.run(*generate(*ORDER, "--again"))
+
+    assert status != 0 and document["ok"] is False, document
+    assert document["error"]["code"] == "WRITE_LOCKED" and len(fake.requests) == 1
+    assert broken == list(steps)
+
+
+@pytest.mark.parametrize(("day", "stale"), [(1, False), (2, True)])
+def test_an_old_price_is_warned_when_asking_too(
+    machine: Machine, repo: Path, serve: Serve, clock: budgets.Clock, day: int, stale: bool
+) -> None:
+    # Read on 2026-12-01: 90 and 91 days later.
+    clock.now = datetime(2027, 3, day, 12, 0, tzinfo=UTC)
+    cap(machine)
+    serve()
+
+    document = machine.ok(*generate(*ORDER))
+
+    assert ("PRICE_STALE" in [w["code"] for w in document["warnings"]]) is stale
+
+
+@pytest.mark.parametrize("error", [CommandError, OSError])
+def test_a_ledger_that_cannot_be_read_after_paying_still_says_it_was_paid(
+    machine: Machine,
+    repo: Path,
+    serve: Serve,
+    monkeypatch: pytest.MonkeyPatch,
+    error: type[Exception],
+) -> None:
+    cap(machine)
+
+    def break_the_ledger(request: httpx.Request) -> httpx.Response:
+        def refuse(*args: Any) -> Any:
+            if error is OSError:
+                raise OSError("gone")
+            locked()
+
+        monkeypatch.setattr(Gate, "holds", refuse)
+        return accepted(request)
+
+    serve(break_the_ledger)
+
+    document = machine.ok(*generate(*ORDER))
+
+    job = document["data"]["job"]
+    assert document["meta"]["executed"] is True and job["remote_id"] == "job-77"
+    assert job["spend"]["state"] == "unconfirmed" and job["spend"]["counted"] is None
+    assert [w["code"] for w in document["warnings"]] == ["LEDGER_UNREADABLE"]
+
+
+@pytest.mark.parametrize(
+    "number",
+    ["operations/abc", "projects/p-1/models/veo/operations/" + "7" * 200, "../../fuera?x=1#y"],
+)
+def test_the_number_of_a_provider_is_data_and_never_a_path(
+    machine: Machine, repo: Path, serve: Serve, number: str
+) -> None:
+    cap(machine)
+    serve(replying(200, {"id": number}))
+
+    document = machine.ok(*generate(*ORDER))
+
+    [path] = job_files(machine)
+    assert job_of(path)["remote_id"] == number == document["data"]["job"]["remote_id"]
+    assert path.parent.name == document["data"]["job"]["job_id"]
+    assert [p.name for p in path.parent.iterdir()] == ["job.json"]
+    assert not list(machine.store.rglob("*fuera*")) and not list(machine.store.rglob("*abc*"))
 
 
 def test_a_site_not_declared_is_not_asked(machine: Machine, repo: Path, serve: Serve) -> None:

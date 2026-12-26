@@ -11,8 +11,9 @@ from mcc.shared.domain.secrets import has_secret_prefix, looks_secret
 
 SCHEMA_VERSION: Final = 1
 JOB_ID_PATTERN: Final = r"^gen_[0-9A-HJKMNP-TV-Z]{26}$"
-# The number a provider gives a job; it goes into an address, a file and a message.
-REMOTE_ID_PATTERN: Final = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+# The number a provider gives a job, such as `operations/abc`: visible ASCII, with no spaces
+# or control characters. It is data for `job.json` and messages, never part of a file path.
+REMOTE_ID_PATTERN: Final = r"^[!-~]{1,512}$"
 # The provider answers these without doing the work: nothing is charged.
 REFUSED: Final = frozenset({400, 401, 402, 403, 404, 413, 422, 429})
 

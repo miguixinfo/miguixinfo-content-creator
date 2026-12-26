@@ -634,7 +634,12 @@ posteriores están en
     credencial declarada. Su contrato es la clase `GeneratorContract` de `tests/support/generation.py`, para que la
     comprobación de la historia 9.3 («un test `…Contract` por carpeta») valga para un generador.
   - El trabajo guarda el texto y los parámetros (ya rechazados si parecen credenciales) y nunca cabeceras ni
-    respuestas. Del proveedor solo el número, con letras, cifras y `._:-`. Los eventos llevan `reason: sha256:<huella>`.
+    respuestas. Del proveedor solo el número: hasta 512 caracteres ASCII visibles (vale `operations/abc`), sin espacios ni
+    caracteres de control. Es un dato y nunca forma una ruta de archivo; quien lo ponga en una dirección (tercera PR)
+    debe codificarlo. Los eventos llevan `reason: sha256:<huella>`.
+  - Un coste de rechazo que no sea `None` ni una cantidad válida cuenta como quizá cobrado (`GENERATION_UNKNOWN`).
+    Si el libro no se puede leer tras la aceptación, el trabajo se devuelve con el gasto `unconfirmed` y el aviso
+    `LEDGER_UNREADABLE`. `--execute` avisa `PRICE_STALE` como el plan.
   - `--execute` no mira `hosts` ni si la integración está activada (historia 9.5). Aviso nuevo: `JOB_UNREADABLE`.
 
 ## Resultados de spikes
