@@ -34,6 +34,7 @@ from mcc.shared.api import Actor, CommandResult, SchemaDocument, WarningInfo
 from mcc.workspace.api import (
     configured_store,
     credentials_mode,
+    event_sources,
     generated_folder,
     host_role,
     note_change,
@@ -178,6 +179,7 @@ def integration_commands(repository: Callable[[], Path]) -> typer.Typer:
             _send_job,
             _query,
             note_change,
+            event_sources,
             _now,
             _new_id,
             _clock,

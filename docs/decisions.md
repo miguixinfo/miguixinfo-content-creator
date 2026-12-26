@@ -655,10 +655,16 @@ posteriores están en
     `reservation_id`, las cifras ni el estado de `job.json`. Un `job.json` que dice haber acabado con la reserva
     abierta se vuelve a consultar. Si dos trabajos del proyecto tienen el mismo número del proveedor, no se cierra.
   - Desde otra máquina se anota el resultado y la reserva sigue abierta; la cierra un `resume` en la que reservó.
-  - `resume --execute` libera la reserva de un trabajo `prepared` sin línea `used` (un proceso muerto antes de enviar).
-  - **Límite conocido, para el arquitecto:** el libro no guarda el número del proveedor (su formato no cambia). Quien
-    edite `remote_id` en `job.json` hacia otro trabajo de la cuenta del proveedor que no esté en el proyecto haría
-    cerrar con el coste de ese otro.
+  - `resume --execute` libera la reserva de un trabajo `prepared` sin línea `used` (un proceso muerto antes de enviar),
+    y solo con el libro entero: con cualquier línea en duda responde `GENERATION_UNKNOWN` (9) y no libera, porque la
+    línea perdida podría ser esa.
+  - **Número del proveedor.** El libro no lo guarda (su formato no cambia). Al aceptar, `generation.submitted` lleva en
+    `source` su huella (`remote_sha256:<huella>`). El coste del proveedor solo cierra la reserva si esa huella coincide
+    con el `remote_id` de `job.json` y todos los trabajos del proyecto se leen. Si no, o si falta (también los
+    aceptados antes de este cambio, o si el evento no se pudo escribir), la reserva queda abierta con
+    `SPEND_NOT_SETTLED`: cuenta lo reservado.
+  - **Límite conocido, para el arquitecto:** quien pueda editar a la vez `job.json` y los eventos (o el libro) del
+    proyecto todavía puede hacer cerrar con el coste de otro trabajo de la cuenta del proveedor.
 
 ## Resultados de spikes
 

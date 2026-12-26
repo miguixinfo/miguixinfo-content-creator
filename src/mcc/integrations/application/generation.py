@@ -20,7 +20,7 @@ from mcc.integrations.domain.generation import (
     Progress,
     price_is_old,
 )
-from mcc.integrations.domain.jobs import DEFAULT_WAIT_S
+from mcc.integrations.domain.jobs import DEFAULT_WAIT_S, MAX_WAIT_S
 from mcc.shared.api import (
     COST_CAP_REQUIRED,
     INTEGRATION_NOT_FOUND,
@@ -126,6 +126,7 @@ class Planner:
     today: Callable[[], date]
 
     def prepare(self, order: PlanOrder) -> Prepared:
+        require_wait(order.wait_s)  # the same with and without `--execute`
         declaration = self.declaration(order.integration_id)
         declared = declaration.declared
         cost = declared["cost"]
@@ -284,6 +285,15 @@ class Planner:
         if priced_on > self.today():
             raise not_runnable("la fecha de su precio es posterior a hoy")
         return Estimate(value, priced_on)
+
+
+def require_wait(seconds: int) -> None:
+    if not 0 <= seconds <= MAX_WAIT_S:
+        raise CommandError(
+            USAGE_ERROR,
+            f"`--wait` va de 0 a {MAX_WAIT_S} segundos.",
+            "Para esperar más, repite `resume`.",
+        )
 
 
 def _why(reason: str, plan: dict[str, Any] | None = None, unit: str = "") -> str:

@@ -1,5 +1,6 @@
 """A paid job kept in its project, and what an answer of its provider means (story 9.4). Pure."""
 
+import hashlib
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -72,6 +73,11 @@ def subject_of(fingerprint: str) -> str:
     """The `subject_id` of the spend comes from the request, not from its job: an approval
     holds for the order repeated."""
     return f"gen:{fingerprint}"
+
+
+def number_mark(remote_id: str) -> str:
+    """What the history keeps of the number given at acceptance, outside `job.json`."""
+    return f"remote_sha256:{hashlib.sha256(remote_id.encode()).hexdigest()}"
 
 
 def is_job_id(value: str) -> bool:

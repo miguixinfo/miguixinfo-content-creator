@@ -5,6 +5,7 @@ The service is invented and its provider is a fake in memory: nothing real is ev
 paid request is a `POST`; following only ever makes a `GET`.
 """
 
+import hashlib
 import itertools
 import json
 import shutil
@@ -17,6 +18,10 @@ import httpx
 import pytest
 
 from mcc.integrations import wiring
+from mcc.integrations.adapters.outbound.job_file import job_bytes
+from mcc.integrations.application import jobs as following
+from mcc.shared.api import WRITE_LOCKED, CommandError
+from mcc.workspace.api import store_lock
 from tests.integration import test_budget as budgets
 from tests.integration import test_generate_execute as asking
 from tests.integration import test_generate_plan as plans
@@ -718,3 +723,197 @@ def test_the_text_says_spent_may_be_spent_and_reserved(
 
     assert "Gastados 0.3 usd" in text and "Reservados 0.1 usd, aún sin cerrar" in text
     assert "Puede que se hayan gastado 0.2 usd" in text
+
+
+# What a damaged ledger, an edited number or an interruption must not change.
+
+
+def make_it_look_unsent(machine: Machine) -> None:
+    edit(job_files(machine)[0], status="prepared", remote_id=None)
+
+
+def ledger_file(machine: Machine) -> Path:
+    [path] = (machine.folder("uno") / "spend").glob("*.jsonl")
+    return path
+
+
+def reserved_today(machine: Machine) -> float:
+    document = machine.ok("budget", "status", "--project", "uno")
+    return float(document["data"]["items"][0]["day"]["reserved"])
+
+
+def test_a_job_with_a_used_line_is_not_released(machine: Machine, provider: Provider) -> None:
+    job_id = ask(machine)
+    make_it_look_unsent(machine)
+
+    error = failed(machine, 9, "GENERATION_UNKNOWN", *resume(job_id, "--execute"))["error"]
+
+    assert error["retryable"] is False
+    assert kinds(machine) == ["reserved", "used"] and remaining(machine) == 1.5
+
+
+@pytest.mark.parametrize("extra", [(), ("--execute",)])
+def test_a_damaged_ledger_releases_nothing(
+    machine: Machine, provider: Provider, extra: tuple[str, ...]
+) -> None:
+    job_id = ask(machine)
+    make_it_look_unsent(machine)
+    path = ledger_file(machine)
+    reserved, used = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    path.write_text(reserved + used[: len(used) // 2], encoding="utf-8")
+    before = path.read_bytes()
+
+    error = failed(machine, 9, "GENERATION_UNKNOWN", *resume(job_id, *extra))["error"]
+
+    assert error["retryable"] is False and path.read_bytes() == before
+    assert reserved_today(machine) == 0.5
+
+
+def test_resume_waits_for_whoever_holds_the_request(
+    machine: Machine, provider: Provider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job_id = die_after_reserving(machine, monkeypatch)
+    fingerprint = job_of(job_files(machine)[0])["request_sha256"]
+    monkeypatch.setattr(following, "_TURN_WAIT_S", 0.1)
+
+    with store_lock("uno", f"generation/uno/{fingerprint}", timeout=0):
+        failed(machine, 5, "WRITE_LOCKED", *resume(job_id, "--execute"))
+
+    assert kinds(machine) == ["reserved"] and remaining(machine) == 1.5
+
+
+@pytest.mark.parametrize("position", [0, 1])
+def test_each_of_two_equal_jobs_closes_its_own_reservation(
+    machine: Machine, provider: Provider, position: int
+) -> None:
+    asked = [ask(machine), ask(machine, "--again")]
+    held = [line["entry_id"] for line in ledger(machine) if line["kind"] == "reserved"]
+    provider.said = DONE
+
+    document = machine.ok(*resume(asked[position], "--execute"))
+
+    assert document["data"]["job"]["reservation_id"] == held[position]
+    assert [line["reservation_id"] for line in closes(machine)] == [held[position]]
+
+
+def assert_left_open(machine: Machine, job_id: str) -> None:
+    document = machine.ok(*resume(job_id, "--execute"))
+
+    assert codes(document) == ["SPEND_NOT_SETTLED"] and not closes(machine)
+    assert document["data"]["job"]["spend"]["state"] == "open"
+    assert document["data"]["job"]["spend"]["counted"] == 0.5
+
+
+def test_the_number_given_at_acceptance_is_recorded(machine: Machine, provider: Provider) -> None:
+    ask(machine)
+
+    [event] = events(machine)
+    assert event["source"] == f"remote_sha256:{hashlib.sha256(b'job-1').hexdigest()}"
+
+
+def test_the_number_of_a_job_of_another_project_does_not_set_the_cost(
+    machine: Machine, provider: Provider
+) -> None:
+    machine.create("dos")
+    cap(machine, project="dos")
+    ask(machine, project="dos")
+    job_id = ask(machine)
+    edit(job_files(machine)[0], remote_id="job-1")
+    provider.said = {"state": "done", "cost": 0}
+
+    assert_left_open(machine, job_id)
+    assert remaining(machine) == 1.5
+
+
+def test_a_number_nobody_of_the_project_holds_does_not_set_the_cost(
+    machine: Machine, provider: Provider
+) -> None:
+    job_id = ask(machine)
+    edit(job_files(machine)[0], remote_id="job-99")
+    provider.said = {"state": "done", "cost": 0}
+
+    assert_left_open(machine, job_id)
+
+
+def test_a_job_accepted_with_no_record_of_its_number_stays_counted(
+    machine: Machine, provider: Provider
+) -> None:
+    job_id = ask(machine)
+    shutil.rmtree(machine.folder("uno") / "events")
+    provider.said = DONE
+
+    assert_left_open(machine, job_id)
+
+
+def test_a_sibling_that_cannot_be_read_keeps_the_reservation_open(
+    machine: Machine, provider: Provider
+) -> None:
+    first = ask(machine)
+    second = ask(machine, "--param", "seconds=1")
+    (machine.folder("uno") / "library" / "generated" / second / "job.json").write_text("{")
+    provider.said = DONE
+
+    document = machine.ok(*resume(first, "--execute"))
+
+    assert codes(document) == ["SPEND_NOT_SETTLED"] and not closes(machine)
+    assert document["data"]["job"]["spend"]["counted"] == 0.5
+
+
+def interrupted(seconds: float) -> None:
+    raise KeyboardInterrupt
+
+
+@pytest.mark.parametrize("order", ["generate", "resume"])
+def test_an_interrupted_wait_says_how_to_go_on(
+    machine: Machine, provider: Provider, monkeypatch: pytest.MonkeyPatch, order: str
+) -> None:
+    asked = ask(machine) if order == "resume" else None
+    monkeypatch.setattr(wiring, "_sleep", interrupted)
+
+    document = machine.ok(
+        *(resume(asked, "--execute") if asked else generate("--execute", "--wait", "100"))
+    )
+
+    job = document["data"]["job"]
+    command = f"mcc integrations resume {job['job_id']} --project uno --execute"
+    assert job["status"] == "submitted" and document["data"]["resume"] == command
+    assert codes(document) == ["JOB_RUNNING"]
+    message = document["warnings"][0]["message"]
+    assert "interrumpido" in message and command in message
+    assert len(provider.sent()) == 1 and remaining(machine) == 1.5
+
+
+def test_a_job_file_that_fails_after_the_close_does_not_hide_the_ledger(
+    machine: Machine, provider: Provider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def failing(job: Any) -> bytes:
+        if job.status == "succeeded":
+            raise CommandError(WRITE_LOCKED, "Ocupado.", "Repite.")
+        return job_bytes(job)
+
+    monkeypatch.setattr(wiring, "job_bytes", failing)
+    provider.said = DONE
+
+    document = machine.ok(*generate("--execute"))
+
+    spent = document["data"]["job"]["spend"]
+    assert (spent["state"], spent["counted"]) == ("settled", 0.3)
+    assert codes(document) == ["JOB_RUNNING"]
+    assert "No se ha podido actualizar el trabajo" in document["warnings"][0]["message"]
+
+
+def test_jobs_says_that_the_ledger_cannot_be_read(machine: Machine, provider: Provider) -> None:
+    ask(machine)
+    with ledger_file(machine).open("a", encoding="utf-8") as file:
+        file.write("{\n")
+
+    document = machine.ok(*jobs())
+
+    assert codes(document) == ["LEDGER_UNREADABLE"]
+
+
+@pytest.mark.parametrize("seconds", ["-1", "1801"])
+def test_a_wait_out_of_bounds_is_refused_in_the_plan_too(
+    machine: Machine, provider: Provider, seconds: str
+) -> None:
+    failed(machine, 2, "USAGE_ERROR", *generate("--wait", seconds))
