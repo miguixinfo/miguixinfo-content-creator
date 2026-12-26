@@ -90,7 +90,7 @@ Los requisitos son literales del PRD.
 ## Notes
 
 - Decision: 2026-12-23. No mueve ningún objetivo de forma directa, según el PRD; habilita UJ-5 con vídeos hechos en la nube.
-- Decision: 2026-12-25. SP-5: AD-12 se mantiene y Drive da SHA-256 sin bajar el archivo; en la nube `mcc` todavía no ve el remoto; falta la lectura del día 8 ([SP-5](../../../decisions.md#sp-5--rclone-con-cliente-propio-y-google-drive-2026-12-25)).
+- Decision: 2026-12-25. SP-5: AD-12 se mantiene y Drive da SHA-256 sin bajar el archivo; en la nube `mcc` ve el remoto desde la PR 67; Miguel renueva el permiso cada semana; falta la lectura del día 8 ([SP-5](../../../decisions.md#sp-5--rclone-con-cliente-propio-y-google-drive-2026-12-25)).
 - Open question: OQ-7, ¿cuánto espacio de Drive hay y qué se sube? Valor de trabajo: sin originales salvo petición. La cierra Miguel.
 - Open question: OQ-8, ¿verá rclone todo Drive o solo lo que él cree? Valor de trabajo: solo lo que él cree. La cierra Miguel.
 - Open question: ¿acepta Miguel que las sesiones de nube guarden el permiso de Drive en los secretos de su entorno? El agente que trabaja en ellas podría leerlo. Valor de trabajo: sí, con el ámbito `drive.file`, que solo alcanza a lo que crea ese cliente. La cierra Miguel en la historia 1.

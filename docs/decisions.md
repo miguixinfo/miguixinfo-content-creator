@@ -511,12 +511,10 @@ posteriores están en
     los que definen las variables.
   - Con `AUTH_REJECTED` en un remoto de variables, la sugerencia es volver a dar el permiso y actualizar
     `RCLONE_CONFIG_<REMOTO>_TOKEN`, no `rclone config reconnect`.
-  - Probado con el rclone de prueba, que lista y resuelve estos remotos como se espera de rclone. Falta repetirlo con
-    rclone y Drive reales.
-  - **Por verificar con rclone real** (hilo del spike de Drive):
-    - Qué imprime `listremotes --long`, y con qué mayúsculas, para un remoto que solo está en variables.
-    - Qué pesa más si el remoto está en archivo y en variables.
-    - Si al renovar el token de un remoto de variables rclone lo escribe en `rclone.conf` (importa para INV-2).
+  - Probado con el rclone de prueba, que lista y resuelve estos remotos como se espera de rclone. Repetido con
+    rclone y Drive reales el 2026-12-26: `sync status` y `doctor` ven el remoto. Resultados de `listremotes --long` y de la
+    renovación del token, en la tabla de [SP-5](#sp-5--rclone-con-cliente-propio-y-google-drive-2026-12-25).
+  - **Sin medir:** qué pesa más si el remoto está en archivo y en variables.
   - **Riesgos abiertos, medidos por el spike 6.1 en Drive real y sin arreglar aquí:**
     - Dos creaciones simultáneas del mismo nombre salen las dos con 0 y dejan dos archivos, a pesar de `--immutable`.
     - Reemplazar un nombre repetido con `--backup-dir` guarda una copia y sobrescribe la otra sin copia. `mcc` ya lo
@@ -1603,7 +1601,17 @@ Para que no caduque hay que publicar la aplicación («Publish app») y **volver
    confirmarlo.
 
 **Decisión de Miguel (2026-12-26): no se publica y el permiso se renueva a mano cada semana**, en el PC y en la nube. Consecuencia:
-si se pasa la semana, `mcc sync` falla con `AUTH_REJECTED` hasta renovarlo. Los pasos de arriba quedan por si cambia de idea.
+si se pasa la semana, `mcc sync` falla con `AUTH_REJECTED` hasta renovarlo. Los pasos de publicar quedan por si cambia de idea.
+
+Renovación semanal, que hace Miguel (el agente se lo recuerda los jueves). Los valores nunca pasan por el chat:
+
+1. En la Terminal de Fedora, `rclone config reconnect mccdrive:`, y aceptar en el navegador.
+2. `rclone config show mccdrive` enseña la configuración, con las claves a la vista: copiar solo el valor de `token`.
+3. En los ajustes del entorno de nube, sustituir con él el valor de `RCLONE_CONFIG_MCCDRIVE_TOKEN`, sin comillas alrededor. Las
+   otras cuatro variables no cambian.
+
+Si se renueva antes del 2027-01-02, una lectura con el token nuevo ya no prueba el permiso original: la del día 8 solo vale
+con el token del 2026-12-25.
 
 **Lista «verificar con rclone real» de E06 (historias 6.2 y 6.3).**
 
@@ -1617,6 +1625,9 @@ si se pasa la semana, `mcc sync` falla con `AUTH_REJECTED` hasta renovarlo. Los 
 | `drive.file` oculta archivos existentes | sí, los que creó otra aplicación |
 | Accesos directos y documentos de Google | no salen con las opciones de `mcc` |
 | Renovar el token escribe configuración | con el remoto en variables, no crea ningún archivo. **Abierto** con un `rclone.conf` ya existente, el caso del PC |
+| Salida de `config file` sin archivo de configuración | dos líneas: un aviso de que no existe y la ruta que usaría; `mcc` lee la última |
+| `resolve` de un archivo en conflicto, con `--keep local --plan --execute` | código 0; la versión elegida queda en la nube y la otra en `_versions/` |
+| Qué pesa más si el remoto está en archivo y en variables | **abierto**: sin medir |
 | Carpetas repetidas en Drive | **abierto** |
 | `trashed_only` y `root_folder_id` en la configuración del remoto | **abierto** |
 | `cat` de un archivo grande dentro del límite de una hora | probado con 200 MB. **Abierto** para más: a los 10 MiB/s del PC caben unos 35 GB en una hora |
