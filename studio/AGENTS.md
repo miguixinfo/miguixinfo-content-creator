@@ -38,6 +38,11 @@ dependencias; si falta algo, fallan, no se saltan. `make check` no las ejecuta: 
 `make render-tests` renderiza de verdad con HyperFrames (`tests/render/`) y necesita además ffmpeg y ffprobe. En la CI
 las corre también el trabajo `studio`; ejecútalo al tocar el render, `studio/package.json` o `scripts/offline*.mjs`.
 
+El navegador admitido para renderizar es el `chrome-headless-shell` de HyperFrames. Se descarga con
+`node studio/node_modules/hyperframes/bin/hyperframes.mjs browser ensure` y `browser path` dice dónde está. `mcc` no lo
+busca: ponlo en `MCC_CHROME_PATH`. Un Google Chrome completo puede pedir cosas a la red por su cuenta, y entonces el
+render falla con un error que nombra el navegador.
+
 ## Montar un vídeo
 
 `mcc video compose <video_id> --project <p> [--dry-run]` lee de la carpeta del vídeo:

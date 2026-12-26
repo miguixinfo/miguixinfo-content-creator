@@ -48,13 +48,29 @@ jobs:
       - run: npm ci --prefix studio
       # The real renders need ffmpeg and ffprobe.
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-      # The Chrome of the runner's image: nothing is downloaded.
+      # The Chrome of the runner's image, for the compositions.
       - run: make studio
         env:
           MCC_CHROME_PATH: /usr/bin/google-chrome
-      - run: make render-tests
+      # The real renders use the `chrome-headless-shell` that the locked HyperFrames pins and
+      # downloads: a full Chrome makes requests of its own and the network guard fails them.
+      - run: node studio/node_modules/hyperframes/bin/hyperframes.mjs browser ensure
         env:
-          MCC_CHROME_PATH: /usr/bin/google-chrome
+          HYPERFRAMES_NO_TELEMETRY: "1"
+          HYPERFRAMES_NO_UPDATE_CHECK: "1"
+          # HyperFrames would answer with this one instead of its own.
+          PUPPETEER_EXECUTABLE_PATH: ""
+      # It stops if what HyperFrames answers is another browser.
+      - run: |
+          chrome="$(node studio/node_modules/hyperframes/bin/hyperframes.mjs browser path)"
+          echo "$chrome"
+          [[ "$chrome" == */chrome-headless-shell ]]
+          MCC_CHROME_PATH="$chrome" make render-tests
+        env:
+          HYPERFRAMES_NO_TELEMETRY: "1"
+          HYPERFRAMES_NO_UPDATE_CHECK: "1"
+          # HyperFrames would answer with this one instead of its own.
+          PUPPETEER_EXECUTABLE_PATH: ""
 
   # On main there is no range: it succeeds without checking anything, never skipped.
   media-guard:

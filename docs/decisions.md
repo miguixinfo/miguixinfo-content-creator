@@ -300,7 +300,8 @@ posteriores están en
     el navegador y podría cargar recursos remotos. `mcc` no lo analiza. La barrera es el bloqueo de red del navegador:
     lo hacen las pruebas en Chrome y **debe hacerlo el render (historia 8)**. El guion, en cambio, entra como dato.
   - El trabajo `studio` de `ci.yml`, también en `gate`, lo autorizó Miguel (2026-12-24). Usa el Chrome de la imagen del
-    ejecutor (`MCC_CHROME_PATH`), Node 22.24.0 y `uv`, porque las composiciones las monta `mcc`. No descarga navegadores.
+    ejecutor (`MCC_CHROME_PATH`), Node 22.24.0 y `uv`, porque las composiciones las monta `mcc`. No descarga navegadores
+    (desde el 2026-12-26 sí, para los renders reales: ver la historia 4.8).
   - Las pruebas son `pytest` (marca `chrome`, `make studio`) con un guion de Node que usa el `puppeteer-core` que
     HyperFrames fija en el lock. `make check` las excluye. `factory.yml` no cambia: añadir `studio` a sus `make_targets`
     necesita a Miguel.
@@ -392,12 +393,14 @@ posteriores están en
     vez. Llevan la marca `render` y se ejecutan con `make render-tests` (fallan, no se saltan, si falta algo). Miguel
     aprobó el 2026-12-25 instalar ffmpeg en ese trabajo (ruta protegida): «puedes añadir ffmpeg a las comprobaciones
     de github». Con ello el «render corto» de la arquitectura está en la CI.
-  - **Un Chrome completo pide cosas por su cuenta** (2026-12-25; `chrome-headless-shell` no). El primer render en la CI
-    falló por la hora de red, `www.google.com`, `www.gstatic.com` y `accounts.google.com`. El vigilante no cambia ni
-    admite ningún sitio: es Chrome quien arranca sin pedirlos (`studio/scripts/offline-flags.mjs`), con opciones y,
-    donde no las hay, mandando ese servicio al puerto 1, que Chrome rechaza. Reproducido y comprobado con Chromium 159
-    completo, sin la configuración de pruebas de Chromium para parecerse a Chrome; con el Chrome de Google solo lo
-    comprueba la CI. Una versión nueva de Chrome puede pedir otra cosa: el error dice qué navegador era.
+  - **El navegador admitido para renderizar es el `chrome-headless-shell` de HyperFrames** (2026-12-26). Un Google
+    Chrome completo pide cosas por su cuenta: en la CI falló por la hora de red, `www.google.com`, `accounts.google.com`
+    y, ya con las opciones de `studio/scripts/offline-flags.mjs`, todavía por `www.gstatic.com`. El vigilante no cambia
+    ni admite ningún sitio. Las opciones se quedan porque callan parte de esas peticiones, pero no garantizan un Chrome
+    completo: el render falla y el error dice qué navegador era.
+  - Por eso las pruebas con un render real descargan en la CI el navegador que fija el HyperFrames del lock
+    (`browser ensure`); `make studio` sigue con el Chrome de la imagen. **Pendiente:** `mcc` no busca ese navegador; sin
+    `MCC_CHROME_PATH` usa el Chrome o Chromium del sistema.
   - Perfiles en el código: `vertical-1080p` y `horizontal-1080p`; `defaults.output_profile` vacío es el del formato.
   - Si HyperFrames falla o se corta, el vídeo se queda en `render` y repetir la orden vale. A mano solo vuelve a
     `production` si consta un control fallado (tabla de estados): **pendiente de que el arquitecto lo confirme**.
