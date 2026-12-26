@@ -19,12 +19,14 @@ from mcc.integrations.adapters.outbound.keychain import read_keychain
 from mcc.integrations.adapters.outbound.ledger import project_ledger, spend_schema
 from mcc.integrations.adapters.outbound.paid_http import SendFailed, send
 from mcc.integrations.adapters.outbound.prober import HttpProber
+from mcc.integrations.adapters.outbound.review import IntegrationReview
 from mcc.integrations.application.credentials import CredentialResolver
 from mcc.integrations.application.diagnosis import HostProber, diagnose_integration
 from mcc.integrations.application.gate import BudgetGrant, Gate
 from mcc.integrations.application.generation import Planner, PlanOrder
 from mcc.integrations.application.jobs import JobCodec, Jobs, Refused
 from mcc.integrations.application.registry import list_integrations
+from mcc.integrations.application.validation import validate_integrations
 from mcc.integrations.domain import spend
 from mcc.integrations.domain.credentials import Credential
 from mcc.integrations.domain.generation import Answer, OutboundRequest
@@ -140,6 +142,9 @@ def integration_commands(repository: Callable[[], Path]) -> typer.Typer:
         folders = IntegrationFolders(repository(), configured_store)
         return list_integrations(folders, resolve_credential, host_role)
 
+    def validate() -> CommandResult:
+        return validate_integrations(IntegrationReview(repository(), configured_store))
+
     def planner() -> Planner:
         root = repository()
         return Planner(
@@ -167,7 +172,7 @@ def integration_commands(repository: Callable[[], Path]) -> typer.Typer:
     def generate(order: PlanOrder) -> CommandResult:
         return jobs().generate(order) if order.execute else planner().plan(order)
 
-    return integrations_app(list_all, generate)
+    return integrations_app(list_all, validate, generate)
 
 
 def _prober() -> HostProber:

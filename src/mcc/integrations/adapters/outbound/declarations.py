@@ -1,6 +1,7 @@
 """`integrations/<id>/integration.yaml` of the repository (AD-23). No code is loaded."""
 
 import json
+import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Annotated, Any, Final, Literal
@@ -17,12 +18,12 @@ from pydantic_core import PydanticCustomError
 
 from mcc.integrations.domain.declaration import Declaration, Skipped
 from mcc.shared.api import (
-    REDACTED,
     SchemaDocument,
     has_secret_prefix,
     looks_secret,
     looks_secret_strict,
     printable,
+    shown_found,
 )
 from mcc.workspace.api import (
     CREDENTIAL_REF_PATTERN,
@@ -39,6 +40,7 @@ SCHEMA_NAME: Final = "integration.schema.json"
 MAX_BYTES: Final = 64 * 1024
 # In each list: `--online` asks every one, and each is a connection through the proxy.
 MAX_HOSTS: Final = 20
+ADAPTER_PATTERN: Final = r"^[a-z_]+\.py:[a-z_]+$"
 # Names of the inside of a network, and services that resolve any name to the address in it.
 _PRIVATE_SUFFIXES: Final = ("internal", "local", "localdomain")
 _WILDCARD_DNS: Final = ("nip.io", "sslip.io")
@@ -114,7 +116,7 @@ class IntegrationModel(_Strict):
     name: str = Field(min_length=1, max_length=80)
     kind: Literal["generation", "speech", "publishing", "storage", "trends", "stock"]
     capabilities: list[Capability] = Field(min_length=1)
-    adapter: Annotated[str, StringConstraints(pattern=r"^[a-z_]+\.py:[a-z_]+$")] | None
+    adapter: Annotated[str, StringConstraints(pattern=ADAPTER_PATTERN)] | None
     credentials: list[CredentialModel]
     domains: Domains
     download_domains: Domains
@@ -127,6 +129,10 @@ class IntegrationModel(_Strict):
 
 class _Invalid(Exception):
     """Why a folder is left out; its words are ours, never those of the file."""
+
+    def __init__(self, reason: str, problems: tuple[tuple[str, str], ...] = ()) -> None:
+        super().__init__(reason)
+        self.problems = problems or ((FILE, reason),)
 
 
 class IntegrationFolders:
@@ -173,16 +179,16 @@ class IntegrationFolders:
         """None for what is not a folder. Whatever fails in one leaves only that one out."""
         try:
             if entry.is_symlink():
-                return Skipped(_shown_path(entry), "es un enlace: no se lee")
+                return Skipped(shown_path(entry), "es un enlace: no se lee")
             if not entry.is_dir():
                 return None
             if self._in_store(entry):
-                return Skipped(_shown_path(entry), "está en el almacén: no se lee")
+                return Skipped(shown_path(entry), "está en el almacén: no se lee")
             return self._read(entry)
         except _Invalid as error:
-            return Skipped(_shown_path(entry), str(error))
+            return Skipped(shown_path(entry), str(error), error.problems)
         except OSError:
-            return Skipped(_shown_path(entry), "no se puede leer la carpeta")
+            return Skipped(shown_path(entry), "no se puede leer la carpeta")
 
     def _entries(self, skipped: list[Skipped]) -> list[Path]:
         """What `integrations/` holds that may be a service, if it can be read at all."""
@@ -206,13 +212,18 @@ class IntegrationFolders:
     def _read(self, folder: Path) -> Declaration:
         document = _document(folder / FILE)
         if fields := sorted(set(_secrets(document, ()))):
-            raise _Invalid(f"{_named(fields)}: tiene forma de credencial; escribe solo su nombre")
+            what = "tiene forma de credencial; escribe solo su nombre"
+            raise _Invalid(f"{_named(fields)}: {what}", tuple((f, what) for f in fields))
+        problems: list[tuple[str, str]] = []
         try:
             model = IntegrationModel.model_validate(document)
         except ValidationError as error:
-            raise _Invalid("; ".join(_problems(error))) from None
-        if model.id != folder.name:
-            raise _Invalid(f"{_named(['id'])}: debe ser igual al nombre de la carpeta")
+            problems = list(_problems(error))
+        if isinstance(said := document.get("id"), str) and said != folder.name:
+            problems.append(("id", "debe ser igual al nombre de la carpeta"))
+        if problems:
+            reason = "; ".join(f"{_named([field])}: {what}" for field, what in problems)
+            raise _Invalid(reason, tuple(problems))
         required = tuple(c.ref for c in model.credentials if c.required)
         return Declaration(model.model_dump(mode="json"), required, tuple(model.hosts))
 
@@ -245,7 +256,7 @@ def _secrets(value: object, path: tuple[str, ...], depth: int = 0) -> Iterator[s
             yield ".".join(path)
     elif isinstance(value, dict):
         for key, child in value.items():
-            name = (*path, _said(str(key)))
+            name = (*path, said(str(key)))
             yield from _secrets(str(key), name, depth + 1)
             yield from _secrets(child, name, depth + 1)
     elif isinstance(value, list):
@@ -264,34 +275,43 @@ def _is_key(value: str, path: tuple[str, ...]) -> bool:
     )
 
 
-def _said(name: str) -> str:
+def said(name: str) -> str:
     """A name read from disk as it can be said back: no key and no control characters."""
-    if has_secret_prefix(name) or looks_secret_strict(name):
-        return REDACTED
-    return printable(name)
+    return printable(shown_found(name))
 
 
-def _problems(error: ValidationError) -> Iterator[str]:
-    said = {
+def _problems(error: ValidationError) -> Iterator[tuple[str, str]]:
+    words = {
         "missing": "falta",
         "extra_forbidden": "sobra",
         "too_long": f"tiene más de {MAX_HOSTS} elementos",
         "not_public": "es un nombre interno o de DNS comodín, que nunca es un servicio público",
     }
     for problem in error.errors(include_input=False, include_url=False):
-        path = [_said(str(part)) for part in problem["loc"]]
+        path = [said(str(part)) for part in problem["loc"]]
         # The kind of cost that pydantic puts in the middle of the path.
         if path[0] == "cost" and len(path) > 1:
             del path[1]
-        yield f"{_named(['.'.join(path)])}: {said.get(problem['type'], 'no cumple el esquema')}"
+        yield ".".join(path), words.get(problem["type"], "no cumple el esquema")
 
 
 def _named(fields: list[str]) -> str:
     return "campo " + ", ".join(f"`{field}`" for field in fields)
 
 
-def _shown_path(folder: Path) -> str:
-    return f"{FOLDER}/{_said(folder.name)}"
+def shown_path(folder: Path) -> str:
+    return f"{FOLDER}/{said(folder.name)}"
+
+
+def declared_adapter(folder: Path) -> str | None:
+    """The `adapter` a folder names, even if the rest of its declaration is wrong."""
+    try:
+        value = _document(folder / FILE).get("adapter")
+    except (_Invalid, OSError):
+        return None
+    if isinstance(value, str) and re.fullmatch(ADAPTER_PATTERN, value):
+        return value
+    return None
 
 
 def integration_schema() -> SchemaDocument:

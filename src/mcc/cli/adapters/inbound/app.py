@@ -76,7 +76,7 @@ def build_app(
 
     @skills.command("lint")
     def lint() -> CommandResult:
-        """Comprueba las skills propias: cabecera, tamaño, enlace y citas."""
+        """Comprueba las skills propias y que las de terceros estén fijadas a un commit."""
         return lint_skills()
 
     # The command groups that each module brings.

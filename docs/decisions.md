@@ -581,6 +581,32 @@ posteriores están en
   - El límite total de un intercambio (`SocketDeadline`) pasa de `mcc.voice` a `mcc.shared` para que lo usen los dos
     envíos. La voz no cambia.
 
+- 2026-12-26 — Historia 9.3: `mcc integrations validate` y skills de terceros fijadas (**pendiente de la PO**):
+  - La «documentación» que la historia dice revisar son `license_note` y `terms_url`: no se exige ningún archivo más.
+  - Las reglas de importación se aplican a todo `.py` de la carpeta, no solo al adaptador, salvo `test_*.py` y
+    `conftest.py`. También se rechazan `eval`, `exec`, `compile` y `__builtins__`. La biblioteca estándar admitida
+    incluye `urllib.parse`; no incluye `pathlib`, `logging` ni `time`. Tampoco se admiten `open`, ningún `urllib.*`
+    que no sea `parse`, ni importar desde un módulo admitido otro módulo (`from uuid import os`).
+  - El contrato de un puerto es una clase `…Contract` de `tests/support/`. Todavía no se comprueba que sea la del
+    puerto de esa integración (**del arquitecto**). El de `MediaGenerator` es `GeneratorContract` (historia 9.4): una
+    carpeta de generador pasa esta regla con un `test_*.py` que la herede.
+  - En el código, un texto de una sola palabra se mira con el detector estricto, salvo un identificador en
+    minúsculas y cifras (un nombre de modelo) que no sea hexadecimal ni tenga 32 o más caracteres seguidos; la
+    prosa y los comentarios, solo por formas conocidas, para no rechazar código corriente.
+  - En los mensajes, los nombres de skills, carpetas y campos se muestran salvo que tengan la forma de una
+    credencial conocida o parezcan aleatorios (hexadecimal o mezcla de letras y cifras que no sea un identificador en
+    minúsculas como los de arriba). Los valores de `integration.yaml` se siguen ocultando ante la duda.
+  - Sin carpeta `integrations/` no hay nada que comprobar (código 0). Si existe y no se puede leer (enlace, sin
+    repositorio git o en el almacén), falla. Las carpetas `_*` no se revisan, salvo que sean un enlace.
+  - Solo se ignora un archivo corriente llamado exactamente `.DS_Store`. `.agents`, `.agents/skills`, `.claude` y
+    `.claude/skills` no pueden ser enlaces, y `.claude/skills/<nombre>` debe decir `../../.agents/skills/<nombre>`.
+  - E09-REQ-10 sustituye a E01-REQ-04.21 (`mcc skills lint` revisaba solo las `mcc-*`). La PO debe actualizar el
+    texto de E01.
+  - Límite conocido: una skill de terceros llamada `mcc-*` cuenta como propia y no se le exige estar fijada.
+  - Una carpeta de skill de terceros en `.agents/skills/` sin enlace en `.claude/skills/` pasa:
+    E09-REQ-10 no lo pide.
+  - El test de E01-REQ-04.21 añade ahora la skill ajena a `skills-lock.json`: sin fijar ya no pasa.
+
 - 2026-12-26 — Historia 9.4, segunda parte, primer trozo: `generate --execute` y `job.json` (**pendiente de la PO**;
   puerto y formato, del arquitecto).
   - **Corte.** Entra pedir una vez y anotar lo que pudo gastarse. **Quedan para una tercera PR:** consultar el estado,
