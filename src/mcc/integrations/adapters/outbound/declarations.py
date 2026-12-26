@@ -68,7 +68,7 @@ CredentialRef = Annotated[
 ]
 # An exact site name: no wildcard, port, path or user, and the last label is never a number,
 # so no IP address either.
-_HOST: Final = r"([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63}|xn--[a-z0-9-]{2,59})"
+HOST_PATTERN: Final = r"([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63}|xn--[a-z0-9-]{2,59})"
 
 
 def _public(host: str) -> str:
@@ -83,32 +83,32 @@ def _public(host: str) -> str:
 
 
 Domain = Annotated[
-    str, StringConstraints(max_length=253, pattern=rf"^{_HOST}$"), AfterValidator(_public)
+    str, StringConstraints(max_length=253, pattern=rf"^{HOST_PATTERN}$"), AfterValidator(_public)
 ]
 Domains = Annotated[list[Domain], Field(max_length=MAX_HOSTS)]
 Capability = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")]
 
 
-class _Strict(BaseModel):
+class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
-class CredentialModel(_Strict):
+class CredentialModel(StrictModel):
     ref: CredentialRef
     required: bool
 
 
-class FreeCost(_Strict):
+class FreeCost(StrictModel):
     kind: Literal["free"]
 
 
-class MeteredCost(_Strict):
+class MeteredCost(StrictModel):
     kind: Literal["metered"]
     unit: ServiceName
     estimate: Literal["per_unit", "per_second", "unknown"]
 
 
-class IntegrationModel(_Strict):
+class IntegrationModel(StrictModel):
     """`integrations/<id>/integration.yaml`: every field is required."""
 
     schema_version: Literal[1]
@@ -124,7 +124,7 @@ class IntegrationModel(_Strict):
     hosts: list[Literal["cloud", "local"]] = Field(min_length=1)
     enabled_by_default: bool
     license_note: str = Field(min_length=1, max_length=500)
-    terms_url: Annotated[str, StringConstraints(pattern=rf"^https://{_HOST}(/[^\s?#@]*)?$")]
+    terms_url: Annotated[str, StringConstraints(pattern=rf"^https://{HOST_PATTERN}(/[^\s?#@]*)?$")]
 
 
 class _Invalid(Exception):

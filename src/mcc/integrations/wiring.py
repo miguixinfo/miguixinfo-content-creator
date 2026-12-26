@@ -17,6 +17,7 @@ from mcc.integrations.adapters.outbound.generators import load_generator, read_p
 from mcc.integrations.adapters.outbound.job_file import job_bytes, job_schema, read_job
 from mcc.integrations.adapters.outbound.keychain import read_keychain
 from mcc.integrations.adapters.outbound.ledger import project_ledger, spend_schema
+from mcc.integrations.adapters.outbound.mcp_review import McpReview, guard_schema
 from mcc.integrations.adapters.outbound.paid_http import SendFailed, query, send
 from mcc.integrations.adapters.outbound.prober import HttpProber
 from mcc.integrations.adapters.outbound.review import IntegrationReview
@@ -156,7 +157,10 @@ def integration_commands(repository: Callable[[], Path]) -> typer.Typer:
         return list_integrations(folders, resolve_credential, host_role)
 
     def validate() -> CommandResult:
-        return validate_integrations(IntegrationReview(repository(), configured_store))
+        root = repository()
+        return validate_integrations(
+            IntegrationReview(root, configured_store), McpReview(root, configured_store)
+        )
 
     def planner() -> Planner:
         root = repository()
@@ -225,4 +229,4 @@ def integration_diagnosis(
 
 
 def contract_documents() -> tuple[SchemaDocument, ...]:
-    return (spend_schema(), integration_schema(), job_schema())
+    return (spend_schema(), integration_schema(), job_schema(), guard_schema())

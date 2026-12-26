@@ -58,6 +58,24 @@ def declared(name: str, **changes: Any) -> str:
     return yaml.safe_dump(fields, allow_unicode=True)
 
 
+def guarded(folder: Path) -> None:
+    """The `guard.json` that a service that charges needs (story 9.6)."""
+    declaration = yaml.safe_load((folder / "integration.yaml").read_text("utf-8"))
+    if declaration["cost"]["kind"] != "metered":
+        return
+    guard = {
+        "schema_version": 1,
+        "mcp_url": None,
+        "mcp_command": None,
+        "mcp_servers": [],
+        "mcp_env": [],
+        "free_tools": [],
+        "paid_hosts": declaration["domains"],
+        "unit": "usd",
+    }
+    (folder / "guard.json").write_text(json.dumps(guard), "utf-8")
+
+
 def add(
     root: Path,
     name: str = "ejemplo",
@@ -68,6 +86,7 @@ def add(
     folder = root / "integrations" / name
     folder.mkdir(parents=True)
     (folder / "integration.yaml").write_text(declared(name, **changes), "utf-8")
+    guarded(folder)
     if adapter is not None:
         (folder / "adapter.py").write_text(adapter, "utf-8")
     if test is not None:

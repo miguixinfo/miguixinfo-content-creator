@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`integrations/<id>/guard.json`: every field is required. The hook reads it too.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "mcp_url": {
+      "anyOf": [
+        {
+          "pattern": "^https://([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+([a-z]{2,63}|xn--[a-z0-9-]{2,59})(/[^\\s?#@]*)?$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Mcp Url"
+    },
+    "mcp_command": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 50,
+          "minItems": 1,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Mcp Command"
+    },
+    "mcp_servers": {
+      "items": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9 _.-]{0,127}$",
+        "type": "string"
+      },
+      "maxItems": 20,
+      "title": "Mcp Servers",
+      "type": "array"
+    },
+    "mcp_env": {
+      "items": {
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$",
+        "type": "string"
+      },
+      "maxItems": 50,
+      "title": "Mcp Env",
+      "type": "array"
+    },
+    "free_tools": {
+      "items": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9 _.-]{0,127}$",
+        "type": "string"
+      },
+      "maxItems": 200,
+      "title": "Free Tools",
+      "type": "array"
+    },
+    "paid_hosts": {
+      "items": {
+        "maxLength": 253,
+        "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+([a-z]{2,63}|xn--[a-z0-9-]{2,59})$",
+        "type": "string"
+      },
+      "maxItems": 20,
+      "title": "Paid Hosts",
+      "type": "array"
+    },
+    "unit": {
+      "anyOf": [
+        {
+          "maxLength": 48,
+          "pattern": "^[a-z][a-z0-9]{0,15}([-_][a-z0-9]{1,16})*$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Unit"
+    }
+  },
+  "required": [
+    "schema_version",
+    "mcp_url",
+    "mcp_command",
+    "mcp_servers",
+    "mcp_env",
+    "free_tools",
+    "paid_hosts",
+    "unit"
+  ],
+  "title": "GuardModel",
+  "type": "object"
+}
