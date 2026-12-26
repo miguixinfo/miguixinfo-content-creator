@@ -164,6 +164,15 @@ def test_the_flags_are_those_of_every_chrome_pointed_at_the_proxy() -> None:
     assert any(f.startswith("--host-resolver-rules=MAP * ~NOTFOUND") for f in flags)
     # Loopback and link-local also go to the proxy, which only knows the composition's server.
     assert "--proxy-bypass-list=<-loopback>" in flags
+    # What a full Chrome asks for by itself.
+    assert {"--disable-background-networking", "--disable-component-update"} <= set(flags)
+    assert {"--disable-sync", "--gaia-url=https://127.0.0.1:1"} <= set(flags)
+    assert "--translate-ranker-model-url=https://127.0.0.1:1" in flags
+    assert found["disabled_features"] == [
+        "NetworkTimeServiceQuerying",
+        "AimEnabled",
+        "PreconnectToSearch",
+    ]
 
 
 def test_where_there_is_no_namespace_the_render_warns(

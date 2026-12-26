@@ -149,8 +149,9 @@ class HyperframesRenderer:
             raise CommandError(
                 RENDER_FAILED,
                 f"La composición ha pedido algo a la red, que está cortada: {listed}.",
-                "Quita de las escenas lo que carga de fuera y vuelve a mirar la hoja.",
-                details={"asked": [shown(url) for url in asked]},
+                "Quita de las escenas lo que carga de fuera y vuelve a mirar la hoja. Si no "
+                f"cargan nada, lo ha pedido el navegador ({chrome[1]}): es un fallo de mcc.",
+                details={"asked": [shown(url) for url in asked], "browser": chrome[1]},
             )
         if code != 0 or not output.is_file() or output.stat().st_size == 0:
             raise _failed(f"HyperFrames ha terminado con código {code}", said)

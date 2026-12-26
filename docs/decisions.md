@@ -392,6 +392,12 @@ posteriores están en
     vez. Llevan la marca `render` y se ejecutan con `make render-tests` (fallan, no se saltan, si falta algo). Miguel
     aprobó el 2026-12-25 instalar ffmpeg en ese trabajo (ruta protegida): «puedes añadir ffmpeg a las comprobaciones
     de github». Con ello el «render corto» de la arquitectura está en la CI.
+  - **Un Chrome completo pide cosas por su cuenta** (2026-12-25; `chrome-headless-shell` no). El primer render en la CI
+    falló por la hora de red, `www.google.com`, `www.gstatic.com` y `accounts.google.com`. El vigilante no cambia ni
+    admite ningún sitio: es Chrome quien arranca sin pedirlos (`studio/scripts/offline-flags.mjs`), con opciones y,
+    donde no las hay, mandando ese servicio al puerto 1, que Chrome rechaza. Reproducido y comprobado con Chromium 159
+    completo, sin la configuración de pruebas de Chromium para parecerse a Chrome; con el Chrome de Google solo lo
+    comprueba la CI. Una versión nueva de Chrome puede pedir otra cosa: el error dice qué navegador era.
   - Perfiles en el código: `vertical-1080p` y `horizontal-1080p`; `defaults.output_profile` vacío es el del formato.
   - Si HyperFrames falla o se corta, el vídeo se queda en `render` y repetir la orden vale. A mano solo vuelve a
     `production` si consta un control fallado (tabla de estados): **pendiente de que el arquitecto lo confirme**.
