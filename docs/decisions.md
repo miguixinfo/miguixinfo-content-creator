@@ -497,6 +497,31 @@ posteriores están en
   - Las exclusiones por nombre no miran mayúsculas. Una ruta cuyo nombre parece una clave se excluye y se muestra como
     `[oculto]`.
 
+- 2026-12-25 — Bug 6.6: remoto definido solo con variables (E06, **para el arquitecto**).
+  - **Lista permitida.** rclone recibe, además de la lista fija, solo `RCLONE_CONFIG_<REMOTO>_` seguido de `TYPE`,
+    `SCOPE`, `CLIENT_ID`, `CLIENT_SECRET` o `TOKEN` (nombre en mayúsculas) del remoto configurado. Ninguna otra opción
+    del backend (`_ROOT_FOLDER_ID`, `_TOKEN_URL`, `_USE_TRASH`, `_GLOBAL.*`...): podrían apuntar a otra cuenta o
+    carpeta, enviar el token a otro sitio o falsear los listados. Las demás de ese remoto se avisan por su nombre, sin
+    valor (`RCLONE_VARIABLES_IGNORED` y en `doctor`).
+  - Sin `_TYPE` en el entorno no pasa ninguna: cambiarían un remoto definido en archivo.
+  - Con `_TYPE` en el entorno se valida ese, que es el que usa rclone, aunque el archivo diga `drive`, y debe ser
+    exactamente `drive`: otro (también `alias`, `union`, `crypt` o con espacios) sale con `SYNC_REMOTE_INVALID`.
+  - `doctor --profile sync` dice si cada remoto está en variables de entorno o en archivo, avisa si las variables tapan
+    al archivo y no pide archivo si todos los que hacen falta están en variables. Sin ningún proyecto conectado, mira
+    los que definen las variables.
+  - Con `AUTH_REJECTED` en un remoto de variables, la sugerencia es volver a dar el permiso y actualizar
+    `RCLONE_CONFIG_<REMOTO>_TOKEN`, no `rclone config reconnect`.
+  - Probado con el rclone de prueba, que lista y resuelve estos remotos como se espera de rclone. Falta repetirlo con
+    rclone y Drive reales.
+  - **Por verificar con rclone real** (hilo del spike de Drive):
+    - Qué imprime `listremotes --long`, y con qué mayúsculas, para un remoto que solo está en variables.
+    - Qué pesa más si el remoto está en archivo y en variables.
+    - Si al renovar el token de un remoto de variables rclone lo escribe en `rclone.conf` (importa para INV-2).
+  - **Riesgos abiertos, medidos por el spike 6.1 en Drive real y sin arreglar aquí:**
+    - Dos creaciones simultáneas del mismo nombre salen las dos con 0 y dejan dos archivos, a pesar de `--immutable`.
+    - Reemplazar un nombre repetido con `--backup-dir` guarda una copia y sobrescribe la otra sin copia. `mcc` ya lo
+      congela todo ante `remote_duplicate`, pero no se han probado dos `mcc push` simultáneos en Drive real.
+
 - 2026-12-25 — Historia 9.2, primera parte: registro y `integrations list` (pendiente de la PO; campos y esquema,
   del arquitecto):
   - La historia se entrega en dos PR, como pide. Esta no trae `mcc doctor --integration` ni `--online`
