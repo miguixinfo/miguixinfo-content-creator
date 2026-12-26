@@ -11,7 +11,8 @@ Cada servicio externo es una carpeta `integrations/<id>/`; `mcc integrations lis
 ## Qué no va
 
 - Ningún valor de credencial: solo su nombre (`ref`, el `<REF>` de `MCC_SECRET_<REF>`).
-- Comodines, puertos, rutas o direcciones IP en `domains` y `download_domains`: solo nombres de sitio exactos.
+- Comodines, puertos, rutas o direcciones IP en `domains` y `download_domains`: solo nombres de sitio exactos y públicos,
+  como máximo 20 en cada lista.
 - Medios, enlaces simbólicos ni código del núcleo.
 
 Las carpetas que empiezan por `_` son plantillas y no se listan.

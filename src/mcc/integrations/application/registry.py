@@ -32,7 +32,9 @@ def list_integrations(
     items = []
     lines = []
     for declaration in declarations:
-        status = overall_status([_status(ref, resolve) for ref in declaration.required_refs])
+        status = overall_status(
+            [credential_status(ref, resolve) for ref in declaration.required_refs]
+        )
         reasons = unavailable_reasons(status, declaration.hosts, role)
         items.append(
             {
@@ -52,7 +54,7 @@ def list_integrations(
     )
 
 
-def _status(ref: str, resolve: Callable[[str], Credential]) -> CredentialStatus:
+def credential_status(ref: str, resolve: Callable[[str], Credential]) -> CredentialStatus:
     """Only whether it is there: the value is dropped at once (INV-2)."""
     try:
         credential = resolve(ref)
