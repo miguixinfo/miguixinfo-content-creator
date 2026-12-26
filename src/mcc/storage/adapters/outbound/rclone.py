@@ -3,7 +3,9 @@
 It never gets `sync`, `bisync`, `move`, `delete` or `purge`.
 
 It runs with a list of arguments, no shell, a time limit and a minimal environment, so that
-no variable can add a filter, a flag or a remote. What it writes to stderr is read only to
+no variable can add a filter, a flag, an option or a remote. Only the few that define a remote
+in use, `RCLONE_CONFIG_<REMOTE>_<KEY>` with a key of `_REMOTE_KEYS`, reach it, and only with its
+`_TYPE`. The type is the one value that is looked at. What it writes to stderr is read only to
 tell the kind of failure, and is never repeated or logged: it may hold a token.
 """
 
@@ -45,6 +47,9 @@ _KEPT_VARIABLES: Final = (
     *("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"),
     *("SSL_CERT_FILE", "SSL_CERT_DIR", "RCLONE_CONFIG", "RCLONE_CONFIG_PASS"),
 )
+# What defines a remote of Drive. Any other option could point it at another account or folder,
+# send the token elsewhere or change what a listing says.
+_REMOTE_KEYS: Final = ("TYPE", "SCOPE", "CLIENT_ID", "CLIENT_SECRET", "TOKEN")
 _NO_PROMPT: Final = "--ask-password=false"
 _FLAGS: Final = (_NO_PROMPT, "--retries=1", "--drive-skip-gdocs", "--drive-skip-shortcuts")
 _PLAIN: Final = ("--no-modtime", "--no-mimetype")
@@ -54,6 +59,8 @@ _REFUSED: Final = re.compile(
     re.IGNORECASE,
 )
 _NOT_FOUND: Final = 3
+_NOTHING: Final = "No se ha comparado nada."
+_REMOTE_TYPE: Final = re.compile(r"RCLONE_CONFIG_(.+?)_TYPE")
 _VERSION: Final = re.compile(r"v?[0-9]{1,6}(?:\.[0-9]{1,6}){1,3}(?![.0-9])")
 _CHUNK: Final = 1024 * 1024
 _ENDING: Final = (signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
@@ -66,9 +73,40 @@ class RcloneTool:
     """The executable: the one of the PATH or the one installed next to this Python."""
 
     def __init__(self, env: Mapping[str, str], timeout: float = TIMEOUT_SECONDS) -> None:
+        self._given = env
         self._env = {name: env[name] for name in _KEPT_VARIABLES if name in env}
         self._timeout = timeout
         self._inherited: tuple[int, ...] = ()
+
+    def admit(self, remote: str) -> None:
+        """The variables that define that remote reach rclone. Without its `_TYPE` none does:
+        they would change a remote of the file."""
+        if not self.defined_in_environment(remote):
+            return
+        for key in _REMOTE_KEYS:
+            name = f"{_prefix(remote)}{key}"
+            if name in self._given:
+                self._env[name] = self._given[name]
+
+    def ignored_variables(self, remote: str) -> tuple[str, ...]:
+        """The names of the variables of that remote that rclone does not get."""
+        prefix = _prefix(remote)
+        return tuple(sorted(n for n in self._given if n.startswith(prefix) and n not in self._env))
+
+    def defined_in_environment(self, remote: str) -> bool:
+        return f"{_prefix(remote)}TYPE" in self._given
+
+    def defined_in_file(self, remote: str) -> bool:
+        """Listed by a rclone that gets none of the variables."""
+        return remote in RcloneTool(self._given, self._timeout)._listed()
+
+    def token_variable(self, remote: str) -> str | None:
+        return f"{_prefix(remote)}TOKEN" if self.defined_in_environment(remote) else None
+
+    def environment_remotes(self) -> tuple[str, ...]:
+        """The names of the remotes that variables define, as rclone lists them."""
+        found = (_REMOTE_TYPE.fullmatch(name) for name in self._given)
+        return tuple(sorted(match[1].lower() for match in found if match))
 
     def inherit(self, handle: int) -> None:
         """What is started from now on keeps that file open, and so its lock, even if `mcc`
@@ -148,8 +186,24 @@ class RcloneTool:
         # Only the numbers: nothing else that it prints is repeated.
         return found[0]
 
-    def remotes(self) -> Mapping[str, str]:
-        """Names and types only: `listremotes --long` shows no key."""
+    def remotes(self, *names: str) -> Mapping[str, str]:
+        """The type of each of those remotes that exists. `listremotes --long` shows no key."""
+        for name in names:
+            self.admit(name)
+        found = self._listed()
+        types = {}
+        for name in names:
+            # rclone takes the type of a variable over that of the file, whatever the case of
+            # the name, and lists such a remote in lower case. The listing trims it, so the
+            # type to be checked is the one of the variable, as it is.
+            if self.defined_in_environment(name):
+                if name.lower() in found:
+                    types[name] = self._given[f"{_prefix(name)}TYPE"]
+            elif name in found:
+                types[name] = found[name]
+        return types
+
+    def _listed(self) -> Mapping[str, str]:
         code, out, errors = self.run("listremotes", "--long", _NO_PROMPT)
         if code != 0:
             raise _failure(code, errors)
@@ -185,9 +239,10 @@ class RcloneCloud:
         self._tool = tool
         self._name, _, self._folder = remote.partition(":")
         self._types = types
+        tool.admit(self._name)
 
     def check_type(self) -> None:
-        if self._tool.remotes().get(self._name) not in self._types:
+        if self._tool.remotes(self._name).get(self._name) not in self._types:
             raise CommandError(
                 SYNC_REMOTE_INVALID,
                 f"El remoto «{self._name}» no existe en rclone o no es de Google Drive.",
@@ -216,7 +271,7 @@ class RcloneCloud:
             timeout=UPLOAD_TIMEOUT_SECONDS,
         )
         if code != 0:
-            raise _failure(code, errors, "Lo que falta por subir está en `data.pending`.")
+            raise self._failure(code, errors, "Lo que falta por subir está en `data.pending`.")
 
     def _list(self, folder: str, *depth: str) -> tuple[RemoteFile, ...] | None:
         code, out, errors = self._tool.run(
@@ -233,7 +288,7 @@ class RcloneCloud:
         if code == _NOT_FOUND and self._surely_absent(folder):
             return None
         if code != 0:
-            raise _failure(code, errors)
+            raise self._failure(code, errors)
         return tuple(_file(entry) for entry in _entries(out))
 
     def read(self, folder: str, path: str, count: int | None = None) -> Iterator[bytes]:
@@ -244,6 +299,9 @@ class RcloneCloud:
         """rclone only reads: `mcc` writes what arrives, so rclone never writes here."""
         source = f"{self._path(folder)}/{path}"
         return self._tool.stream("cat", *_FLAGS, "--", source, timeout=UPLOAD_TIMEOUT_SECONDS)
+
+    def _failure(self, code: int, errors: str, done: str = _NOTHING) -> CommandError:
+        return _failure(code, errors, done, self._tool.token_variable(self._name))
 
     def _path(self, folder: str) -> str:
         return f"{self._name}:{self._folder}/{folder}"
@@ -256,11 +314,15 @@ class RcloneCloud:
                 "lsjson", *_FLAGS, "--dirs-only", *_PLAIN, "--", above
             )
             if code != 0:
-                raise _failure(code, errors)
+                raise self._failure(code, errors)
             if part not in [entry.get("Path") for entry in _entries(out)]:
                 return True
             above += part if above.endswith(":") else f"/{part}"
         return False
+
+
+def _prefix(remote: str) -> str:
+    return f"RCLONE_CONFIG_{remote.upper()}_"
 
 
 def _dying_with(parent: int) -> Callable[[], None] | None:
@@ -341,9 +403,6 @@ def _not_understood() -> CommandError:
     return _unavailable("El listado de la nube no se entiende.")
 
 
-_NOTHING: Final = "No se ha comparado nada."
-
-
 def _unavailable(message: str, exit_code: int | None = None, done: str = _NOTHING) -> CommandError:
     return CommandError(
         PROVIDER_UNAVAILABLE,
@@ -354,12 +413,17 @@ def _unavailable(message: str, exit_code: int | None = None, done: str = _NOTHIN
     )
 
 
-def _failure(exit_code: int, errors: str, done: str = _NOTHING) -> CommandError:
+def _failure(
+    exit_code: int, errors: str, done: str = _NOTHING, variable: str | None = None
+) -> CommandError:
+    """`variable` holds the token of a remote that no file defines."""
     if _REFUSED.search(errors):
         return CommandError(
             AUTH_REJECTED,
             "La nube no acepta la credencial de rclone.",
-            "Vuelve a autorizar el remoto con `rclone config reconnect <nombre>:`.",
+            f"Vuelve a dar el permiso y actualiza la variable `{variable}`."
+            if variable
+            else "Vuelve a autorizar el remoto con `rclone config reconnect <nombre>:`.",
             details={"rclone_exit_code": exit_code},
         )
     return _unavailable("La nube ha fallado antes de terminar.", exit_code, done)
