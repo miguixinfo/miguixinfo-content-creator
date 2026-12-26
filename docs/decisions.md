@@ -511,12 +511,10 @@ posteriores están en
     los que definen las variables.
   - Con `AUTH_REJECTED` en un remoto de variables, la sugerencia es volver a dar el permiso y actualizar
     `RCLONE_CONFIG_<REMOTO>_TOKEN`, no `rclone config reconnect`.
-  - Probado con el rclone de prueba, que lista y resuelve estos remotos como se espera de rclone. Falta repetirlo con
-    rclone y Drive reales.
-  - **Por verificar con rclone real** (hilo del spike de Drive):
-    - Qué imprime `listremotes --long`, y con qué mayúsculas, para un remoto que solo está en variables.
-    - Qué pesa más si el remoto está en archivo y en variables.
-    - Si al renovar el token de un remoto de variables rclone lo escribe en `rclone.conf` (importa para INV-2).
+  - Probado con el rclone de prueba, que lista y resuelve estos remotos como se espera de rclone. Repetido con
+    rclone y Drive reales el 2026-12-26: `sync status` y `doctor` ven el remoto. Resultados de `listremotes --long` y de la
+    renovación del token, en la tabla de [SP-5](#sp-5--rclone-con-cliente-propio-y-google-drive-2026-12-25).
+  - **Sin medir:** qué pesa más si el remoto está en archivo y en variables.
   - **Riesgos abiertos, medidos por el spike 6.1 en Drive real y sin arreglar aquí:**
     - Dos creaciones simultáneas del mismo nombre salen las dos con 0 y dejan dos archivos, a pesar de `--immutable`.
     - Reemplazar un nombre repetido con `--backup-dir` guarda una copia y sobrescribe la otra sin copia. `mcc` ya lo
@@ -1525,8 +1523,8 @@ con vídeo dentro, y cómo se ve el blanco a 203 nits en la pantalla del Mac.
 
 ### SP-5 — rclone con cliente propio y Google Drive (2026-12-25)
 
-**Provisional: faltan los 3 GB desde el PC de Miguel y la lectura del día 8.** Lo que sigue está medido desde una sesión de
-nube, contra el Drive real, con archivos sintéticos en `mcc-spike-sp5`. Subidos unos 0,8 GB de los 5 del tope.
+**Falta solo la lectura del día 8.** Medido contra el Drive real, con archivos sintéticos en `mcc-spike-sp5`, desde una sesión
+de nube y, los 3 GB, desde el PC de Miguel (2026-12-26). Subidos unos 3,8 GB de los 5 del tope.
 
 **Entorno.** Linux x86_64; rclone 1.76.1 de los releases de GitHub, con el SHA-256 del zip comprobado contra `SHA256SUMS`
 (`76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31`). Remoto `mccdrive`, ámbito `drive.file`, cliente propio.
@@ -1538,9 +1536,11 @@ La cuenta tiene 5 TB libres. Las opciones son las de `mcc`: `--retries=1 --drive
 |---|---|---|---|---|---|
 | Nube | 1 de 200 MB (`copyto` / `cat`) | 7,4 s | 6,8 s | sí | 1 de 1 |
 | Nube | 60 de 5 MB (`copy`, 4 a la vez) | 15,0 s | 8,9 s | sí | 60 de 60 |
-| PC de Miguel (Fedora 44) | 1 de 2 GB y 200 de 5 MB | pendiente | pendiente | pendiente | pendiente |
+| PC de Miguel (Fedora 44) | 1 de 2 GB y 200 de 5 MB (`copy`, 4 a la vez) | 271 s | 270 s | sí | 201 de 201 |
 
-La clave es `Hashes.sha256`, como suponía `mcc`. El listado de los 61 archivos tardó 0,7 s.
+La clave es `Hashes.sha256`, como suponía `mcc`. El listado de los 61 archivos tardó 0,7 s, y el
+de los 201, 1 s. En el PC, unos 10 MiB/s en cada sentido. Antes de subir nada, el PC ya veía los 80 archivos creados desde la nube:
+dos máquinas con el mismo cliente comparten carpeta aunque el ámbito sea `drive.file`.
 
 **Reemplazos, cortes y rarezas.**
 
@@ -1559,6 +1559,16 @@ La clave es `Hashes.sha256`, como suponía `mcc`. El listado de los 61 archivos 
 | Documento de Google en el listado | sin las opciones, `doc.docx`, tamaño -1 y sin huella; con `--drive-skip-gdocs`, no sale |
 | Archivo creado por otra aplicación en la misma carpeta | **`drive.file` no lo muestra** |
 
+**Listado de un reemplazo de 1 MB por 40 MB, cortado a la mitad** (`ID` abreviado; igual con `SIGKILL` y con `SIGTERM`):
+
+| Momento | `f/x.bin` | `_versions/r1/f/x.bin` |
+|---|---|---|
+| Antes | 1 MB, `1CFtR` | no está |
+| A los 1,5 s | 1 MB, `1CFtR` | no está |
+| Subiendo | **no está** | 1 MB, `1CFtR` |
+| Tras el corte y 8 s después | **no está** | 1 MB, `1CFtR` |
+| Tras repetir la orden | 40 MB, `f8MaF` | 1 MB, `1CFtR` |
+
 **Errores.**
 
 | Caso | Código | Mensaje | Origen |
@@ -1576,13 +1586,11 @@ cambios, primera bajada, reemplazo con copia en `_versions/` y conflicto (códig
 `mcc` con `SIGKILL` en mitad de una subida de 60 MB no quedó rclone vivo ni archivo a medias, y repetir `push` subió solo lo que
 faltaba. Para esta prueba hubo que dejar pasar a rclone las variables del remoto, solo en el programa de prueba.
 
-**Desde la nube, `mcc` no ve el remoto (pendiente, para la historia 5 o un bug propio).** La credencial está solo en las variables
-`RCLONE_CONFIG_MCCDRIVE_TYPE`, `_SCOPE`, `_CLIENT_ID`, `_CLIENT_SECRET` y `_TOKEN` del entorno. rclone renueva el acceso con ellas
-sin escribir ningún archivo. Pero `RcloneTool` las descarta de su entorno:
-
-- `sync status` sale con `SYNC_REMOTE_INVALID`. Hay que dejar pasar solo esas cinco del remoto configurado, no cualquier
-  `RCLONE_*`.
-- `doctor --profile sync` da `rclone-config` por ausente aunque el remoto venga del entorno.
+**Desde la nube, `mcc` ve el remoto desde la PR 67.** La credencial está solo en las variables `RCLONE_CONFIG_MCCDRIVE_TYPE`,
+`_SCOPE`, `_CLIENT_ID`, `_CLIENT_SECRET` y `_TOKEN` del entorno. rclone renueva el acceso con ellas sin escribir ningún archivo.
+Al hacer la prueba, `RcloneTool` las descartaba y `sync status` salía con `SYNC_REMOTE_INVALID`. Repetido el 2026-12-26 con la
+PR 67, sin programa de prueba y contra el Drive real: `sync status` da código 0 y `doctor --profile sync` pone en verde `rclone`,
+`rclone-config` y `sync-remotes`. Sin la variable `_TYPE`, vuelven a fallar los dos, como se espera.
 
 Cualquier proceso de la sesión puede leer esas variables. Con `drive.file` alcanzan solo a lo que creó ese cliente.
 
@@ -1592,6 +1600,9 @@ Cualquier proceso de la sesión puede leer esas variables. Con `drive.file` alca
   siempre. Anotar el reemplazo antes de empezar es necesario: el hueco sin nombre final es real.
 - `--immutable` y `--backup-dir` **no** protegen entre dos máquinas que suben a la vez. Hace falta volver a listar después, y no
   reemplazar nunca un nombre repetido, como ya hace `mcc`. No se ha probado `mcc` con dos `push` simultáneos.
+- **Un nombre repetido detiene el proyecto entero.** Comprobado con `mcc` y Drive: `push` y `pull` salen con código 5 sin copiar
+  nada, y `resolve` lo rechaza (`RESOLVE_REFUSED`). Miguel tiene que quitar uno a mano en Drive. El consejo de `push` y `pull`
+  apunta a `resolve`, que en este caso no sirve: pendiente de cambiar el texto.
 - **AD-10:** se propone al arquitecto la excepción ya supuesta: rclone lee su credencial de su archivo o de sus variables y `mcc`
   no la usa ni la muestra.
 - Lo que Miguel suba a mano a la carpeta de Drive no aparecerá en `mcc` (OQ-8).
@@ -1608,7 +1619,37 @@ Para que no caduque hay que publicar la aplicación («Publish app») y **volver
 3. Hay un modo «Personal» que tampoco pide verificación. Que no tenga vuelta atrás viene de notas sin comprobar: no usarlo sin
    confirmarlo.
 
-Mientras no se publique, el permiso se renueva a mano cada semana. **La decisión es de Miguel.**
+**Decisión de Miguel (2026-12-26): no se publica y el permiso se renueva a mano cada semana**, en el PC y en la nube. Consecuencia:
+si se pasa la semana, `mcc sync` falla con `AUTH_REJECTED` hasta renovarlo. Los pasos de publicar quedan por si cambia de idea.
 
-**Pendiente.** Los 3 GB desde el PC, que el PC y la nube vean los mismos archivos, y la lectura del día 8. La carpeta
-`mcc-spike-sp5` la borra Miguel desde Drive cuando acabe la prueba.
+Renovación semanal, que hace Miguel (el agente se lo recuerda los jueves). Los valores nunca pasan por el chat:
+
+1. En la Terminal de Fedora, `rclone config reconnect mccdrive:`, y aceptar en el navegador.
+2. `rclone config show mccdrive` enseña la configuración, con las claves a la vista: copiar solo el valor de `token`.
+3. En los ajustes del entorno de nube, sustituir con él el valor de `RCLONE_CONFIG_MCCDRIVE_TOKEN`, sin comillas alrededor. Las
+   otras cuatro variables no cambian.
+
+Si se renueva antes del 2027-01-02, una lectura con el token nuevo ya no prueba el permiso original: la del día 8 solo vale
+con el token del 2026-12-25.
+
+**Lista «verificar con rclone real» de E06 (historias 6.2 y 6.3).**
+
+| Punto | Estado |
+|---|---|
+| Clave `sha256` de `lsjson --hash`; código 3 de una carpeta que no existe | como se suponía |
+| `listremotes --long` con un remoto definido solo por variables | sale igual: `mccdrive: drive` |
+| `copyto` con `--immutable`, `--ignore-times` y `--backup-dir`, con la carpeta aún sin crear | como se suponía |
+| Un reemplazo no deja dos archivos con el mismo nombre | cierto, si antes no estaba repetido |
+| Dos altas del mismo archivo a la vez; subida matada a la mitad | medidas arriba |
+| `drive.file` oculta archivos existentes | sí, los que creó otra aplicación |
+| Accesos directos y documentos de Google | no salen con las opciones de `mcc` |
+| Renovar el token escribe configuración | con el remoto en variables, no crea ningún archivo. **Abierto** con un `rclone.conf` ya existente, el caso del PC |
+| Salida de `config file` sin archivo de configuración | dos líneas: un aviso de que no existe y la ruta que usaría; `mcc` lee la última |
+| `resolve` de un archivo en conflicto, con `--keep local --plan --execute` | código 0; la versión elegida queda en la nube y la otra en `_versions/` |
+| Qué pesa más si el remoto está en archivo y en variables | **abierto**: sin medir |
+| Carpetas repetidas en Drive | **abierto** |
+| `trashed_only` y `root_folder_id` en la configuración del remoto | **abierto** |
+| `cat` de un archivo grande dentro del límite de una hora | probado con 200 MB. **Abierto** para más: a los 10 MiB/s del PC caben unos 35 GB en una hora |
+
+**Pendiente.** La lectura del día 8, en una PR aparte. La carpeta `mcc-spike-sp5` se conserva de momento para la historia de
+recomendaciones de borrado; después la borra Miguel desde Drive.
