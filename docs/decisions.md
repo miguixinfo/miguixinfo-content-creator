@@ -537,6 +537,27 @@ posteriores están en
   - En una declaración se usa el detector estricto de credenciales: en la duda se rechaza. `terms_url` se mira por
     partes, entre `/`. Un sitio con una etiqueta larga de letras y cifras tampoco entra.
 
+- 2026-12-26 — Historia 9.4, primera parte: coste y saldo antes de pedir y función de envío (**todo pendiente de la PO**;
+  órdenes y puerto, del arquitecto).
+  - Entra el paso 1 de la historia: `integrations generate` (solo el plan), tope para un coste desconocido, envío único
+    contra una concesión y saldo en `voice take`. **No hay `--execute`, trabajos, `resume` ni `jobs`**: hasta la segunda
+    PR ninguna orden envía una petición de pago de una integración.
+  - **Precio declarado.** `integration.yaml` no cambia: el adaptador devuelve `Estimate(amount, priced_on)` y la fecha
+    es la de su precio. Sin fecha, la estimación se rechaza. Con `cost.estimate: unknown` en la declaración se ignora la
+    cifra del adaptador.
+  - `--max-cost` con un coste estimado también limita: si el estimado lo pasa, el plan dice `over_max_cost`.
+  - Un coste desconocido sin `--max-cost` sale con `COST_CAP_REQUIRED` también en el plan, con el saldo en `data.plan`.
+  - El tope de un coste desconocido necesita su aprobación aunque no haya tope de proyecto; motivo `cost_unknown`
+    (`reserve_budget(..., approval_required=True)`). La prueba de CLI de E09-REQ-06.1 llega con `--execute`.
+  - Códigos nuevos que la historia no listaba: `INTEGRATION_NOT_FOUND` (4, el que la historia 9.2 ya preveía) e
+    `INTEGRATION_NOT_RUNNABLE` (7, el que la historia 9.5 preveía): sin adaptador, sin cobro, adaptador que no carga o
+    no estima, o que pide un sitio no declarado.
+  - El plan no mira la credencial, la máquina (`hosts`) ni si la integración está activada (historia 9.5).
+  - `voice take`: `data.plan.budget` va con y sin `--execute` (leído antes de pedir nada); si el libro no se puede leer
+    es `null` y la orden sigue como antes.
+  - El límite total de un intercambio (`SocketDeadline`) pasa de `mcc.voice` a `mcc.shared` para que lo usen los dos
+    envíos. La voz no cambia.
+
 ## Resultados de spikes
 
 Cada spike añade aquí su fecha, lo que se probó, el resultado y la decisión que sale de él.

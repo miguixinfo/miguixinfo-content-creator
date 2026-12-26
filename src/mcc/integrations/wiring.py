@@ -2,21 +2,28 @@
 
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
+import httpx
 import typer
 
 from mcc.integrations.adapters.inbound.commands import budget_app, integrations_app
 from mcc.integrations.adapters.outbound.declarations import IntegrationFolders, integration_schema
+from mcc.integrations.adapters.outbound.generators import load_generator, read_prompt
 from mcc.integrations.adapters.outbound.keychain import read_keychain
 from mcc.integrations.adapters.outbound.ledger import project_ledger, spend_schema
+from mcc.integrations.adapters.outbound.paid_http import send
 from mcc.integrations.application.credentials import CredentialResolver
 from mcc.integrations.application.gate import BudgetGrant, Gate
+from mcc.integrations.application.generation import Planner, PlanOrder
 from mcc.integrations.application.registry import list_integrations
+from mcc.integrations.domain import spend
 from mcc.integrations.domain.credentials import Credential
+from mcc.integrations.domain.generation import Answer, OutboundRequest
 from mcc.shared.api import Actor, CommandResult, SchemaDocument, WarningInfo
 from mcc.workspace.api import configured_store, credentials_mode, host_role, note_change
 
@@ -48,8 +55,37 @@ def reserve_budget(
     amount: float | Decimal,
     subject_id: str,
     request_id: str,
+    approval_required: bool = False,
 ) -> BudgetGrant:
-    return _gate().reserve(project_id, provider, unit, amount, subject_id, request_id)
+    return _gate().reserve(
+        project_id, provider, unit, amount, subject_id, request_id, approval_required
+    )
+
+
+def spend_balance(project_id: str, provider: str, unit: str) -> dict[str, Any]:
+    return _gate().balance(project_id, provider, unit)[0]
+
+
+def _transport() -> httpx.BaseTransport | None:
+    """The default one of `httpx`; tests put a fake server here."""
+    return None
+
+
+def send_paid(
+    grant: BudgetGrant,
+    project_id: str,
+    provider: str,
+    unit: str,
+    amount: float | Decimal,
+    request: OutboundRequest,
+    domains: Sequence[str],
+) -> Answer:
+    """Every paid request of an integration goes out through here (INV-5.14)."""
+
+    def use() -> None:
+        _gate().use(grant, project_id, provider, unit, amount)
+
+    return send(request, domains, use, _transport())
 
 
 def use_grant(
@@ -83,7 +119,18 @@ def integration_commands(repository: Callable[[], Path]) -> typer.Typer:
         folders = IntegrationFolders(repository(), configured_store)
         return list_integrations(folders, resolve_credential, host_role)
 
-    return integrations_app(list_all)
+    def generate(order: PlanOrder) -> CommandResult:
+        root = repository()
+        planner = Planner(
+            IntegrationFolders(root, configured_store),
+            lambda declaration: load_generator(root, declaration),
+            read_prompt,
+            _gate().balance,
+            lambda: _now().astimezone(spend.MADRID).date(),
+        )
+        return planner.plan(order)
+
+    return integrations_app(list_all, generate)
 
 
 def contract_documents() -> tuple[SchemaDocument, ...]:

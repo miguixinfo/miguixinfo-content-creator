@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, NoReturn
 
-from mcc.integrations.application.ports import Ledger, Ledgers
+from mcc.integrations.application.ports import Cap, Ledger, Ledgers
 from mcc.integrations.domain import spend
 from mcc.integrations.domain.spend import Book, Entry, Kind, QuoteState
 from mcc.shared.api import (
@@ -96,8 +96,13 @@ class Gate:
         amount: float | Decimal,
         subject_id: str,
         request_id: str,
+        approval_required: bool = False,
     ) -> BudgetGrant:
-        """Writes the reservation and grants one call, or raises: there is no other answer."""
+        """Writes the reservation and grants one call, or raises: there is no other answer.
+
+        With `approval_required`, for a cost nobody can estimate, `amount` is its cap and it
+        needs an approval of its own even if it fits (E09-REQ-06.1).
+        """
         value = spend.as_amount(amount)
         if value is None or value <= 0:
             raise _invalid("amount")
@@ -112,7 +117,9 @@ class Gate:
             now = self._now()
             book = _clean(ledger, now)
             _require_new(book, request_id)
-            reason = _over(ledger, book, provider, unit, value, now)
+            reason: str | None = "cost_unknown"
+            if not approval_required:
+                reason = _over(ledger, book, provider, unit, value, now)
             quote_id = None
             if reason is not None:
                 quote_id = _approved(book, provider, unit, value, subject_id, now)
@@ -204,6 +211,7 @@ class Gate:
             "no_budget": "no hay un tope confirmado",
             "daily": "no cabe en el tope de hoy",
             "monthly": "no cabe en el tope de este mes",
+            "cost_unknown": "no se puede estimar su coste y ese tope necesita un sí",
         }[reason]
         raise CommandError(
             BUDGET_REQUIRED,
@@ -227,12 +235,14 @@ class Gate:
         unit: str,
         amount: float | Decimal,
     ) -> None:
-        """What the paid adapter calls right before sending (INV-5.3, INV-5.4).
+        """What is called right before a paid request is sent (INV-5.3, INV-5.4).
 
         Returns only for a grant of that very project, service and amount, whose reservation in
         the ledger of this machine says the same, is of today, is still approved and was never
         used. The `used` line is on disk before it returns.
         """
+        if not isinstance(grant, BudgetGrant):
+            raise _grant_rejected("no hay concesión")
         asked = (project_id, provider, unit, spend.as_amount(amount))
         mismatch = asked != (grant.project_id, grant.provider, grant.unit, grant.amount)
         # The ledger of the grant: what it says of its use comes before any other answer.
@@ -413,15 +423,11 @@ class Gate:
         for provider, unit in sorted(services):
             used = spend.usage(book, provider, unit, now)
             cap = budgets.get((provider, unit))
-            daily, monthly = (cap.daily, cap.monthly) if cap else (Decimal(0), Decimal(0))
-            month_left = Decimal(0) if closed else max(monthly - used.month.used, Decimal(0))
-            day_left = Decimal(0) if closed else max(daily - used.day.used, Decimal(0))
-            day_left = min(day_left, month_left)
+            day_left, month_left, periods = _left(used, cap, closed)
             item = {
                 "provider": provider,
                 "unit": unit,
-                "day": _period(used.day, daily, day_left),
-                "month": _period(used.month, monthly, month_left),
+                **periods,
                 "assumed": spend.plain(used.assumed),
                 "overrun": spend.plain(used.overrun),
                 "stale_reservations": used.stale,
@@ -465,6 +471,25 @@ class Gate:
             lines.insert(0, f"{_REASONS[blocked]}: no se puede gastar.")
         text = "\n".join(lines) or "No hay topes ni gasto."
         return CommandResult(data=data, text=text, warnings=tuple(warnings))
+
+    def balance(
+        self, project_id: str, provider: str, unit: str, amount: Decimal | None = None
+    ) -> tuple[dict[str, Any], str | None]:
+        """What is left of a service today and this month, and why `amount` would not go
+        through now. Writes nothing."""
+        with self.ledgers(project_id, False) as ledger:
+            now = self._now()
+            book = spend.open_book(*ledger.read(), now)
+            blocked = ledger.blocked()
+            cap = ledger.budgets.get((provider, unit))
+        used = spend.usage(book, provider, unit, now)
+        periods = _left(used, cap, blocked is not None or bool(book.problems))[2]
+        data = {"provider": provider, "unit": unit, **periods, "blocked": blocked}
+        reason = blocked or ("ledger_unreadable" if book.problems else None)
+        if reason is None and amount is not None:
+            daily, monthly = (cap.daily, cap.monthly) if cap else (Decimal(0), Decimal(0))
+            reason = spend.over_cap(used, daily, monthly, amount)
+        return data, reason
 
     def _now(self) -> datetime:
         now = self.now()
@@ -620,6 +645,21 @@ def _approved(
         if fits and spend.quote_state(book, key, now) == QuoteState.APPROVED:
             return key
     return None
+
+
+def _left(
+    used: spend.Usage, cap: Cap | None, closed: bool
+) -> tuple[Decimal, Decimal, dict[str, dict[str, int | float]]]:
+    """What is left today and this month, and both periods; nothing if `closed`."""
+    daily, monthly = (cap.daily, cap.monthly) if cap else (Decimal(0), Decimal(0))
+    month_left = Decimal(0) if closed else max(monthly - used.month.used, Decimal(0))
+    day_left = Decimal(0) if closed else max(daily - used.day.used, Decimal(0))
+    day_left = min(day_left, month_left)
+    periods = {
+        "day": _period(used.day, daily, day_left),
+        "month": _period(used.month, monthly, month_left),
+    }
+    return day_left, month_left, periods
 
 
 def _period(period: spend.Period, cap: Decimal, left: Decimal) -> dict[str, int | float]:

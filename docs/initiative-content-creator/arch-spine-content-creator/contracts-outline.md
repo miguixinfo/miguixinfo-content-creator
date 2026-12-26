@@ -892,6 +892,15 @@ de un MCP no va aquí: va en `guard.json`. `mcc integrations list` devuelve `dat
 `available`, `reasons[]` (`credential_missing`, `wrong_host`) y `credential_status` (`present`, `missing`, `unknown`,
 `not_needed`); cada carpeta que deja fuera es un aviso `INTEGRATION_SKIPPED` con su ruta.
 
+Historia 9.4, primera parte (pendiente del arquitecto). `mcc integrations generate <id> --project <p> --capability <c>
+--model <m> --prompt-file <f> [--param clave=valor]… [--max-cost <n>]` solo planea: no hay `--execute` todavía.
+`data` lleva `changed: false`, `integration`, `capability`, `model`, `request_sha256` y `plan`: `estimated` (o `null`),
+`unit`, `max_cost`, `priced_on`, `fits`, `reason` (`no_budget`, `daily`, `monthly`, `over_max_cost`, `ledger_unreadable`
+o la causa del bloqueo), `approval_required` y `budget` (`provider`, `unit`, `day`, `month`, `blocked`). Códigos:
+`COST_CAP_REQUIRED` (6), `INTEGRATION_NOT_FOUND` (4) e `INTEGRATION_NOT_RUNNABLE` (7); aviso `PRICE_STALE`.
+`voice take` añade el mismo `budget` a `data.plan`. El `adapter.py` implementa `MediaGenerator`
+(`mcc.integrations.api`); por ahora solo `estimate`, sin red.
+
 Resultado común de generación: `path`, `sha256`, `provider`, `model`, `prompt`, `seed`, `cost`, `license`,
 `created_at`.
 

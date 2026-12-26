@@ -156,6 +156,8 @@ def test_without_execute_it_says_the_cost_and_writes_nothing(
     data = document["data"]
     assert data["changed"] is False and data["spent_credits"] == 0
     assert (data["audio"], data["timings"]) == (None, None)
+    # The balance has its own test.
+    del data["plan"]["budget"]
     assert data["plan"] == {
         "takes": [
             {"index": 0, "characters": 16, "cached": False, "credits": 16},
@@ -970,3 +972,21 @@ def test_the_plan_of_an_imported_video_says_why_it_counts_one_take(
     document = machine.ok(*take(video_id))
 
     assert document["data"]["plan"]["max_takes_reason"] == "imported_video"
+
+
+def test_the_plan_carries_what_is_left_to_spend(machine: Machine, serve: Serve) -> None:
+    """Story 9.4, E09-REQ-05.2."""
+    fake = serve()
+    video_id, _ = new(machine)
+    budget(machine)
+    before = tree(machine.store)
+
+    balance = machine.ok(*take(video_id))["data"]["plan"]["budget"]
+
+    assert (balance["provider"], balance["unit"], balance["blocked"]) == (
+        "elevenlabs",
+        "credits",
+        None,
+    )
+    assert (balance["day"]["remaining"], balance["month"]["remaining"]) == (1000, 15000)
+    assert tree(machine.store) == before and fake.requests == []

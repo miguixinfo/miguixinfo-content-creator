@@ -142,6 +142,8 @@ class TakeVoice:
     timings_bytes: Callable[[Timings], bytes]
     reviewers: Reviewers
     review_bytes: Callable[[Review], bytes]
+    # What is left to spend on the voice in a project; writes nothing.
+    balance: Callable[[str], dict[str, Any]]
 
     def take(self, order: TakeOrder) -> CommandResult:
         folder = self.locate(order.project_id, order.video_id, order.execute)
@@ -181,6 +183,7 @@ class TakeVoice:
             name for asked in takes for name, r in asked if cache.read(name, r.text) is not None
         }
         plan = _plan(takes, stored)
+        plan["budget"] = self._balance(order)
         why = ""
         if reason is not None:
             plan["max_takes_reason"] = reason
@@ -195,6 +198,13 @@ class TakeVoice:
             f"mucho. Para hacerlo, `--execute`.{why}"
         )
         return CommandResult(data=data, text=text)
+
+    def _balance(self, order: TakeOrder) -> dict[str, Any] | None:
+        """None if it cannot be read: a plan, or a voice already stored, does not fail for it."""
+        try:
+            return self.balance(order.project_id)
+        except CommandError:
+            return None
 
     def _execute(self, order: TakeOrder, folder: str) -> CommandResult:
         # Again with the turn: it may have been closed while waiting for it.
@@ -213,6 +223,8 @@ class TakeVoice:
         except CommandError as error:
             raise _nothing_paid(error) from error
         plan = _plan(takes, set(voices))
+        # As it was before this order asked for anything.
+        plan["budget"] = self._balance(order)
         if reason is not None:
             plan["max_takes_reason"] = reason
         run = _Run()
