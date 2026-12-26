@@ -61,6 +61,7 @@ def integrations_app(
 
     @app.command("generate")
     def generate_command(
+        context: typer.Context,
         integration_id: Annotated[str, typer.Argument(help="Carpeta de `integrations/`.")],
         project: ProjectId,
         capability: Annotated[str, typer.Option("--capability", help="Operación declarada.")],
@@ -73,11 +74,26 @@ def integrations_app(
             float | None,
             typer.Option("--max-cost", help="Lo máximo que puede costar, en su unidad."),
         ] = None,
+        again: Annotated[
+            bool, typer.Option("--again", help="Pedir otra vez lo ya pedido, pagando.")
+        ] = False,
+        execute: Annotated[bool, typer.Option("--execute", help="Pide y paga.")] = False,
     ) -> CommandResult:
-        """Cuánto costaría y cuánto queda del presupuesto. No pide nada ni escribe."""
+        """Cuánto costaría y cuánto queda del presupuesto; con `--execute`, lo pide una vez."""
+        request_id = context.find_root().obj
+        assert isinstance(request_id, str)
         return generate(
             PlanOrder(
-                project, integration_id, capability, model, prompt_file, param or [], max_cost
+                project,
+                integration_id,
+                capability,
+                model,
+                prompt_file,
+                param or [],
+                max_cost,
+                execute,
+                again,
+                request_id,
             )
         )
 

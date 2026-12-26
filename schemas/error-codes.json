@@ -261,6 +261,12 @@
     },
     "RESOLVE_REFUSED": {
       "exit_code": 5
+    },
+    "GENERATION_FAILED": {
+      "exit_code": 8
+    },
+    "GENERATION_UNKNOWN": {
+      "exit_code": 9
     }
   }
 }

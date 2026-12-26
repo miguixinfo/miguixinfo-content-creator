@@ -498,6 +498,15 @@ def shared_folder(project_id: str, name: str, *, writes: bool) -> str:
     return str(Path(manifests.root().path("shared")) / name)
 
 
+def generated_folder(project_id: str, *, writes: bool) -> TextStore:
+    """`library/generated/` of the project, where its paid jobs are (INV-13); an archived
+    project takes no writing."""
+    library = footage_library(project_id, writes=writes)
+    _, settings = _projects().open_project(project_id, writes)
+    locks = FileLocks(_value(settings[STATE_DIR]))
+    return TextFolder(Path(library) / "generated", locks)
+
+
 def video_commands(proofs: Proofs) -> typer.Typer:
     """The proofs come from the modules that know what a script, a composition and a render
     are."""

@@ -7,7 +7,15 @@ from typing import Any
 
 import yaml
 
-from mcc.integrations.api import Estimate, GenerationRequest, MediaGenerator
+from mcc.integrations.api import (
+    Answer,
+    Estimate,
+    GenerationRequest,
+    MediaGenerator,
+    OutboundRequest,
+    ProxyInjected,
+    Secret,
+)
 
 SERVICE = "inventado"
 # 0.10 a second, price read on 2026-12-01. `estimate: unknown` in the declaration wins.
@@ -15,13 +23,31 @@ ADAPTER = """
 from datetime import date
 from decimal import Decimal
 
-from mcc.integrations.api import Estimate
+import json
+
+from mcc.integrations.api import Estimate, OutboundRequest, Secret
+
+URL = "https://api.inventado.test/v1/videos"
 
 
 class Invented:
     def estimate(self, request):
         seconds = Decimal(request.params.get("seconds", "5"))
         return Estimate(seconds * Decimal("0.10"), date(2026, 12, 1))
+
+    def submit(self, request, credential):
+        headers = {"content-type": "application/json"}
+        if isinstance(credential, Secret):
+            headers["x-api-key"] = credential.reveal()
+        body = {"model": request.model, "prompt": request.prompt} | dict(request.params)
+        return OutboundRequest("POST", URL, headers, json.dumps(body).encode())
+
+    def submitted(self, answer):
+        return json.loads(answer.body)["id"]
+
+    def charged(self, answer):
+        cost = json.loads(answer.body or b"{}").get("charged")
+        return None if cost is None else Decimal(str(cost))
 
 
 def create():
@@ -57,11 +83,36 @@ def install(repository: Path, code: str = ADAPTER, **changes: Any) -> Path:
     return folder
 
 
-def assert_estimates(generator: MediaGenerator, request: GenerationRequest) -> None:
-    """The contract of `estimate`: pure, the same answer twice, never a cost without its date."""
-    first = generator.estimate(request)
-    assert generator.estimate(request) == first
-    assert isinstance(first, Estimate)
-    if first.amount is not None:
-        assert isinstance(first.amount, Decimal) and first.amount >= 0
-        assert isinstance(first.priced_on, date)
+class GeneratorContract:
+    """The contract of `MediaGenerator`. A subclass gives `generator`, a `request` it takes
+    and the sites its folder declares."""
+
+    domains: tuple[str, ...]
+    request: GenerationRequest
+
+    def generator(self) -> MediaGenerator:
+        raise NotImplementedError
+
+    def assert_keeps_the_contract(self) -> None:
+        self.assert_estimates()
+        self.assert_builds_a_declared_request()
+
+    def assert_estimates(self) -> None:
+        """Pure, the same answer twice, never a cost without its date."""
+        first = self.generator().estimate(self.request)
+        assert self.generator().estimate(self.request) == first
+        assert isinstance(first, Estimate)
+        if first.amount is not None:
+            assert isinstance(first.amount, Decimal) and first.amount >= 0
+            assert isinstance(first.priced_on, date)
+
+    def assert_builds_a_declared_request(self) -> None:
+        """To a declared site, and with no header of its own when the proxy puts it."""
+        secret = "clave-de-prueba"
+        for credential in (Secret(secret), ProxyInjected("REF")):
+            built = self.generator().submit(self.request, credential)
+            assert isinstance(built, OutboundRequest)
+            assert built.url.split("/")[2] in self.domains and built.url.startswith("https://")
+            assert secret not in built.url and secret.encode() not in built.body
+        assert not any(secret in value for value in built.headers.values())
+        assert self.generator().charged(Answer(422, {}, b"{}")) is None

@@ -80,6 +80,28 @@ class BudgetGrant:
 
 
 @dataclass(frozen=True)
+class Hold:
+    """A reservation as the ledger tells it: what was held, and what became of it."""
+
+    provider: str
+    unit: str
+    amount: Decimal
+    subject_id: str
+    request_id: str
+    # A `used` line: the request may have left.
+    used: bool
+    # `settled`, `released`, or None while open.
+    closed: str | None
+    # What counts against the caps.
+    counted: Decimal
+    assumed: bool
+
+    @property
+    def live(self) -> bool:
+        return self.closed != Kind.RELEASED
+
+
+@dataclass(frozen=True)
 class Gate:
     ledgers: Ledgers
     now: Callable[[], datetime]
@@ -289,6 +311,37 @@ class Gate:
     def release(self, grant: BudgetGrant) -> None:
         """Only when it is known that the provider did not get the request or refused it."""
         self._finish(grant, Kind.RELEASED, grant.amount, False)
+
+    def host(self, project_id: str) -> str:
+        """The name of this machine in the ledger."""
+        with self.ledgers(project_id, True) as ledger:
+            assert ledger.host_id is not None  # opened to write
+            return ledger.host_id
+
+    def holds(self, project_id: str) -> list[Hold]:
+        """Every reservation of the project, oldest first. Writes nothing."""
+        with self.ledgers(project_id, False) as ledger:
+            book = spend.open_book(*ledger.read(), self._now())
+        holds = []
+        for key, entry in book.reservations.items():
+            close = book.closes.get(key)
+            counted = entry.amount if close is None else close.amount
+            if close is not None and close.kind == Kind.RELEASED:
+                counted = Decimal(0)
+            holds.append(
+                Hold(
+                    entry.provider,
+                    entry.unit,
+                    entry.amount,
+                    entry.subject_id or "",
+                    entry.request_id or "",
+                    key in book.uses,
+                    None if close is None else close.kind.value,
+                    counted,
+                    close is not None and close.assumed,
+                )
+            )
+        return holds
 
     def _finish(self, grant: BudgetGrant, kind: Kind, amount: Decimal, assumed: bool) -> None:
         counted = _UNCONFIRMED

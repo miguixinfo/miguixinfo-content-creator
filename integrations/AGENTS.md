@@ -8,7 +8,9 @@ Cada servicio externo es una carpeta `integrations/<id>/`; `mcc integrations lis
   carpeta y el del servicio en los topes y en el libro de gasto. Copia la de [ElevenLabs](elevenlabs/integration.yaml).
 - Si el servicio necesita código propio, `adapter.py`, y sus tests (`test_*.py`).
 - Un generador de pago implementa `MediaGenerator` de `mcc.integrations.api`: `estimate` sin red ni ficheros, por exceso
-  y con la fecha en que se leyó el precio. Nunca abre conexiones: el envío es del núcleo.
+  y con la fecha en que se leyó el precio; `submit` arma la petición de pago, `submitted` saca el número de la respuesta
+  y `charged` dice lo que un rechazo cobró (o `None`). Nunca abre conexiones: el envío es del núcleo. Su test de
+  contrato es una subclase de `GeneratorContract` (`tests/support/generation.py`).
 
 ## Qué no va
 

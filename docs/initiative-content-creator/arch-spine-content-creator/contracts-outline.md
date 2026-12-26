@@ -901,14 +901,22 @@ con `HOST_UNREACHABLE` (7), con el mismo `data` y con `details.blocked[]`, `deta
 que no se puede usar, `INTEGRATION_INVALID` (3), con `details.path` y `details.reason`.
 
 Historia 9.4, primera parte (pendiente del arquitecto). `mcc integrations generate <id> --project <p> --capability <c>
---model <m> --prompt-file <f> [--param clave=valor]… [--max-cost <n>]` solo planea: no hay `--execute` todavía.
+--model <m> --prompt-file <f> [--param clave=valor]… [--max-cost <n>]` solo planea.
 `data` lleva `changed: false`, `integration`, `capability`, `model`, `request_sha256` y `plan`: `estimated` (o `null`),
-`unit`, `max_cost`, `priced_on`, `fits`, `reason` (`no_budget`, `daily`, `monthly`, `over_max_cost`, `ledger_unreadable`
+`unit`, `max_cost`, `reserve`, `priced_on`, `fits`, `reason` (`no_budget`, `daily`, `monthly`, `over_max_cost`, `ledger_unreadable`
 o la causa del bloqueo), `reasons[]`, `approval_required` y `budget` (`provider`, `unit`, `day`, `month`, `blocked`;
 `null` si el libro no se puede leer, con el aviso `LEDGER_UNREADABLE`). Códigos:
 `COST_CAP_REQUIRED` (6), `INTEGRATION_NOT_FOUND` (4) e `INTEGRATION_NOT_RUNNABLE` (7); aviso `PRICE_STALE`.
 `voice take` añade el mismo `budget` a `data.plan`. El `adapter.py` implementa `MediaGenerator`
-(`mcc.integrations.api`); por ahora solo `estimate`, sin red.
+(`mcc.integrations.api`): `estimate`, `submit`, `submitted` y `charged`, todos sin red.
+
+Con `--execute [--again]` (historia 9.4, segunda parte) pide una vez. El trabajo queda en
+`projects/<p>/library/generated/<job_id>/job.json` (`schemas/generation-job.schema.json`). `data`: `changed` y `job`
+(`job.json` sin `prompt`, `params` ni `revision`, con `spend`: `state` `open`, `settled`, `released`, `none` o
+`unconfirmed`, `counted`, `assumed` y `unit`, leídos del libro). `generation.submitted`, `generation.failed` y
+`generation.unknown` llevan el `job_id` y `reason: sha256:<huella>`. Códigos: `GENERATION_UNKNOWN` (9),
+`GENERATION_FAILED` (8), `AUTH_REJECTED` y `PROVIDER_UNAVAILABLE` (8), `ALREADY_EXISTS` (5); aviso `JOB_UNREADABLE`.
+Todavía no hay `resume`, `jobs` ni `--wait`.
 
 Resultado común de generación: `path`, `sha256`, `provider`, `model`, `prompt`, `seed`, `cost`, `license`,
 `created_at`.

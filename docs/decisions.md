@@ -581,6 +581,36 @@ posteriores están en
   - El límite total de un intercambio (`SocketDeadline`) pasa de `mcc.voice` a `mcc.shared` para que lo usen los dos
     envíos. La voz no cambia.
 
+- 2026-12-26 — Historia 9.4, segunda parte, primer trozo: `generate --execute` y `job.json` (**pendiente de la PO**;
+  puerto y formato, del arquitecto).
+  - **Corte.** Entra pedir una vez y anotar lo que pudo gastarse. **Quedan para una tercera PR:** consultar el estado,
+    `resume`, `jobs`, `--wait` y el cierre por `reservation_id` (E09-REQ-08.3, 08.7 y 08.9). Hasta entonces un trabajo
+    `submitted` deja su reserva abierta: cuenta contra el tope y, a las 24 horas, como gastada.
+  - **Para la PO: cuánto se reserva.** El tope de `--max-cost` si se da, y si no la estimación; nunca menos que la
+    estimación. Si la estimación pasa de `--max-cost` no se pide (`COST_CAP_REQUIRED`). El plan lo dice en
+    `plan.reserve`.
+  - **Para la PO:** el saldo y «ya pedido» son por proyecto. La misma petición en dos proyectos se paga dos veces,
+    aunque compartan cuenta del proveedor.
+  - **Una vez.** La huella manda: un trabajo de esa huella, o una reserva de ella con línea `used` sin liberar, impide
+    pagar otra sin `--again`. No lo impiden un `prepared` (no envió nada) ni uno cuya reserva se liberó (no se cobró,
+    y un `retryable: true` se puede repetir). El libro manda sobre `job.json`: `request_id` de la reserva es el `job_id`
+    y sus cifras no se leen del trabajo. Si el libro la tiene y el trabajo no se lee, `ALREADY_EXISTS`.
+  - Dos órdenes iguales a la vez en una máquina se turnan; la que tiene que esperar devuelve el trabajo de la otra,
+    también con `--again`. Entre máquinas sigue el límite conocido de la historia.
+  - **Qué libera.** Sin conexión, sitio no declarado y 400, 401, 402, 403, 404, 413, 422 o 429 sin coste
+    (`AUTH_REJECTED` para 401 y 403; `PROVIDER_UNAVAILABLE` para 429 y sin conexión, los únicos `retryable`;
+    `GENERATION_FAILED` el resto). Cualquier otra respuesta, o una aceptación sin número legible, es
+    `GENERATION_UNKNOWN` y la reserva queda **abierta** (no se liquida: cuenta igual).
+  - Un proceso que muere entre reservar y escribir `submitting` deja el trabajo `prepared`: se puede volver a pedir,
+    con otro trabajo, y su reserva **sigue contando** hasta que la tercera parte la libere.
+  - **Para el arquitecto, el puerto:** el adaptador no recibe la concesión ni envía: `submit(request, credential)`
+    arma la petición, `submitted(answer)` da el número y `charged(answer)` lo que un rechazo cobró. Recibe la primera
+    credencial declarada. Su contrato es la clase `GeneratorContract` de `tests/support/generation.py`, para que la
+    comprobación de la historia 9.3 («un test `…Contract` por carpeta») valga para un generador.
+  - El trabajo guarda el texto y los parámetros (ya rechazados si parecen credenciales) y nunca cabeceras ni
+    respuestas. Del proveedor solo el número, con letras, cifras y `._:-`. Los eventos llevan `reason: sha256:<huella>`.
+  - `--execute` no mira `hosts` ni si la integración está activada (historia 9.5). Aviso nuevo: `JOB_UNREADABLE`.
+
 ## Resultados de spikes
 
 Cada spike añade aquí su fecha, lo que se probó, el resultado y la decisión que sale de él.

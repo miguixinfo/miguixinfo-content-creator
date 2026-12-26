@@ -1,6 +1,6 @@
 """Story 9.4, first part: what an operation would cost and what is left, before asking.
 
-The service is invented and nothing is ever sent: there is no `--execute` yet.
+The service is invented and nothing is sent: asking with `--execute` is in `test_generate_execute`.
 """
 
 import importlib.util
@@ -179,7 +179,6 @@ def test_a_request_with_a_credential_is_refused_without_repeating_it(
         (("--param", "seconds=1", "--param", "seconds=2"), "USAGE_ERROR", 2),
         (("--capability", "image.generate"), "MANIFEST_INVALID", 3),
         (("--prompt-file", "no-existe.txt"), "MANIFEST_INVALID", 3),
-        (("--execute",), "USAGE_ERROR", 2),
     ],
 )
 def test_a_request_that_makes_no_sense_is_refused(
@@ -241,9 +240,15 @@ def test_the_invented_adapter_keeps_the_contract(machine: Machine, repo: Path) -
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    request = GenerationRequest("inventado", "video.generate", "corto", "Un faro.", {})
 
-    generation.assert_estimates(module.create(), request)
+    class Contract(generation.GeneratorContract):
+        domains = ("api.inventado.test",)
+        request = GenerationRequest("inventado", "video.generate", "corto", "Un faro.", {})
+
+        def generator(self) -> Any:
+            return module.create()
+
+    Contract().assert_keeps_the_contract()
     assert wiring  # the adapter only needs the public facade
 
 
