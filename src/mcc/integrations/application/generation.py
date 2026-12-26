@@ -1,5 +1,5 @@
 """`mcc integrations generate` without `--execute` (E09-REQ-05 and 06): what it would cost and
-what is left. Nothing is sent or written, and no credential is looked at."""
+what is left. Nothing is sent or written, and no credential is looked at. With it, see `jobs`."""
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -10,8 +10,15 @@ from typing import Any, Final, Protocol
 from mcc.integrations.application.gate import BLOCK_REASONS, LEDGER_UNREADABLE
 from mcc.integrations.application.registry import DeclarationFolders
 from mcc.integrations.domain import spend
+from mcc.integrations.domain.credentials import Credential
 from mcc.integrations.domain.declaration import Declaration
-from mcc.integrations.domain.generation import Estimate, GenerationRequest, price_is_old
+from mcc.integrations.domain.generation import (
+    Answer,
+    Estimate,
+    GenerationRequest,
+    OutboundRequest,
+    price_is_old,
+)
 from mcc.shared.api import (
     COST_CAP_REQUIRED,
     INTEGRATION_NOT_FOUND,
@@ -33,10 +40,25 @@ MAX_VALUE: Final = 500
 
 
 class MediaGenerator(Protocol):
-    """The port of a generation service, implemented by its `adapter.py`."""
+    """The port of a generation service, implemented by its `adapter.py`.
+
+    Every method is pure: it builds a request or understands an answer, and the core sends.
+    """
 
     def estimate(self, request: GenerationRequest) -> Estimate:
         """Pure: no network and no files."""
+        ...
+
+    def submit(self, request: GenerationRequest, credential: Credential) -> OutboundRequest:
+        """The paid request; the core sends it once, against a grant."""
+        ...
+
+    def submitted(self, answer: Answer) -> str:
+        """The number the provider gave an accepted request; raises if it gave none."""
+        ...
+
+    def charged(self, answer: Answer) -> Decimal | None:
+        """What a refusal says it cost all the same; None if it says nothing."""
         ...
 
 
@@ -50,6 +72,35 @@ class PlanOrder:
     # Each as `key=value`.
     params: Sequence[str]
     max_cost: float | None
+    execute: bool = False
+    again: bool = False
+    # The one of this run, for the history of the project.
+    request_id: str = ""
+
+
+@dataclass(frozen=True)
+class Prepared:
+    """An order that makes sense, before anything is looked at of the money."""
+
+    declaration: Declaration
+    generator: MediaGenerator
+    request: GenerationRequest
+    # None when nobody can tell before asking.
+    estimated: Decimal | None
+    priced_on: date | None
+    max_cost: Decimal | None
+    unit: str
+
+    @property
+    def amount(self) -> Decimal | None:
+        """What is reserved: the cap when one is given, and never less than the estimate."""
+        given = [v for v in (self.estimated, self.max_cost) if v is not None]
+        return max(given) if given else None
+
+    @property
+    def over_max_cost(self) -> bool:
+        over = self.estimated is not None and self.max_cost is not None
+        return over and self.estimated > self.max_cost  # type: ignore[operator]
 
 
 @dataclass(frozen=True)
@@ -61,12 +112,12 @@ class Planner:
     balance: Callable[[str, str, str, Decimal | None], tuple[dict[str, Any] | None, str | None]]
     today: Callable[[], date]
 
-    def plan(self, order: PlanOrder) -> CommandResult:
-        declaration = self._declaration(order.integration_id)
+    def prepare(self, order: PlanOrder) -> Prepared:
+        declaration = self.declaration(order.integration_id)
         declared = declaration.declared
         cost = declared["cost"]
         if declared["kind"] != "generation" or cost["kind"] != "metered":
-            raise _not_runnable("no es un servicio de generación de pago")
+            raise not_runnable("no es un servicio de generación de pago")
         if order.capability not in declared["capabilities"]:
             raise _invalid("capability", "El servicio no declara esa operación.")
         max_cost = None
@@ -75,17 +126,23 @@ class Planner:
             if max_cost is None or max_cost <= 0:
                 raise _invalid("max_cost", "El tope debe ser una cantidad mayor que cero.")
         request = self._request(order)
-        estimate = self._estimate(declaration, request)
-        amount = estimate.amount
-        if cost["estimate"] == "unknown":
-            amount = None
-        unit = cost["unit"]
-        asked = max_cost if amount is None else amount
+        generator = self.load(declaration)
+        estimate = self._estimate(generator, request)
+        amount = None if cost["estimate"] == "unknown" else estimate.amount
+        return Prepared(
+            declaration, generator, request, amount, estimate.priced_on, max_cost, cost["unit"]
+        )
+
+    def plan(self, order: PlanOrder) -> CommandResult:
+        prepared = self.prepare(order)
+        request, max_cost, unit = prepared.request, prepared.max_cost, prepared.unit
+        amount, asked = prepared.estimated, prepared.amount
         balance, reason = self.balance(order.project_id, order.integration_id, unit, asked)
         plan: dict[str, Any] = {
             "estimated": None if amount is None else spend.plain(amount),
             "unit": unit,
             "max_cost": None if max_cost is None else spend.plain(max_cost),
+            "reserve": None if asked is None else spend.plain(asked),
             "priced_on": None,
             "budget": balance,
         }
@@ -124,19 +181,12 @@ class Planner:
                 ),
             )
         reasons = [] if reason is None else [reason]
-        if amount is not None and max_cost is not None and amount > max_cost:
+        if prepared.over_max_cost:
             reasons.append("over_max_cost")
         if amount is not None:
-            assert estimate.priced_on is not None  # checked in `_estimate`
-            plan["priced_on"] = estimate.priced_on.isoformat()
-            if price_is_old(estimate.priced_on, self.today()):
-                warnings.append(
-                    WarningInfo(
-                        PRICE_STALE,
-                        f"El precio de «{order.integration_id}» se leyó el "
-                        f"{estimate.priced_on.isoformat()}: compruébalo antes de gastar.",
-                    )
-                )
+            assert prepared.priced_on is not None  # checked in `_estimate`
+            plan["priced_on"] = prepared.priced_on.isoformat()
+        warnings += self.price_warnings(prepared)
         plan["fits"] = not reasons
         plan["reason"] = reasons[0] if reasons else None
         plan["reasons"] = reasons
@@ -147,6 +197,8 @@ class Planner:
             if amount is None
             else f"Coste estimado {spend.plain(amount)} {unit} (precio del {plan['priced_on']})."
         )
+        if amount is not None and asked != amount:
+            cost_text += f" Se reservaría el tope, {spend.plain(asked)} {unit}."
         fits_text = "Cabe."
         if reasons:
             fits_text = f"No cabe: {'; '.join(_why(r, plan, unit) for r in reasons)}."
@@ -156,7 +208,20 @@ class Planner:
         text = f"{cost_text} {fits_text} {approval_text} {_left(balance)} No se ha pedido nada."
         return CommandResult(data=data, text=text, warnings=tuple(warnings))
 
-    def _declaration(self, integration_id: str) -> Declaration:
+    def price_warnings(self, prepared: Prepared) -> list[WarningInfo]:
+        """E09-REQ-05.3, for the plan and for the order that pays."""
+        priced_on = prepared.priced_on
+        if prepared.estimated is None or priced_on is None:
+            return []
+        if not price_is_old(priced_on, self.today()):
+            return []
+        message = (
+            f"El precio de «{prepared.request.integration}» se leyó el "
+            f"{priced_on.isoformat()}: compruébalo antes de gastar."
+        )
+        return [WarningInfo(PRICE_STALE, message)]
+
+    def declaration(self, integration_id: str) -> Declaration:
         for declaration in self.folders.read()[0]:
             if declaration.declared["id"] == integration_id:
                 return declaration
@@ -190,22 +255,21 @@ class Planner:
             )
         return GenerationRequest(order.integration_id, order.capability, model, prompt, params)
 
-    def _estimate(self, declaration: Declaration, request: GenerationRequest) -> Estimate:
-        generator = self.load(declaration)
+    def _estimate(self, generator: MediaGenerator, request: GenerationRequest) -> Estimate:
         try:
             estimate = generator.estimate(request)
             amount, priced_on = estimate.amount, estimate.priced_on
         except Exception:
             # What it says is not repeated: it could echo the request.
-            raise _not_runnable("su adaptador no sabe estimar esta petición") from None
+            raise not_runnable("su adaptador no sabe estimar esta petición") from None
         if amount is None:
             return Estimate(None)
         value = spend.as_amount(amount) if isinstance(amount, Decimal) else None
         if value is None or value <= 0 or type(priced_on) is not date:
-            raise _not_runnable("su estimación no es una cantidad con la fecha de su precio")
+            raise not_runnable("su estimación no es una cantidad con la fecha de su precio")
         # A date still to come would never grow old.
         if priced_on > self.today():
-            raise _not_runnable("la fecha de su precio es posterior a hoy")
+            raise not_runnable("la fecha de su precio es posterior a hoy")
         return Estimate(value, priced_on)
 
 
@@ -233,7 +297,7 @@ def _secret(value: str) -> bool:
     return looks_secret(value) or has_secret_prefix(value)
 
 
-def _not_runnable(why: str) -> CommandError:
+def not_runnable(why: str) -> CommandError:
     return CommandError(
         INTEGRATION_NOT_RUNNABLE,
         f"Esa integración no se puede usar: {why}.",

@@ -14,22 +14,31 @@ import typer
 from mcc.integrations.adapters.inbound.commands import budget_app, integrations_app
 from mcc.integrations.adapters.outbound.declarations import IntegrationFolders, integration_schema
 from mcc.integrations.adapters.outbound.generators import load_generator, read_prompt
+from mcc.integrations.adapters.outbound.job_file import job_bytes, job_schema, read_job
 from mcc.integrations.adapters.outbound.keychain import read_keychain
 from mcc.integrations.adapters.outbound.ledger import project_ledger, spend_schema
-from mcc.integrations.adapters.outbound.paid_http import send
+from mcc.integrations.adapters.outbound.paid_http import SendFailed, send
 from mcc.integrations.adapters.outbound.prober import HttpProber
 from mcc.integrations.adapters.outbound.review import IntegrationReview
 from mcc.integrations.application.credentials import CredentialResolver
 from mcc.integrations.application.diagnosis import HostProber, diagnose_integration
 from mcc.integrations.application.gate import BudgetGrant, Gate
 from mcc.integrations.application.generation import Planner, PlanOrder
+from mcc.integrations.application.jobs import JobCodec, Jobs, Refused
 from mcc.integrations.application.registry import list_integrations
 from mcc.integrations.application.validation import validate_integrations
 from mcc.integrations.domain import spend
 from mcc.integrations.domain.credentials import Credential
 from mcc.integrations.domain.generation import Answer, OutboundRequest
 from mcc.shared.api import Actor, CommandResult, SchemaDocument, WarningInfo
-from mcc.workspace.api import configured_store, credentials_mode, host_role, note_change
+from mcc.workspace.api import (
+    configured_store,
+    credentials_mode,
+    generated_folder,
+    host_role,
+    note_change,
+    store_lock,
+)
 
 _ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
@@ -93,6 +102,15 @@ def send_paid(
     return send(request, domains, use, _transport())
 
 
+def _send_job(grant: BudgetGrant, request: OutboundRequest, domains: Sequence[str]) -> Answer:
+    try:
+        return send_paid(
+            grant, grant.project_id, grant.provider, grant.unit, grant.amount, request, domains
+        )
+    except SendFailed as failure:
+        raise Refused(failure.error, sent=failure.sent) from None
+
+
 def use_grant(
     grant: BudgetGrant, project_id: str, provider: str, unit: str, amount: float | Decimal
 ) -> None:
@@ -127,16 +145,32 @@ def integration_commands(repository: Callable[[], Path]) -> typer.Typer:
     def validate() -> CommandResult:
         return validate_integrations(IntegrationReview(repository(), configured_store))
 
-    def generate(order: PlanOrder) -> CommandResult:
+    def planner() -> Planner:
         root = repository()
-        planner = Planner(
+        return Planner(
             IntegrationFolders(root, configured_store),
             lambda declaration: load_generator(root, declaration),
             read_prompt,
             _gate().balance,
             lambda: _now().astimezone(spend.MADRID).date(),
         )
-        return planner.plan(order)
+
+    def jobs() -> Jobs:
+        return Jobs(
+            planner(),
+            _gate(),
+            lambda project, writes: generated_folder(project, writes=writes),
+            JobCodec(job_bytes, read_job),
+            lambda project, name, timeout: store_lock(project, name, timeout=timeout),
+            resolve_credential,
+            _send_job,
+            note_change,
+            _now,
+            _new_id,
+        )
+
+    def generate(order: PlanOrder) -> CommandResult:
+        return jobs().generate(order) if order.execute else planner().plan(order)
 
     return integrations_app(list_all, validate, generate)
 
@@ -166,4 +200,4 @@ def integration_diagnosis(
 
 
 def contract_documents() -> tuple[SchemaDocument, ...]:
-    return (spend_schema(), integration_schema())
+    return (spend_schema(), integration_schema(), job_schema())

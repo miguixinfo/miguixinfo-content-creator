@@ -17,6 +17,7 @@ EXIT_CONFLICT: Final = 5
 EXIT_UNAUTHORIZED: Final = 6
 EXIT_ENVIRONMENT: Final = 7
 EXIT_EXTERNAL: Final = 8
+EXIT_UNKNOWN: Final = 9
 
 EXIT_MEANINGS: Final[Mapping[int, str]] = {
     EXIT_OK: "Correcto, también cuando no había nada que hacer",
@@ -28,7 +29,7 @@ EXIT_MEANINGS: Final[Mapping[int, str]] = {
     EXIT_UNAUTHORIZED: "Falta autorización o presupuesto",
     EXIT_ENVIRONMENT: "Falta una herramienta o el sitio no es el adecuado",
     EXIT_EXTERNAL: "Falló un servicio externo",
-    9: "Resultado externo desconocido",
+    EXIT_UNKNOWN: "Resultado externo desconocido",
 }
 
 INTERNAL_ERROR: Final = "INTERNAL_ERROR"
@@ -91,6 +92,8 @@ COST_CAP_REQUIRED: Final = "COST_CAP_REQUIRED"
 INTEGRATION_NOT_RUNNABLE: Final = "INTEGRATION_NOT_RUNNABLE"
 AUTH_REJECTED: Final = "AUTH_REJECTED"
 PROVIDER_UNAVAILABLE: Final = "PROVIDER_UNAVAILABLE"
+GENERATION_FAILED: Final = "GENERATION_FAILED"
+GENERATION_UNKNOWN: Final = "GENERATION_UNKNOWN"
 SCRIPT_INVALID: Final = "SCRIPT_INVALID"
 SYNC_REMOTE_INVALID: Final = "SYNC_REMOTE_INVALID"
 SYNC_FILE_UNREADABLE: Final = "SYNC_FILE_UNREADABLE"
@@ -206,6 +209,8 @@ CATALOG: Final = (
     CatalogEntry(SYNC_VERIFY_FAILED, EXIT_EXTERNAL),
     CatalogEntry(SYNC_SECRET_FOUND, EXIT_INVALID),
     CatalogEntry(RESOLVE_REFUSED, EXIT_CONFLICT),
+    CatalogEntry(GENERATION_FAILED, EXIT_EXTERNAL),
+    CatalogEntry(GENERATION_UNKNOWN, EXIT_UNKNOWN),
 )
 
 

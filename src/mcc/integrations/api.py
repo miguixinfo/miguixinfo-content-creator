@@ -14,7 +14,12 @@ told none), or `release_grant` only if the provider did not get the request or r
 from mcc.integrations.application.gate import BudgetGrant
 from mcc.integrations.application.generation import MediaGenerator
 from mcc.integrations.domain.credentials import Credential, ProxyInjected, Secret, variable_of
-from mcc.integrations.domain.generation import Estimate, GenerationRequest, OutboundRequest
+from mcc.integrations.domain.generation import (
+    Answer,
+    Estimate,
+    GenerationRequest,
+    OutboundRequest,
+)
 from mcc.integrations.domain.spend import estimate_credits
 from mcc.integrations.wiring import (
     release_grant,
@@ -26,6 +31,7 @@ from mcc.integrations.wiring import (
 )
 
 __all__ = [
+    "Answer",
     "BudgetGrant",
     "Credential",
     "Estimate",
