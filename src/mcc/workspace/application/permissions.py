@@ -190,6 +190,25 @@ class Permissions:
         done = "desconectado de la nube" if off else "conectado a la nube"
         return self._change(order, decide, source, f"«{order.project_id}» queda {done}.")
 
+    def set_cleanup(self, order: Order, after_days: str) -> CommandResult:
+        """E06-REQ-10.3. Given as text, so that what is not a number is refused like 0."""
+        if not (after_days.isascii() and after_days.isdigit() and len(after_days) <= 6) or not (
+            days := int(after_days)
+        ):
+            raise CommandError(
+                MANIFEST_INVALID,
+                "El valor de `sync.cleanup_after_days` no sirve: son los días, 1 o más.",
+                "Repite la orden con `--after-days` y un número entero, como 30.",
+                details={"field": "sync.cleanup_after_days"},
+            )
+
+        def decide(manifests: Manifests, project: Document) -> rules.PermissionChange | None:
+            _require_not_archived(order.project_id, project)
+            return sync.set_cleanup(project, days, self.now())
+
+        text = f"«{order.project_id}» recomienda limpiar a los {days} días de publicar."
+        return self._change(order, decide, None, text)
+
     def publishing_approval(
         self, project_id: str, account_id: str, video_format: str | None = None
     ) -> rules.PublishingApproval:

@@ -13,7 +13,7 @@ from mcc.workspace.application.videos import require_not_archived
 from mcc.workspace.domain.config import CONTENT_ROOT, HOST_ID, HOST_ROLE, STATE_DIR, Setting
 from mcc.workspace.domain.permissions import ACCOUNT_FILE, ACCOUNTS
 from mcc.workspace.domain.project import PROJECT_FILE, STORE_FILE
-from mcc.workspace.domain.sync import is_sync_remote
+from mcc.workspace.domain.sync import CLEANUP_AFTER_DAYS, is_sync_remote
 from mcc.workspace.domain.video import VIDEO_FILE, VIDEOS
 
 
@@ -45,6 +45,8 @@ class SyncSettings:
     paused: bool
     # The identifier of this machine; None if it has never written anything.
     host_id: str | None
+    # Days after publishing from which a video is recommended to leave the cloud.
+    cleanup_after_days: int = CLEANUP_AFTER_DAYS
 
 
 @dataclass(frozen=True)
@@ -116,6 +118,7 @@ class Profiles:
             store,
             manifests.paused(),
             self._host_id(settings),
+            sync.get("cleanup_after_days", CLEANUP_AFTER_DAYS),
         )
 
     def new_site(self, project_id: str, remote: str) -> SyncSettings:

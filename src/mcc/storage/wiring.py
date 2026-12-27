@@ -26,7 +26,7 @@ from mcc.storage.adapters.inbound.sync_commands import sync_app
 from mcc.storage.adapters.outbound.base_models import sync_base_schema
 from mcc.storage.adapters.outbound.local_tree import LocalTree, ScratchTree
 from mcc.storage.adapters.outbound.rclone import RcloneCloud, RcloneTool
-from mcc.storage.application import report
+from mcc.storage.application import cleanup, report
 from mcc.storage.application.health import RcloneConfigCheck, RcloneVersionCheck, RemotesCheck
 from mcc.storage.application.pull import Hooks, PullOrder, cloud_manifest, pull
 from mcc.storage.application.push import Order, push
@@ -41,6 +41,7 @@ from mcc.storage.application.status import (
     missing_voices,
     project_parts,
 )
+from mcc.storage.domain.cleanup import Render
 from mcc.storage.domain.compare import Change
 from mcc.workspace.api import (
     ProjectChange,
@@ -57,6 +58,7 @@ from mcc.workspace.api import (
     scratch_folder,
     store_lock,
     sync_settings,
+    video_records,
 )
 
 # What `mcc` rewrites or adds to in place.
@@ -83,6 +85,29 @@ def _offset(cursor: str | None) -> int:
             "Usa el `next_cursor` de la página anterior.",
         )
     return int(cursor)
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _source_videos(project_id: str) -> tuple[list[cleanup.SourceVideo], list[WarningInfo]]:
+    """The videos of the project as `workspace` reads them, and what it could not read."""
+    records = video_records(project_id)
+    videos = [
+        cleanup.SourceVideo(
+            v.video_id,
+            v.folder,
+            v.title,
+            v.status,
+            tuple(Render(r.kind, r.version, r.path, r.sha256) for r in v.renders),
+            tuple(
+                cleanup.SourcePublication(p.file_stem, p.path, p.content) for p in v.publications
+            ),
+        )
+        for v in records.videos
+    ]
+    return videos, [WarningInfo(e.code, e.message) for e in records.failures]
 
 
 def sync_commands(
@@ -117,6 +142,42 @@ def sync_commands(
             notes.append(_PAUSE)
         result = report.report(looked, COMMON if common else project_id, offset, limit)
         return replace(result, warnings=tuple(notes))
+
+    def cleanup_command(project_id: str, cursor: str | None, limit: int) -> CommandResult:
+        offset = _offset(cursor)
+        settings = sync_settings(project_id)
+        days = settings.cleanup_after_days
+        if settings.remote is None:
+            return CommandResult(
+                data={
+                    "configured": False,
+                    "after_days": days,
+                    "summary": {"videos": 0, "bytes": 0},
+                    "recommended": [],
+                    "not_recommended": [],
+                    "next_cursor": None,
+                },
+                text=f"«{project_id}» no tiene nube: no hay nada que quitar.",
+            )
+        tool = RcloneTool(env)
+        cloud = RcloneCloud(tool, settings.remote)
+        cloud.check_type()
+        sources, unread = _source_videos(project_id)
+        videos, invalid = cleanup.videos_of(sources, publication)
+        looked = look(
+            project_parts(project_id),
+            project_id,
+            cloud=cloud,
+            local=LocalTree(settings.store),
+            remote=settings.remote,
+            include_raw=settings.include_raw,
+        )
+        verdicts = cleanup.recommend(
+            videos, looked, host_id=settings.host_id, now=_now(), after_days=days
+        )
+        result = cleanup.report(project_id, verdicts, days, offset, limit)
+        notes = [*_variable_notes(tool, settings.remote), *report.warnings(looked)]
+        return replace(result, warnings=(*notes, *unread, *invalid))
 
     def configured(project_id: str) -> tuple[SyncSettings, str]:
         settings = sync_settings(project_id)
@@ -294,7 +355,7 @@ def sync_commands(
             result = resolve(order, cloud, local, scratch, hooks)
         return replace(result, warnings=(*result.warnings, *_variable_notes(tool, remote)))
 
-    return sync_app(status, push_command, pull_command, resolve_command)
+    return sync_app(status, push_command, pull_command, resolve_command, cleanup_command)
 
 
 def _variable_notes(tool: RcloneTool, remote: str) -> list[WarningInfo]:

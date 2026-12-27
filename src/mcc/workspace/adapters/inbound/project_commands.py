@@ -28,6 +28,7 @@ def project_app(
     authorize: Callable[[Order, str, Mode | None, list[str], bool, str], CommandResult],
     set_budget: Callable[[Order, str, str, float, float, str], CommandResult],
     set_sync: Callable[[Order, str | None, bool, bool, str | None], CommandResult],
+    set_cleanup: Callable[[Order, str], CommandResult],
 ) -> typer.Typer:
     app = typer.Typer(rich_markup_mode=None, help="Proyectos del almacén.")
 
@@ -173,6 +174,21 @@ def project_app(
         """Conecta un proyecto con su copia en la nube, o lo desconecta."""
         order = Order(project_id, actor, _request_id(context), dry_run)
         return set_sync(order, remote, include_raw, off, source)
+
+    @app.command("set-cleanup")
+    def set_cleanup_command(
+        context: typer.Context,
+        project_id: ProjectId,
+        after_days: Annotated[
+            str,
+            typer.Option("--after-days", help="Días tras publicar, 1 o más (por defecto 14)."),
+        ],
+        actor: Author = Actor.AGENT,
+        dry_run: DryRun = False,
+    ) -> CommandResult:
+        """Cambia a los cuántos días se recomienda quitar de la nube un vídeo publicado."""
+        order = Order(project_id, actor, _request_id(context), dry_run)
+        return set_cleanup(order, after_days)
 
     return app
 

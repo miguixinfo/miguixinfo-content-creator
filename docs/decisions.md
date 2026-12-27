@@ -1695,6 +1695,17 @@ con vídeo dentro, y cómo se ve el blanco a 203 nits en la pantalla del Mac.
   - No hay transacción entre archivos: un fallo a medias sale distinto de 0 con `data.resolved` y queda anotado. Sin
     comprobar contra un rclone real, como el resto de la historia 6.3.
 
+- 2026-12-27 — Historia 6.6, parte A: `mcc sync cleanup` (**pendiente de que el arquitecto confirme** lo añadido a
+  contracts-outline.md). Lo que la historia no decía:
+  - Se listan los vídeos con alguna publicación `published` o `measured`, o con un archivo en `publications/` que no es
+    válido o es de otro vídeo o cuenta: ese vídeo da `no_evidence`. Uno solo con borradores no aparece.
+  - Los renders son los archivos `.mp4`, `.mov`, `.m4v`, `.webm` y `.mkv` directamente en `renders/`.
+  - Un render que solo está aquí, o una nota borrada en un lado, es `pending_sync`. `project_conflict` incluye lo que
+    `pull` rechazaría en `events/` y `spend/` (copia de conflicto, registro propio o mal nombrado).
+  - Con `time_unknown`, el día acaba en la zona escrita en `published_at`.
+  - Un `video.json` que no se puede leer no detiene la orden: queda fuera de las dos listas y sale en `warnings`.
+  - `set-cleanup` se rechaza en un proyecto archivado, como `set-sync` al conectar; admite `--dry-run` y `--actor`.
+
 ### SP-5 — rclone con cliente propio y Google Drive (2026-12-25)
 
 **Falta solo la lectura del día 8.** Medido contra el Drive real, con archivos sintéticos en `mcc-spike-sp5`, desde una sesión

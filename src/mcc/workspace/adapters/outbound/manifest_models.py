@@ -26,6 +26,7 @@ from mcc.workspace.domain.permissions import (
     is_text,
 )
 from mcc.workspace.domain.project import PROJECT_ID_LENGTH, PROJECT_ID_PATTERN
+from mcc.workspace.domain.sync import CLEANUP_AFTER_DAYS
 from mcc.workspace.domain.video import CLOCK_SKEW, VIDEO_ID_PATTERN, is_source_url
 from mcc.workspace.domain.video import INSTANT_PATTERN as TIMESTAMP_PATTERN
 
@@ -55,6 +56,7 @@ class SyncModel(_Model):
     backend: Literal["rclone"]
     remote: str | None
     include_raw: bool
+    cleanup_after_days: int = Field(default=CLEANUP_AFTER_DAYS, ge=1)
 
 
 class _Permission(BaseModel):

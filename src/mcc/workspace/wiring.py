@@ -70,6 +70,7 @@ from mcc.workspace.application.projects import Projects
 from mcc.workspace.application.send_permission import RenderControl, SendPermissions
 from mcc.workspace.application.status import ProjectChange, ProjectStatus, SendStatus
 from mcc.workspace.application.turns import ProjectTurn, Turns
+from mcc.workspace.application.video_records import VideoRecords, read_video_records
 from mcc.workspace.application.videos import (
     EvidenceCheck,
     Fact,
@@ -603,6 +604,11 @@ def every_publication() -> StoredPublications:
     return stored_publications(manifests, None)
 
 
+def video_records(project_id: str) -> VideoRecords:
+    """The videos of the project with the bytes of their publications. Read only."""
+    return read_video_records(_projects(), project_id)
+
+
 def render_file(project_id: str, video_id: str, render_id: str) -> HashedRender:
     """A registered render of a video, hashed at this moment. It is not an approval."""
     return _approvals().render_file(project_id, video_id, render_id)
@@ -670,8 +676,20 @@ def project_commands() -> typer.Typer:
     ) -> CommandResult:
         return _permissions().set_sync(order, remote, include_raw, off, source)
 
+    def set_cleanup(order: Order, after_days: str) -> CommandResult:
+        return _permissions().set_cleanup(order, after_days)
+
     return project_app(
-        create, list_all, show, validate, change, add_account, authorize, set_budget, set_sync
+        create,
+        list_all,
+        show,
+        validate,
+        change,
+        add_account,
+        authorize,
+        set_budget,
+        set_sync,
+        set_cleanup,
     )
 
 
