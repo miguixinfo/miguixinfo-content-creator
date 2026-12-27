@@ -534,6 +534,26 @@ posteriores están en
   - `mcc.workspace.api` gana `host_role()`.
   - En una declaración se usa el detector estricto de credenciales: en la duda se rechaza. `terms_url` se mira por
     partes, entre `/`. Un sitio con una etiqueta larga de letras y cifras tampoco entra.
+- 2026-12-25 — Limpieza de Drive, historia 6.6 (E06-REQ-10 y E06-REQ-11). Miguel pide: «no tengo un límite de espacio, desde la
+  herramienta podremos ir eliminando los que vayan quedando atrás con el tiempo en drive para liberar espacio, de hecho, dile al
+  desarrollador que añada esa feature, que en la herramienta, los diferentes proyectos tengan recomendaciones de borrados tras 2
+  semanas de haberse subido un vídeo (borrado en drive)».
+  - **Lectura adoptada por la PO, que Miguel puede corregir:** dos semanas después de publicarse un vídeo en su red, cada proyecto
+    recomienda quitar su copia de Drive. Es una recomendación: nada se borra solo y la copia local no se toca.
+  - La historia va en dos partes. La A solo recomienda y se puede construir ya. La B quita de Drive y espera a Miguel: E06-REQ-11
+    figura en el PRD y en la épica como pendiente de que apruebe el cambio de AD-12.
+  - **Tras la revisión, no se recomienda** un vídeo con un render final más nuevo que el publicado, fuera de `approved` o `archived`,
+    o sin `post_id` y huella que prueben la publicación. Con un nombre repetido en la nube (SP-5 vio que Drive lo permite), ninguno.
+  - **Tras la revisión, al quitar:** solo en una máquina declarada `local` de forma explícita; `resolve` respeta la marca igual que
+    `push`; y `status` avisa si esta máquina tampoco tiene copia.
+  - **Vuelta atrás:** Miguel puede pedir que se vuelva a subir un vídeo quitado, y queda anotado. Se prefiere a bloquear la
+    programación, que tocaría E05 y dejaría el vídeo sin poder salir desde la nube.
+  - `--source` es solo un rastro: `mcc` no comprueba que el mensaje exista. Se le dice a Miguel en la pregunta 2.
+  - **Abierto, para Miguel:** si «subido» es publicado o subido a Drive; si acepta cambiar AD-12 («Nunca se borra») y completar
+    INV-12; si le basta la papelera de 30 días; si los originales de sus grabaciones entran alguna vez; y si se limpia solo desde
+    sus ordenadores. Las preguntas están en la épica E06 y el texto propuesto, en la historia.
+  - **Antes de la parte B:** probar la papelera en la carpeta `mcc-spike-sp5` con un archivo sintético: que rclone lleva a ella con
+    `drive.file` y si lo que contiene ocupa espacio. SP-5 no lo probó y la historia 6.1 hoy prohíbe `delete`; hay que ampliarla.
 
 - 2026-12-26 — Historia 9.2, segunda parte: `mcc doctor --integration` y `--online` (**pendiente de la PO**):
   - `--online` sin `--integration`, o `--profile` con `--integration`, es `USAGE_ERROR`. `--integration` no ejecuta las
