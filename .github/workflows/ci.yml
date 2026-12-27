@@ -35,7 +35,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
       - run: make contracts
 
-  # The compositions of the studio in a real Chrome, with the network blocked.
+  # The compositions of the studio in a real Chrome, with the network blocked, and real renders.
   studio:
     runs-on: ubuntu-latest
     steps:
@@ -46,10 +46,31 @@ jobs:
         with:
           node-version: "22.24.0"
       - run: npm ci --prefix studio
-      # The Chrome of the runner's image: nothing is downloaded.
+      # The real renders need ffmpeg and ffprobe.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      # The Chrome of the runner's image, for the compositions.
       - run: make studio
         env:
           MCC_CHROME_PATH: /usr/bin/google-chrome
+      # The real renders use the `chrome-headless-shell` that the locked HyperFrames pins and
+      # downloads: a full Chrome makes requests of its own and the network guard fails them.
+      - run: node studio/node_modules/hyperframes/bin/hyperframes.mjs browser ensure
+        env:
+          HYPERFRAMES_NO_TELEMETRY: "1"
+          HYPERFRAMES_NO_UPDATE_CHECK: "1"
+          # HyperFrames would answer with this one instead of its own.
+          PUPPETEER_EXECUTABLE_PATH: ""
+      # It stops if what HyperFrames answers is another browser.
+      - run: |
+          chrome="$(node studio/node_modules/hyperframes/bin/hyperframes.mjs browser path)"
+          echo "$chrome"
+          [[ "$chrome" == */chrome-headless-shell ]]
+          MCC_CHROME_PATH="$chrome" make render-tests
+        env:
+          HYPERFRAMES_NO_TELEMETRY: "1"
+          HYPERFRAMES_NO_UPDATE_CHECK: "1"
+          # HyperFrames would answer with this one instead of its own.
+          PUPPETEER_EXECUTABLE_PATH: ""
 
   # On main there is no range: it succeeds without checking anything, never skipped.
   media-guard:

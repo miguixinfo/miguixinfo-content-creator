@@ -144,6 +144,20 @@ def _watched(page: Path, guard: str) -> None:
     page.write_text(f"{content[:at]}<script>{guard}</script>{content[at:]}", "utf-8")
 
 
+def _wrapper(chrome: str, flags: list[str], disabled: list[str]) -> str:
+    """The script that starts Chrome with our flags. Chrome takes only the last
+    `--disable-features`, so ours carries also what the renderer asked to disable."""
+    quoted = " ".join(shlex.quote(flag) for flag in flags)
+    return (
+        "#!/bin/sh\n"
+        f"off={shlex.quote(','.join(disabled))}\n"
+        'for arg in "$@"; do\n'
+        '  case "$arg" in --disable-features=*) off="$off,${arg#*=}" ;; esac\n'
+        "done\n"
+        f'exec {shlex.quote(chrome)} "$@" {quoted} "--disable-features=$off"\n'
+    )
+
+
 def _stop(process: "subprocess.Popen[bytes]") -> None:
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(process.pid, signal.SIGKILL)
@@ -169,8 +183,7 @@ def main(argv: list[str]) -> int:
     )
     _watched(Path(page), said["guard"])
     wrapper = temporary / "chrome"
-    quoted = " ".join(shlex.quote(flag) for flag in said["flags"])
-    wrapper.write_text(f'#!/bin/sh\nexec {shlex.quote(chrome)} "$@" {quoted}\n')
+    wrapper.write_text(_wrapper(chrome, said["flags"], said["disabled_features"]))
     wrapper.chmod(0o700)
     environment = dict(os.environ) | {
         "HYPERFRAMES_BROWSER_PATH": str(wrapper),

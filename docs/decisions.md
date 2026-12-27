@@ -300,7 +300,8 @@ posteriores están en
     el navegador y podría cargar recursos remotos. `mcc` no lo analiza. La barrera es el bloqueo de red del navegador:
     lo hacen las pruebas en Chrome y **debe hacerlo el render (historia 8)**. El guion, en cambio, entra como dato.
   - El trabajo `studio` de `ci.yml`, también en `gate`, lo autorizó Miguel (2026-12-24). Usa el Chrome de la imagen del
-    ejecutor (`MCC_CHROME_PATH`), Node 22.24.0 y `uv`, porque las composiciones las monta `mcc`. No descarga navegadores.
+    ejecutor (`MCC_CHROME_PATH`), Node 22.24.0 y `uv`, porque las composiciones las monta `mcc`. No descarga navegadores
+    (desde el 2026-12-26 sí, para los renders reales: ver la historia 4.8).
   - Las pruebas son `pytest` (marca `chrome`, `make studio`) con un guion de Node que usa el `puppeteer-core` que
     HyperFrames fija en el lock. `make check` las excluye. `factory.yml` no cambia: añadir `studio` a sus `make_targets`
     necesita a Miguel.
@@ -388,10 +389,18 @@ posteriores están en
 
   - **Riesgo abierto (modo `proxy`):** un proceso que no respete el *proxy* no se corta, y el Node de HyperFrames llega
     al *loopback* de la máquina (ahí no se ejecuta código de la composición).
-  - **Las pruebas con un render real no corren en la CI.** Necesitan Chrome, Node y ffmpeg a la vez: el trabajo
-    `studio` no tiene ffmpeg y el `python` no tiene Chrome. Llevan la marca `render` y se ejecutan con
-    `make render-tests` (fallan, no se saltan, si falta algo). **Pendiente de Miguel:** añadir ffmpeg al trabajo
-    `studio` (ruta protegida). Mientras, «render corto» de la arquitectura no está en la CI.
+  - **Las pruebas con un render real corren en el trabajo `studio` de la CI.** Necesitan Chrome, Node y ffmpeg a la
+    vez. Llevan la marca `render` y se ejecutan con `make render-tests` (fallan, no se saltan, si falta algo). Miguel
+    aprobó el 2026-12-25 instalar ffmpeg en ese trabajo (ruta protegida): «puedes añadir ffmpeg a las comprobaciones
+    de github». Con ello el «render corto» de la arquitectura está en la CI.
+  - **El navegador admitido para renderizar es el `chrome-headless-shell` de HyperFrames** (2026-12-26). Un Google
+    Chrome completo pide cosas por su cuenta: en la CI falló por la hora de red, `www.google.com`, `accounts.google.com`
+    y, ya con las opciones de `studio/scripts/offline-flags.mjs`, todavía por `www.gstatic.com`. El vigilante no cambia
+    ni admite ningún sitio. Las opciones se quedan porque callan parte de esas peticiones, pero no garantizan un Chrome
+    completo: el render falla y el error dice qué navegador era.
+  - Por eso las pruebas con un render real descargan en la CI el navegador que fija el HyperFrames del lock
+    (`browser ensure`); `make studio` sigue con el Chrome de la imagen. **Pendiente:** `mcc` no busca ese navegador; sin
+    `MCC_CHROME_PATH` usa el Chrome o Chromium del sistema.
   - Perfiles en el código: `vertical-1080p` y `horizontal-1080p`; `defaults.output_profile` vacío es el del formato.
   - Si HyperFrames falla o se corta, el vídeo se queda en `render` y repetir la orden vale. A mano solo vuelve a
     `production` si consta un control fallado (tabla de estados): **pendiente de que el arquitecto lo confirme**.
@@ -1100,7 +1109,8 @@ medido esta voz y este modelo en esta cuenta.
 
 ### SP-4 — Determinismo de HyperFrames (2026-12-24)
 
-**Provisional: falta la mitad del Mac (pendiente de Miguel).** Lo que sigue vale solo para el contenedor de la nube.
+**Completado el 2026-12-25 con el PC habitual de Miguel** (Fedora, no el Mac). Vale para el contenedor de la nube y
+para ese PC, cada uno por separado.
 
 **Método.** Una composición inventada de 2 s (60 fotogramas): degradados que giran, texto con desenfoque, ruido en un
 `canvas` con la semilla calculada a partir del número de fotograma y un tono de 440 Hz generado con ffmpeg. GSAP se
@@ -1129,7 +1139,8 @@ el Chrome completo de `/opt/pw-browsers/chromium` (modo `screenshot`, porque `be
 | Contenedor, `beginframe` | 1 proceso contra 1 | 0 de 60 | 0 | 0 de 94 |
 | Contenedor, `screenshot` | 4 procesos contra 4 | 0 de 60 | 0 | 0 de 94 |
 | Contenedor, `screenshot` | 1 proceso contra 1 | 0 de 60 | 0 | 0 de 94 |
-| Mac de Miguel | 4 contra 4 y 1 contra 1 | pendiente de Miguel | pendiente de Miguel | pendiente de Miguel |
+| PC de Miguel, `beginframe` | 4 procesos contra 4 | 0 de 60 | 0 | 0 de 94 |
+| PC de Miguel, `beginframe` | 1 proceso contra 1 | 0 de 60 | 0 | 0 de 94 |
 
 **Reparto del trabajo (1 contra 4 procesos).**
 
@@ -1137,16 +1148,25 @@ el Chrome completo de `/opt/pw-browsers/chromium` (modo `screenshot`, porque `be
 |---|---|---|---|
 | Contenedor, `beginframe` | 0 de 60 | 0 | 0 de 94 |
 | Contenedor, `screenshot` | 0 de 60 | 0 | 0 de 94 |
-| Mac de Miguel | pendiente de Miguel | pendiente de Miguel | pendiente de Miguel |
+| PC de Miguel, `beginframe` (dos pares) | 0 de 60 | 0 | 0 de 94 |
 
 Además, los MP4 salieron idénticos byte a byte (mismo `sha256`), también entre los dos modos de captura.
+
+**PC de Miguel (2026-12-25T20:35Z, salida pegada por Miguel).** Fedora 44, Linux x86_64 7.2.11; Node 24.16.0;
+hyperframes 0.10.59; gsap 3.15.0; Chrome for Testing 158.0.8127.107 (`chrome-headless-shell`); ffmpeg 8.1.4; captura
+con la GPU. Salida H.264 1080x1920 a 30 fps con audio AAC. Cuatro renders (dos con 4 procesos y dos con 1): los cuatro
+MP4 tienen el mismo comienzo de `sha256` (`b3492ac4a00dfce8`), y los 60 fotogramas de un render son distintos entre sí.
+
+**Para el arquitecto:** HyperFrames es repetible en la máquina en la que Miguel trabaja habitualmente. El Mac solo hace
+falta si alguna vez se renderiza allí; esa prueba queda como opcional. No se ha comparado si los bytes del PC coinciden
+con los del contenedor de la nube.
 
 **Aviso: `Math.random` sí depende del reparto.** Como control de que la comparación detecta diferencias, se repitió con
 el ruido sacado de `Math.random()` (modo `beginframe`, una tanda). HyperFrames lo sustituye por un generador con
 semilla, así que dos renders con los mismos procesos siguieron siendo iguales, pero **1 y 4 procesos dieron 49
 fotogramas distintos de 60, con diferencia máxima 214**. Comparar dos renders iguales no detecta este caso.
 
-**Consecuencia para NFR-4 y AD-18 (provisional): se mantienen, con huellas exactas y sin margen.** Condiciones que
+**Consecuencia para NFR-4 y AD-18: se mantienen, con huellas exactas y sin margen.** Condiciones que
 salen de la prueba, para las historias 6 y 8:
 
 - Todo lo que cambia de un fotograma a otro se calcula a partir del tiempo, nunca de cuántas veces se ha llamado a un

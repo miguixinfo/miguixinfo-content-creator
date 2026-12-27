@@ -24,7 +24,8 @@ from mcc.studio.adapters.outbound.renderer import HyperframesRenderer, run_bound
 # Stands in for `offline-flags.mjs`: run by the "node" of the tests, which is Python.
 FLAGS = (
     "import json, sys\n"
-    "print(json.dumps({'flags': ['--proxy-server=' + sys.argv[1]], 'guard': 'guard()'}))\n"
+    "print(json.dumps({'flags': ['--proxy-server=' + sys.argv[1]], "
+    "'disabled_features': ['OursA', 'OursB'], 'guard': 'guard()'}))\n"
 )
 PAGE = '<!doctype html>\n<html><head><meta charset="UTF-8"/></head><body></body></html>'
 # Stands in for HyperFrames: what it does is read from `behaviour.py` beside it.
@@ -132,7 +133,8 @@ def test_hyperframes_gets_a_list_of_arguments_and_a_small_environment(
         repository / "studio" / "node_modules" / "hyperframes" / "bin" / "wrapper.sh"
     ).read_text()
     assert f"--proxy-server={env['HTTPS_PROXY']}" in wrapper
-    assert wrapper.startswith("#!/bin/sh\nexec /bin/chrome ")
+    assert wrapper.startswith("#!/bin/sh\n")
+    assert wrapper.splitlines()[-1].startswith('exec /bin/chrome "$@" ')
 
 
 def test_asking_for_the_network_fails_the_render(repository: Path, tmp_path: Path) -> None:
@@ -367,6 +369,32 @@ def test_the_jail_runs_the_command_behind_the_proxy_and_reports(
     assert raised == ([True] if isolated == "1" else [])
     assert page.read_text() == "<script>guard()</script><p>no head</p>"
     assert "--proxy-server=http://127.0.0.1:" in (tmp_path / "chrome").read_text()
+
+
+@pytest.mark.parametrize(
+    ("given", "disabled"),
+    [
+        ([], "OursA,OursB"),
+        (["--disable-features=Theirs,Other", "--mute-audio"], "OursA,OursB,Theirs,Other"),
+        (["--disable-features=One", "a b", "--disable-features=Two"], "OursA,OursB,One,Two"),
+    ],
+)
+def test_chrome_gets_our_flags_and_one_list_of_disabled_features(
+    tmp_path: Path, given: list[str], disabled: str
+) -> None:
+    chrome = tmp_path / "the chrome"
+    chrome.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    chrome.chmod(0o700)
+    wrapper = tmp_path / "wrapper"
+    wrapper.write_text(jail._wrapper(str(chrome), ["--ours=a b"], ["OursA", "OursB"]))
+    wrapper.chmod(0o700)
+
+    said = subprocess.run(
+        [str(wrapper), *given], capture_output=True, text=True, check=True
+    ).stdout.splitlines()
+
+    # The last one is the one Chrome takes.
+    assert said == [*given, "--ours=a b", f"--disable-features={disabled}"]
 
 
 def test_the_jail_stops_the_command_when_its_input_closes(monkeypatch: pytest.MonkeyPatch) -> None:
