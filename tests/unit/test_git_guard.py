@@ -192,7 +192,8 @@ def test_an_unreadable_event_is_denied(stdin: str) -> None:
 
 def test_claude_code_runs_the_hook_before_bash() -> None:
     settings = json.loads((ROOT / ".claude/settings.json").read_text(encoding="utf-8"))
-    (entry,) = settings["hooks"]["PreToolUse"]
+    # The entries after it are of other hooks (story 9.6).
+    entry = settings["hooks"]["PreToolUse"][0]
 
     assert entry["matcher"] == "Bash"
     assert entry["hooks"] == [

@@ -1847,3 +1847,22 @@ con el token del 2026-12-25.
 
 **Pendiente.** La lectura del día 8, en una PR aparte. La carpeta `mcc-spike-sp5` se conserva de momento para la historia de
 recomendaciones de borrado; después la borra Miguel desde Drive.
+
+- 2026-12-27 — Historia 9.6, segunda parte: hook `paid_guard.py` y `allow-mcp` (**pendiente de la PO y del
+  arquitecto**). Miguel dio el sí para tocar `.claude/hooks/`, `.claude/settings.json` y `CLAUDE.md`.
+  - **Nombres.** Además de los de `mcp_servers` y el `id`, se reconoce el nombre tras `claude_ai_` o `plugin_…_`
+    (conectores y plugins). Una herramienta gratuita se compara exacta: una parecida pide permiso.
+  - **Aprobación.** Con `cost.estimate: unknown` cada permiso pide además el sí de Miguel, como `generate`
+    (E09-REQ-06.1). El sujeto del presupuesto es `mcp:<id>:<herramienta>`.
+  - **Gasto.** Se liquida como supuesto (`assumed`): nadie dice a `mcc` lo que costó (`SPEND_ASSUMED` en `status`).
+  - **Carpeta del permiso.** El hook busca `MCC_STATE_DIR` en la variable, `config.toml` y el valor por defecto; no
+    ve `--state-dir`, y `allow-mcp` rechaza una ruta relativa.
+  - **Órdenes que pasan aunque citen un sitio:** `mcc` (también con `uv run` o `python -m mcc.cli.wiring`), los
+    argumentos de `git commit` y el heredoc de un `cat` sin tubería si la línea no lanza un intérprete.
+  - **Lista ilegible:** además de sus MCP, se bloquean las órdenes que nombren un sitio con el `id` (`<id>.xx`).
+  - **Sin la carpeta `integrations/`** el hook no sabe nada y bloquea `Bash` y los MCP.
+  - **Límites.** No es una barrera contra quien quiera saltársela (puede escribir el permiso a mano o montar la
+    dirección en variables). Solo mira `Bash` y `mcp__…`: no otras herramientas que ejecutan órdenes o descargan
+    webs. Higgsfield pasa hasta que la historia 5 añada su carpeta. Un `grep` o un `--body` entrecomillado que cite
+    un sitio de pago se bloquea: se busca con las herramientas de lectura.
+
