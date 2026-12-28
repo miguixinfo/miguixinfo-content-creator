@@ -4,8 +4,10 @@ on:
   pull_request:
     # `edited`: changing the title or the body checks `pr-policy` again.
     types: [opened, edited, synchronize, reopened]
-  push:
-    branches: [main]
+  # A merge does not run everything again on main: the PR already passed it with main merged in.
+  # This runs the whole suite on any branch by hand, for instance on main before a release.
+  # A manual run does not report the required `gate` check: see the name of the job.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,7 +17,40 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Which of `python`, `studio`, `contracts` and `docs` this pull request needs. On any doubt,
+  # all of them. `media-guard`, `security` and `pr-policy` do not ask: they always run.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      python: ${{ steps.changes.outputs.python }}
+      studio: ${{ steps.changes.outputs.studio }}
+      contracts: ${{ steps.changes.outputs.contracts }}
+      docs: ${{ steps.changes.outputs.docs }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: changes
+        run: python3 scripts/ci_changes.py
+        env:
+          CI_EVENT: ${{ github.event_name }}
+          CI_BASE: ${{ github.event.pull_request.base.sha }}
+          CI_HEAD: ${{ github.event.pull_request.head.sha }}
+
+  # Only when `python` is not needed, which is a change of documentation alone: the tests that
+  # read it. `python` runs them as part of the whole suite.
+  docs:
+    needs: changes
+    if: ${{ needs.changes.outputs.docs != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv run --locked pytest tests/unit/test_governance.py tests/unit/test_check_pr.py
+
   python:
+    needs: changes
+    if: ${{ needs.changes.outputs.python != 'false' }}
     runs-on: ubuntu-latest
     steps:
       # `make check` includes media-guard, which reads the history.
@@ -29,6 +64,8 @@ jobs:
       - run: make check
 
   contracts:
+    needs: changes
+    if: ${{ needs.changes.outputs.contracts != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -37,6 +74,8 @@ jobs:
 
   # The compositions of the studio in a real Chrome, with the network blocked, and real renders.
   studio:
+    needs: changes
+    if: ${{ needs.changes.outputs.studio != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -72,7 +111,7 @@ jobs:
           # HyperFrames would answer with this one instead of its own.
           PUPPETEER_EXECUTABLE_PATH: ""
 
-  # On main there is no range: it succeeds without checking anything, never skipped.
+  # Run by hand there is no pull request: it checks origin/main..HEAD, empty on main.
   media-guard:
     runs-on: ubuntu-latest
     steps:
@@ -81,7 +120,7 @@ jobs:
           fetch-depth: 0
       - run: python3 scripts/media_guard.py
         env:
-          MEDIA_GUARD_EVENT: ${{ github.event_name }}
+          MEDIA_GUARD_EVENT: ${{ github.event_name != 'workflow_dispatch' && github.event_name || '' }}
           MEDIA_GUARD_BASE: ${{ github.event.pull_request.base.sha }}
           MEDIA_GUARD_HEAD: ${{ github.event.pull_request.head.sha }}
 
@@ -89,7 +128,7 @@ jobs:
   security:
     uses: miguixinfo/miguixinfo-software-factory/.github/workflows/security.yml@v1
 
-  # A story that exists and a Conventional Commit title. On main it succeeds without checking.
+  # A story that exists and a Conventional Commit title. Run by hand it succeeds without checking.
   # The script reads the event file: PR text never goes through the shell.
   pr-policy:
     runs-on: ubuntu-latest
@@ -98,12 +137,17 @@ jobs:
       - run: python3 -m scripts.check_pr
 
   # Only required status check. Every other job must be listed in `needs` and in the script call.
+  # It accepts a skipped job only if `changes` said it was not needed. A manual run does not check
+  # the pull request, so it reports under another name and never replaces its `gate`.
   gate:
-    needs: [python, studio, contracts, media-guard, security, pr-policy]
+    name: ${{ github.event_name == 'workflow_dispatch' && 'gate-manual' || 'gate' }}
+    needs: [changes, docs, python, studio, contracts, media-guard, security, pr-policy]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - run: python3 scripts/check_gate.py python studio contracts media-guard security pr-policy
+      - run: >-
+          python3 scripts/check_gate.py
+          changes docs python studio contracts media-guard security pr-policy
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}

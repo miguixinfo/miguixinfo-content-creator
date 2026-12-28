@@ -160,8 +160,9 @@ def test_the_job_passes_a_good_pull_request(tmp_path: Path) -> None:
     assert run(tmp_path, "pull_request", json.dumps(payload())).returncode == 0
 
 
-def test_a_push_has_nothing_to_check(tmp_path: Path) -> None:
-    done = run(tmp_path, "push", None)
+@pytest.mark.parametrize("event", ["push", "workflow_dispatch"])
+def test_an_event_without_pull_request_has_nothing_to_check(tmp_path: Path, event: str) -> None:
+    done = run(tmp_path, event, None)
 
     assert done.returncode == 0
     assert "nada que revisar" in done.stdout
@@ -211,7 +212,15 @@ def test_editing_the_pull_request_runs_the_check_again() -> None:
         "synchronize",
         "reopened",
     }
-    assert triggers["push"] == {"branches": ["main"]}
+
+
+def test_a_merge_does_not_run_everything_again_on_main() -> None:
+    # BUG-01 of bug-ci-cost.md. YAML 1.1 reads the key `on` as True.
+    triggers = ci()[True]
+
+    assert "push" not in triggers
+    assert "workflow_dispatch" in triggers
+    assert "schedule" not in triggers
 
 
 def test_the_policy_job_runs_the_script_and_gate_requires_it() -> None:

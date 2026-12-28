@@ -1748,6 +1748,15 @@ con vídeo dentro, y cómo se ve el blanco a 203 nits en la pantalla del Mac.
   - Un `video.json` que no se puede leer no detiene la orden: queda fuera de las dos listas y sale en `warnings`.
   - `set-cleanup` se rechaza en un proyecto archivado, como `set-sync` al conectar; admite `--dry-run` y `--actor`.
 
+- 2026-12-28 — Coste de la CI (`bug-ci-cost.md`, pedido por Miguel):
+  - `ci` ya no se ejecuta al fusionar en `main`; `workflow_dispatch` lo lanza entero a mano, con `gate-manual` en lugar
+    de `gate`.
+  - `python`, `studio` y `contracts` se ejecutan solo si la PR cambia lo suyo (`scripts/ci_changes.py`); ante una ruta
+    que no conoce o cualquier duda, todos. Una PR solo de documentación ejecuta `docs`, con los tests que la leen.
+    `media-guard`, `security` y `pr-policy` se ejecutan siempre.
+  - **Lo que se pierde:** nada avisa en `main` si dos PR que no chocan en git se rompen entre sí. La PO trae `main` a la
+    rama antes de la última subida y lanza `ci` a mano en `main` antes de cada versión.
+
 ### SP-5 — rclone con cliente propio y Google Drive (2026-12-25)
 
 **Falta solo la lectura del día 8.** Medido contra el Drive real, con archivos sintéticos en `mcc-spike-sp5`, desde una sesión

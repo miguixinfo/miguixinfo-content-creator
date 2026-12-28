@@ -69,6 +69,102 @@ def test_the_program_exit_code(result: str, code: int) -> None:
     assert completed.returncode == code
 
 
+OPTIONAL = ["python", "studio", "contracts", "docs"]
+ALWAYS = ["changes", "media-guard", "security", "pr-policy"]
+JOBS = [*ALWAYS, *OPTIONAL]
+
+
+def run_of(
+    results: dict[str, str] | None = None, outputs: object = None
+) -> dict[str, dict[str, object]]:
+    """A `needs` context: every job succeeded unless `results` says otherwise."""
+    needs: dict[str, dict[str, object]] = {job: {"result": "success"} for job in JOBS}
+    for job, result in (results or {}).items():
+        needs[job] = {"result": result}
+    needs["changes"]["outputs"] = outputs
+    return needs
+
+
+def nothing_needed(**changed: str) -> dict[str, str]:
+    return {**dict.fromkeys(OPTIONAL, "false"), **changed}
+
+
+@pytest.mark.parametrize("job", OPTIONAL)
+def test_a_job_that_changes_found_unnecessary_may_be_skipped(job: str) -> None:
+    other = "python" if job == "docs" else "docs"
+    needs = run_of({job: "skipped"}, nothing_needed(**{other: "true"}))
+
+    assert check_gate.failures(needs, JOBS) == []
+
+
+def test_a_documentation_pull_request_passes() -> None:
+    skipped = {"python": "skipped", "studio": "skipped", "contracts": "skipped"}
+
+    assert check_gate.failures(run_of(skipped, nothing_needed(docs="true")), JOBS) == []
+
+
+@pytest.mark.parametrize("job", OPTIONAL)
+@pytest.mark.parametrize("output", ["true", "", "False", "FALSE", False, None])
+def test_a_skip_needs_an_exact_false(job: str, output: object) -> None:
+    outputs: dict[str, object] = {**nothing_needed(), job: output}
+
+    assert f"{job}: skipped" in check_gate.failures(run_of({job: "skipped"}, outputs), JOBS)
+
+
+@pytest.mark.parametrize("job", OPTIONAL)
+@pytest.mark.parametrize("outputs", [None, {}, "false", [], {"other": "false"}])
+def test_a_skip_without_outputs_fails(job: str, outputs: object) -> None:
+    assert f"{job}: skipped" in check_gate.failures(run_of({job: "skipped"}, outputs), JOBS)
+
+
+@pytest.mark.parametrize("changes", ["failure", "cancelled", "skipped"])
+def test_nothing_may_be_skipped_unless_changes_succeeded(changes: str) -> None:
+    results = {"changes": changes, **dict.fromkeys(OPTIONAL, "skipped")}
+
+    problems = check_gate.failures(run_of(results, nothing_needed()), JOBS)
+
+    assert {f"{job}: skipped" for job in OPTIONAL} <= set(problems)
+    assert f"changes: {changes}" in problems
+
+
+@pytest.mark.parametrize("job", ALWAYS)
+def test_the_guards_may_never_be_skipped(job: str) -> None:
+    outputs = {**nothing_needed(docs="true"), job: "false"}
+
+    assert f"{job}: skipped" in check_gate.failures(run_of({job: "skipped"}, outputs), JOBS)
+
+
+@pytest.mark.parametrize("job", OPTIONAL)
+@pytest.mark.parametrize("result", ["failure", "cancelled"])
+def test_an_unnecessary_job_that_ran_and_did_not_succeed_fails(job: str, result: str) -> None:
+    needs = run_of({job: result}, nothing_needed())
+
+    assert check_gate.failures(needs, JOBS) == [f"{job}: {result}"]
+
+
+def test_python_and_the_documentation_tests_are_never_both_skipped() -> None:
+    needs = run_of({"python": "skipped", "docs": "skipped"}, nothing_needed())
+
+    assert check_gate.failures(needs, JOBS) != []
+
+
+def test_without_the_changes_job_nothing_may_be_skipped() -> None:
+    needs = run_of({"studio": "skipped"}, nothing_needed())
+    del needs["changes"]
+
+    assert check_gate.failures(needs, JOBS) == ["changes: no se ha ejecutado", "studio: skipped"]
+
+
+def test_a_manual_run_does_not_report_the_required_check() -> None:
+    # It does not check the pull request, so it must not replace its `gate`.
+    gate = load_workflow()["jobs"]["gate"]
+
+    assert gate["name"] == (
+        "${{ github.event_name == 'workflow_dispatch' && 'gate-manual' || 'gate' }}"
+    )
+    assert set(gate["needs"]) == set(JOBS)
+
+
 def test_every_job_in_ci_is_declared_in_gate() -> None:
     missing = check_gate.undeclared_jobs(load_workflow())
 
@@ -124,10 +220,13 @@ def test_workflow_triggers_permissions_and_concurrency() -> None:
     assert triggers == {
         # `edited` so that changing the title or the body checks `pr-policy` again.
         "pull_request": {"types": ["opened", "edited", "synchronize", "reopened"]},
-        "push": {"branches": ["main"]},
+        # By hand, never on a merge (BUG-01 and BUG-03 of bug-ci-cost.md).
+        "workflow_dispatch": None,
     }
     assert workflow["permissions"] == {"contents": "read"}
-    # Only a newer push to a pull request cancels a run: every commit on main is checked.
-    assert workflow["concurrency"]["cancel-in-progress"] == (
-        "${{ github.event_name == 'pull_request' }}"
-    )
+    # Only a newer push to a pull request cancels a run. A manual run has the ref of its
+    # branch, not the `refs/pull/...` of a pull request, so it is in a group of its own.
+    assert workflow["concurrency"] == {
+        "group": "ci-${{ github.ref }}",
+        "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
+    }

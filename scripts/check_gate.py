@@ -1,6 +1,8 @@
-"""Fail closed: `gate` passes only when every CI job ran and succeeded.
+"""Fail closed: `gate` passes only when every CI job succeeded or was not needed.
 
 Usage: check_gate.py JOB [JOB ...], with the `needs` context as JSON in NEEDS_JSON.
+A job may be skipped only if it is one of SKIPPABLE, `changes` succeeded and its output of
+the same name is exactly "false".
 It runs with the runner's Python and the standard library only.
 """
 
@@ -11,14 +13,33 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 GATE = "gate"
+CHANGES = "changes"
+# The media guard, the security scans and the pull request policy are not here: they always run.
+SKIPPABLE = ("python", "studio", "contracts", "docs")
+
+
+def not_needed(needs: Mapping[str, Any], job: str) -> bool:
+    changes = needs.get(CHANGES)
+    if job not in SKIPPABLE or not isinstance(changes, Mapping):
+        return False
+    outputs = changes.get("outputs")
+    return (
+        changes.get("result") == "success"
+        and isinstance(outputs, Mapping)
+        and outputs.get(job) == "false"
+    )
 
 
 def failures(needs: Mapping[str, Any], required: Sequence[str]) -> list[str]:
     problems = [f"{job}: no se ha ejecutado" for job in required if job not in needs]
     for job, info in needs.items():
         result = info.get("result") if isinstance(info, Mapping) else None
-        if result != "success":
+        if result != "success" and not (result == "skipped" and not_needed(needs, job)):
             problems.append(f"{job}: {result}")
+    # The tests that read the documentation run in one of the two, whatever `changes` says.
+    ran = [needs.get(job) for job in ("python", "docs")]
+    if all(isinstance(info, Mapping) and info.get("result") == "skipped" for info in ran):
+        problems.append("python y docs: ninguno se ha ejecutado")
     return problems
 
 
