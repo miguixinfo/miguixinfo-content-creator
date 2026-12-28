@@ -1943,6 +1943,7 @@ rclone deletefile --retries=1 --drive-skip-gdocs --drive-skip-shortcuts --drive-
 |---|---|
 | ¿Va a la papelera con `drive.file`? | sí: código 0; sale con `--drive-trashed-only`, con el mismo `ID`, tamaño y SHA-256 |
 | ¿Es lo normal sin la opción? | sí según la documentación (`true` por defecto); medido solo con la opción escrita, que es como debe ir |
+| ¿Manda la opción si la configuración dice `use_trash = false`? | **sí** (medido el 2026-12-28 con dos archivos nuevos): con `RCLONE_CONFIG_MCCDRIVE_USE_TRASH=false` y con `RCLONE_DRIVE_USE_TRASH=false`, los dos van a la papelera, con el mismo `ID` y SHA-256. `-vv` confirma que rclone leía las variables |
 | ¿Sigue ocupando espacio? | **sí**: `about` da el mismo `used` y `free`; solo sube `trashed` en 200 MB. Igual 20 s después |
 | ¿Deja de salir en el listado? | sí, en la primera consulta tras la orden |
 | Repetir la orden sobre el mismo archivo | código 4, `object not found` |
@@ -1959,8 +1960,13 @@ Consecuencias para la parte B:
 - `restore` debe subir la copia local, como ya dice la historia. `untrash` por carpeta podría devolver archivos que nadie pidió. Si
   Miguel restaura desde la web un vídeo que ya se volvió a subir, quedará repetido y tendrá que quitar uno.
 
-**Sin medir:** restaurar desde la web, el plazo de 30 días de la papelera y si la opción manda sobre una configuración con
-`use_trash = false`. En la papelera no queda nada de esta prueba; en `mcc-spike-sp5/papelera` siguen los archivos restaurados.
+**Sin medir:** restaurar desde la web, el plazo de 30 días de la papelera y `use_trash = false` escrito en `rclone.conf`: según la
+documentación pesa menos que las variables probadas. En esa lista de prioridades, lo único por encima de la opción es un parámetro
+dentro del nombre del remoto (`mccdrive,use_trash=false:`); `project set-sync` ya
+rechaza ese nombre con `SYNC_REMOTE_INVALID` (no probado con un `project.yaml` editado a mano).
+
+En la papelera quedan `cfg.bin` y `env.bin`, de 1 MB, de la última medida; en `mcc-spike-sp5/papelera` siguen los archivos
+restaurados.
 
 **Pendiente antes del primer uso real de `mcc sync cleanup`:** medir con un archivo sintético que
 `--drive-use-trash=true` manda sobre `use_trash = false` de la configuración de rclone. Se comprueba con `lsjson --drive-trashed-only`: el
