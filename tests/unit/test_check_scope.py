@@ -45,7 +45,8 @@ def test_make_check_runs_every_python_check() -> None:
 def test_every_tool_is_limited_to_own_code() -> None:
     config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]
 
-    assert config["mypy"]["files"] == [*OWN_CODE, ".claude/hooks/git_guard.py"]
+    hooks = [".claude/hooks/git_guard.py", ".claude/hooks/paid_guard.py"]
+    assert config["mypy"]["files"] == [*OWN_CODE, *hooks]
     assert config["mypy"]["strict"] is True
     assert config["pytest"]["ini_options"]["testpaths"] == ["tests", "integrations"]
     assert config["coverage"]["run"]["source"] == ["src", "scripts"]

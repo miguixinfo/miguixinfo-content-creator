@@ -6,6 +6,7 @@ from typing import Annotated
 import typer
 
 from mcc.integrations.application.generation import PlanOrder
+from mcc.integrations.application.permits import PermitOrder
 from mcc.integrations.domain.jobs import DEFAULT_WAIT_S
 from mcc.shared.api import Actor, CommandResult
 
@@ -55,6 +56,7 @@ def integrations_app(
     generate: Callable[[PlanOrder], CommandResult],
     resume: Callable[[str, str, int, bool, str], CommandResult],
     jobs: Callable[[str], CommandResult],
+    allow_mcp: Callable[[PermitOrder], CommandResult],
 ) -> typer.Typer:
     app = typer.Typer(rich_markup_mode=None, help="Servicios declarados en `integrations/`.")
 
@@ -131,5 +133,22 @@ def integrations_app(
     def jobs_command(project: ProjectId) -> CommandResult:
         """Los trabajos de pago de un proyecto y lo que ha costado cada uno."""
         return jobs(project)
+
+    @app.command("allow-mcp")
+    def allow_mcp_command(
+        context: typer.Context,
+        integration_id: Annotated[str, typer.Argument(help="Carpeta de `integrations/`.")],
+        project: ProjectId,
+        tool: Annotated[str, typer.Option("--tool", help="Herramienta, sin `mcp__…__`.")],
+        max_cost: Annotated[
+            float,
+            typer.Option("--max-cost", help="Lo que se cuenta como gastado, en su unidad."),
+        ],
+        execute: Annotated[bool, typer.Option("--execute", help="Gasta y permite.")] = False,
+    ) -> CommandResult:
+        """Permite una sola llamada a un MCP de pago durante 15 minutos."""
+        request_id = context.find_root().obj
+        assert isinstance(request_id, str)
+        return allow_mcp(PermitOrder(project, integration_id, tool, max_cost, execute, request_id))
 
     return app

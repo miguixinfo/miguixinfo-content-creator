@@ -999,6 +999,20 @@ Historia 9.6, primera parte (pendiente del arquitecto). `integrations validate` 
 `.mcp.json` con `folder` y `path` `.mcp.json` y `field` `mcpServers.<nombre>[.<campo>]` (`file` si no se puede leer).
 Ningún valor del archivo se repite. Código `INTEGRATION_INVALID` (3).
 
+Historia 9.6, segunda parte (pendiente del arquitecto). `mcc integrations allow-mcp <id> --project <p> --tool <t>
+--max-cost <n> [--execute]`, con `<t>` sin `mcp__<servidor>__` y `<n>` en la `unit` de su `guard.json`, mínimo 1.
+
+- Sin `--execute`: `data` con `changed: false`, `integration`, `tool` y `plan` (`max_cost`, `unit`, `budget`, `fits`,
+  `reason`, `approval_required`). No escribe ni gasta.
+- Con `--execute`: reserva, usa y liquida el tope entero (cuenta como `assumed`) y después escribe el permiso.
+  `data`: `changed: true`, `integration`, `tool` y `permit` (`permit_id`, `expires_at`, `counted`, `unit`).
+- Códigos: `BUDGET_REQUIRED` (6) con `quote_id` (la aprobación vale para esa integración y herramienta),
+  `SPENDING_BLOCKED` (6), `INTEGRATION_NOT_FOUND` (4), `INTEGRATION_INVALID` (3: gratuita, sin `guard.json` válido o
+  herramienta gratuita), `WORK_DIR_NOT_USABLE` (3) y `USAGE_ERROR` (2).
+- Permiso: `MCC_STATE_DIR/mcp-permits/<id>/<permit_id>.json` (`schema_version`, `integration`, `tool`, `project_id`,
+  `reservation_id`, `created_at`). Vale 15 minutos y lo consume `.claude/hooks/paid_guard.py` renombrándolo a
+  `.used`. `--execute` borra los usados o caducados de más de un día.
+
 `mcc doctor` comprueba herramientas y filtros de ffmpeg, raíz del almacén, permisos de escritura, credenciales,
 integraciones, enlaces de skills y hooks instalados. Sin `--online` no toca la red ni gasta. No distingue "sin
 clave" de "clave inyectada": en modo proxy informa `unknown` hasta usar `--online`.
