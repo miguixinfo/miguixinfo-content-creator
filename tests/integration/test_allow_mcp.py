@@ -4,15 +4,18 @@ The cap is counted as spent before the permit exists. Nothing is sent to anyone.
 """
 
 import json
+import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from mcc.cli.wiring import create_app, execute
 from tests.integration import test_budget as budgets
 from tests.support.elevenlabs import refuse_the_network
 
@@ -161,6 +164,8 @@ def test_the_hook_takes_the_permit_of_mcc_once(machine: Machine, repo: Path) -> 
         (allow("--execute", tool="una herramienta"), 2, "USAGE_ERROR"),
         (allow("--execute", tool="sk_" + "4b7d9f1a3c5e8024" * 2), 2, "USAGE_ERROR"),
         (allow("--execute", cost="0"), 2, "USAGE_ERROR"),
+        (allow("--execute", cost="0.000001"), 2, "USAGE_ERROR"),
+        (allow("--execute", cost="0.999"), 2, "USAGE_ERROR"),
         (allow("--execute", cost="nan"), 2, "USAGE_ERROR"),
     ],
 )
@@ -211,3 +216,113 @@ def test_a_state_folder_that_the_hook_would_not_find_is_refused(
 
     monkeypatch.setenv("MCC_STATE_DIR", machine.env["MCC_STATE_DIR"])
     assert spent(machine) == 0
+
+
+def unknown_cost(repo: Path) -> None:
+    file = repo / "integrations/elevenlabs/integration.yaml"
+    text = file.read_text("utf-8")
+    assert "estimate: per_unit" in text
+    file.write_text(text.replace("estimate: per_unit", "estimate: unknown"), "utf-8")
+
+
+def test_a_cost_nobody_can_estimate_needs_a_yes_even_if_it_fits(
+    machine: Machine, repo: Path
+) -> None:
+    budgets.budget(machine)
+    unknown_cost(repo)
+
+    plan = machine.ok(*allow())["data"]["plan"]
+    assert (plan["fits"], plan["approval_required"]) == (True, True)
+    machine.capsys.readouterr()
+    assert execute(create_app(), [*allow(), "--human"]) == 0
+    assert "aprobación de Miguel" in machine.capsys.readouterr().out
+
+    refused = failed(machine, 6, "BUDGET_REQUIRED", *allow("--execute"))["error"]["details"]
+    assert refused["reason"] == "cost_unknown"
+    assert permits(machine) == [] and spent(machine) == 0
+
+    machine.ok("budget", "approve", refused["quote_id"], "--project", "uno", "--source", "msg-2")
+    machine.ok(*allow("--execute"))
+    assert len(permits(machine)) == 1
+
+
+def test_a_yes_is_for_that_integration_and_tool(machine: Machine, repo: Path) -> None:
+    quote = failed(machine, 6, "BUDGET_REQUIRED", *allow("--execute"))["error"]["details"]
+    approved = machine.ok(
+        "budget", "approve", quote["quote_id"], "--project", "uno", "--source", "msg-2"
+    )["data"]["quote"]
+    assert approved["subject_id"] == "mcp:elevenlabs:text_to_speech"
+
+    failed(machine, 6, "BUDGET_REQUIRED", *allow("--execute", tool="voice_clone"))
+    assert permits(machine) == []
+
+    machine.ok(*allow("--execute"))
+
+
+def test_the_grant_is_used_before_it_is_settled(machine: Machine, repo: Path) -> None:
+    budgets.budget(machine)
+
+    machine.ok(*allow("--execute"))
+
+    lines = [
+        json.loads(line)
+        for file in Path(machine.store).rglob("*.jsonl")
+        if "spend" in str(file)
+        for line in file.read_text("utf-8").splitlines()
+    ]
+    assert [line["kind"] for line in lines] == ["reserved", "used", "settled"]
+
+
+def test_a_folder_that_cannot_be_written_stops_it_before_spending(
+    machine: Machine, repo: Path
+) -> None:
+    budgets.budget(machine)
+    Path(machine.state).mkdir(parents=True, exist_ok=True)
+    (Path(machine.state) / "mcp-permits").write_text("", "utf-8")
+
+    document = failed(machine, 3, "WORK_DIR_NOT_USABLE", *allow("--execute"))
+
+    assert "No se ha gastado" in document["error"]["message"]
+    assert spent(machine) == 0
+
+
+def test_a_cut_after_spending_leaves_it_counted_with_no_permit(
+    machine: Machine, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    budgets.budget(machine)
+
+    def full(**_: Any) -> Any:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(tempfile, "mkstemp", full)
+
+    document = failed(machine, 3, "WORK_DIR_NOT_USABLE", *allow("--execute"))
+
+    assert "ya constan como gastados" in document["error"]["message"]
+    assert permits(machine) == [] and spent(machine) == 1
+
+
+def test_old_permits_are_deleted_when_one_is_given(
+    machine: Machine, repo: Path, clock: Clock
+) -> None:
+    budgets.budget(machine)
+    folder = Path(machine.state) / "mcp-permits/elevenlabs"
+    other = Path(machine.state) / "mcp-permits/higgsfield"
+
+    def left(where: Path, name: str, hours: int) -> Path:
+        where.mkdir(parents=True, exist_ok=True)
+        file = where / name
+        file.write_text("{}", "utf-8")
+        made = (clock.now - timedelta(hours=hours)).timestamp()
+        os.utime(file, (made, made))
+        return file
+
+    old = [left(folder, "a.used", 25), left(other, "b.json", 25), left(folder, "c.tmp", 25)]
+    kept = [left(folder, "d.used", 23), left(folder, "e.txt", 25)]
+
+    machine.ok(*allow())
+    assert all(file.exists() for file in old)
+    machine.ok(*allow("--execute"))
+
+    assert not any(file.exists() for file in old)
+    assert all(file.exists() for file in kept)

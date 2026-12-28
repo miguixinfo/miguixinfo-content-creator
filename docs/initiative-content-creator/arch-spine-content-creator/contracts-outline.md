@@ -983,7 +983,7 @@ Historia 9.6, primera parte (pendiente del arquitecto). `integrations validate` 
 Ningún valor del archivo se repite. Código `INTEGRATION_INVALID` (3).
 
 Historia 9.6, segunda parte (pendiente del arquitecto). `mcc integrations allow-mcp <id> --project <p> --tool <t>
---max-cost <n> [--execute]`, con `<t>` sin `mcp__<servidor>__` y `<n>` en la `unit` de su `guard.json`.
+--max-cost <n> [--execute]`, con `<t>` sin `mcp__<servidor>__` y `<n>` en la `unit` de su `guard.json`, mínimo 1.
 
 - Sin `--execute`: `data` con `changed: false`, `integration`, `tool` y `plan` (`max_cost`, `unit`, `budget`, `fits`,
   `reason`, `approval_required`). No escribe ni gasta.
@@ -994,7 +994,7 @@ Historia 9.6, segunda parte (pendiente del arquitecto). `mcc integrations allow-
   herramienta gratuita), `WORK_DIR_NOT_USABLE` (3) y `USAGE_ERROR` (2).
 - Permiso: `MCC_STATE_DIR/mcp-permits/<id>/<permit_id>.json` (`schema_version`, `integration`, `tool`, `project_id`,
   `reservation_id`, `created_at`). Vale 15 minutos y lo consume `.claude/hooks/paid_guard.py` renombrándolo a
-  `.used`.
+  `.used`. `--execute` borra los usados o caducados de más de un día.
 
 `mcc doctor` comprueba herramientas y filtros de ffmpeg, raíz del almacén, permisos de escritura, credenciales,
 integraciones, enlaces de skills y hooks instalados. Sin `--online` no toca la red ni gasta. No distingue "sin

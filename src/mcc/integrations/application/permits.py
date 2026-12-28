@@ -45,8 +45,8 @@ class PaidMcp:
 
 
 class Permits(Protocol):
-    def open(self, integration: str) -> Callable[[str, bytes], None]:
-        """Ready to add a permit; raises `OSError` if it could not."""
+    def open(self, integration: str, now: datetime) -> Callable[[str, bytes], None]:
+        """Ready to add a permit; raises `OSError` if it could not. Old ones are deleted."""
         ...
 
 
@@ -64,8 +64,9 @@ class McpPermits:
         if not is_tool(order.tool):
             raise _usage("`--tool` es el nombre de la herramienta, sin `mcp__<servidor>__`.")
         amount = spend.as_amount(order.max_cost)
-        if amount is None or amount <= 0:
-            raise _usage("`--max-cost` debe ser una cantidad mayor que cero.")
+        # Nothing measures the real cost: a symbolic cap would count next to nothing.
+        if amount is None or amount < 1:
+            raise _usage("`--max-cost` debe ser al menos 1, en la unidad del servicio.")
         declaration = self.declaration(order.integration_id)
         mcp = self.paid_mcp(declaration)
         if order.tool in mcp.free_tools:
@@ -94,9 +95,10 @@ class McpPermits:
             },
         }
         fits = "Cabe." if reason is None else f"No cabe ({reason})."
+        ask = " Hará falta la aprobación de Miguel: su coste no se estima." if approval else ""
         text = (
             f"Permitir una llamada a «{order.tool}» contaría {spend.plain(amount)} {unit} como "
-            f"gastados. {fits} No se ha concedido nada: repítelo con `--execute`."
+            f"gastados. {fits}{ask} No se ha concedido nada: repítelo con `--execute`."
         )
         return CommandResult(data=data, text=text)
 
@@ -105,7 +107,7 @@ class McpPermits:
     ) -> CommandResult:
         integration, project = order.integration_id, order.project_id
         try:
-            add = self.permits.open(integration)
+            add = self.permits.open(integration, self.now())
         except OSError:
             raise _unwritable("No se ha gastado ni permitido nada.") from None
         grant = self.gate.reserve(

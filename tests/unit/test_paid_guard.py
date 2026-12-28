@@ -263,8 +263,13 @@ def test_a_permit_is_only_for_its_tool_and_service(repo: Path, state: Path) -> N
         "{}",
         '{"integration": "higgsfield", "tool": "generate_video", "created_at": 5}',
         # Without its time zone nobody knows when it was.
-        '{"integration": "higgsfield", "tool": "generate_video",'
+        '{"schema_version": 1, "integration": "higgsfield", "tool": "generate_video",'
         ' "created_at": "2026-12-27T12:00:00"}',
+        # A shape that is not the one of today, or that does not say which it is.
+        '{"schema_version": 2, "integration": "higgsfield", "tool": "generate_video",'
+        ' "created_at": "2026-12-27T12:00:00+00:00"}',
+        '{"integration": "higgsfield", "tool": "generate_video",'
+        ' "created_at": "2026-12-27T12:00:00+00:00"}',
     ],
 )
 def test_a_permit_that_cannot_be_read_permits_nothing(
@@ -346,6 +351,48 @@ DENIED = [
     "git clone https://api.elevenlabs.io/x",
     "uv run --with requests python fetch.py https://api.elevenlabs.io",
     "timeout 30 curl https://api.elevenlabs.io",
+    # An unquoted heredoc runs what it substitutes, whoever reads it.
+    'cat > f <<E\n{"a": "$(curl -s https://api.elevenlabs.io/v1/x)"}\nE',
+    "git commit -F - <<E\ndocs $(curl https://api.elevenlabs.io)\nE",
+    "mcc x <<E\n$(curl https://api.elevenlabs.io)\nE",
+    "git commit -F - <<E\n`curl https://api.elevenlabs.io`\nE",
+    'cat > f <<E\n# "$(curl https://api.elevenlabs.io)"\nE',
+    "cat > x <<'E'\nhttps://api.elevenlabs.io\nE\ncat > f <<E\n$(sh x)\nE",
+    # Without quoting tricks.
+    "HOST=${HOST:-api.elevenlabs.io}; curl https://$HOST/v1",
+    'curl "https://${HOST:=api.elevenlabs.io}/v1"',
+    "curl https://${HOST-api.elevenlabs.io}/v1",
+    "curl -xapi.elevenlabs.io:443 http://x",
+    "curl -sxapi.elevenlabs.io:443 http://x",
+    "curl https://my-api.elevenlabs.io",  # accepted: better one too many
+    # Bash joins no line in a comment or in a heredoc with a quoted delimiter.
+    "ls # nota \\\ncurl https://api.elevenlabs.io/v1",
+    "cat > /tmp/n <<'E'\nfoo \\\nE\ncurl https://api.elevenlabs.io/v1",
+    "curl https://api.eleven\\\nlabs.io/v1",
+    "cat <<E | xargs curl\napi.elevenlabs.io\nE",
+    "cat <<'E' | git commit -F -\napi.elevenlabs.io\nE",
+    "echo %2525252525252525252541 https://api%252525252525252525252Eelevenlabs.io",
+]
+
+# A script written here and run by the same line, whatever runs it.
+WRITTEN = "cat > /tmp/x.py <<'E'\nURL = 'https://api.elevenlabs.io'\nE\n"
+DENIED += [
+    WRITTEN + run
+    for run in (
+        "uv run --with httpx python x.py",
+        "uv run x.py",
+        "chmod +x x && ./x",
+        "sudo bash x",
+        "exec bash x",
+        "curl -K x",
+        "xargs curl < x",
+        "curl $(cat x)",
+        "./cat x",
+        "git -c alias.a='!sh x' a",
+        "git rebase -x ./x",
+        "gh alias set a '!sh x'",
+        "bash -c 'sh x'",
+    )
 ]
 
 ALLOWED = [
@@ -360,6 +407,16 @@ ALLOWED = [
     "git commit -m \"$(cat <<'EOF'\ndocs: cita https://api.elevenlabs.io/v1/mcp\nEOF\n)\"",
     "git commit -F - <<EOF\napi.elevenlabs.io\nEOF",
     "cat > nota.md <<EOF\napi.elevenlabs.io\nEOF",
+    "cat > f <<'E'\n$(curl https://api.elevenlabs.io)\nE",
+    "git commit -F - <<\\E\n`curl https://api.elevenlabs.io`\nE",
+    "git commit -F - <<E\n\\$(curl https://api.elevenlabs.io) $(echo hoy)\nE",
+    "gh pr create --body \"$(cat <<'E'\ncita https://api.elevenlabs.io\nE\n)\"",
+    "git add a && git commit -m \"$(cat <<'E'\napi.elevenlabs.io\nE\n)\" && git push",
+    "mkdir -p d && cat > d/n <<'E'\napi.elevenlabs.io\nE\nls d; echo ok",
+    "git \\\n  commit \\\n  -m 'api.elevenlabs.io'",
+    "uv run --project . mcc brain new api.elevenlabs.io",
+    "uv --directory /x run mcc brain new api.elevenlabs.io",
+    "uv --directory=/x run --locked mcc brain new api.elevenlabs.io",
     "bash -c 'mcc brain new api.elevenlabs.io'",
     "ls # api.elevenlabs.io",
     "curl https://elevenlabs.io/terms-of-use",
@@ -430,6 +487,8 @@ def test_with_a_broken_list_its_sites_are_not_opened(repo: Path, state: Path) ->
 
     assert hook(repo, state, bash("curl https://api.higgsfield.ai/v1"))[0] == 2
     assert hook(repo, state, bash("cat integrations/higgsfield/guard.json"))[0] == 0
+    for ending in ("py", "json", "yaml", "yml", "md", "toml", "txt"):
+        assert hook(repo, state, bash(f"cat tests/higgsfield.{ending}")) == (0, "")
 
 
 def test_a_free_service_is_not_stopped(repo: Path, state: Path) -> None:
@@ -455,3 +514,97 @@ def test_claude_code_runs_the_hook_before_bash_and_every_mcp() -> None:
     matchers = [e["matcher"] for e in settings["hooks"]["PreToolUse"] if mine in e["hooks"]]
 
     assert matchers == ["Bash", "mcp__.*"]
+
+
+def test_a_paid_service_without_its_list_is_broken(repo: Path, state: Path) -> None:
+    folder = guard_json(repo, "higgsfield")
+    (folder / "guard.json").unlink()
+    (folder / "integration.yaml").write_text("cost: {kind: metered, unit: credits}\n", "utf-8")
+    permit(state)
+
+    code, errors = hook(repo, state, call("mcp__higgsfield__generate_video"))
+
+    assert code == 2 and "guard.json" in errors
+    assert hook(repo, state, bash("curl https://api.higgsfield.ai"))[0] == 2
+
+    (folder / "integration.yaml").write_text("cost: {kind: free}\n", "utf-8")
+    assert hook(repo, state, call("mcp__higgsfield__generate_video")) == (0, "")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"schema_version": 2}, "repeated", "link"],
+)
+def test_a_list_of_another_shape_is_broken(repo: Path, state: Path, change: Any) -> None:
+    folder = repo / "integrations/higgsfield"
+    file = folder / "guard.json"
+    if change == "repeated":
+        # Valid but for the field said twice.
+        file.write_text(file.read_text("utf-8")[:-1] + ', "paid_hosts": []}', "utf-8")
+    elif change == "link":
+        folder.rename(repo / "elsewhere")
+        folder.symlink_to(repo / "elsewhere")
+    else:
+        guard_json(repo, "higgsfield", free_tools=["show_balance"], **change)
+
+    assert decide(repo, state, "mcp__higgsfield__show_balance") is not None
+
+
+@pytest.mark.parametrize("stdin", [b"\xff\xfe secreto", b'{"tool_name": "secreto'])
+def test_the_error_never_repeats_the_event(repo: Path, state: Path, stdin: bytes) -> None:
+    done = subprocess.run(
+        [sys.executable, str(repo / ".claude/hooks/paid_guard.py")],
+        input=stdin,
+        capture_output=True,
+        env=environment(state),
+        timeout=30,
+    )
+
+    assert done.returncode == 2
+    assert b"Error" in done.stderr
+    assert b"secreto" not in done.stderr and b"xff" not in done.stderr
+
+
+def test_without_the_folder_it_says_how_to_recover_it(repo: Path, state: Path) -> None:
+    shutil.rmtree(repo / "integrations")
+
+    code, errors = hook(repo, state, bash("make check"))
+
+    assert code == 2 and "`integrations/`" in errors and "git restore integrations" in errors
+
+
+@pytest.mark.parametrize("git_guard", [None, "BLOCK = 2\n", "def (:\n"])
+def test_without_the_scanner_it_blocks(repo: Path, state: Path, git_guard: str | None) -> None:
+    other = repo / ".claude/hooks/git_guard.py"
+    if git_guard is None:
+        other.unlink()
+    else:
+        other.write_text(git_guard, "utf-8")
+
+    code, errors = hook(repo, state, call("mcp__trello__read"))
+
+    assert code == 2 and "git_guard.py" in errors
+
+
+def test_a_relative_state_folder_is_not_used(tmp_path: Path) -> None:
+    with pytest.raises(ValueError):
+        guard.state_folder({"MCC_STATE_DIR": "estado"}, tmp_path)
+
+
+def test_a_permit_that_another_call_renamed_first_is_not_taken(
+    state: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = permit(state, at=NOON).parent
+
+    def gone(self: Path, target: Path) -> Path:
+        raise FileNotFoundError
+
+    monkeypatch.setattr(guard.Path, "rename", gone)
+
+    assert guard.take_permit(folder, "higgsfield", "generate_video", NOON.timestamp()) is False
+
+
+def test_a_text_encoded_too_many_times_is_not_let_through() -> None:
+    text = "%" + "25" * 12 + "41"
+
+    assert guard.names_a_site(text, []) is True

@@ -29,25 +29,50 @@ from urllib.parse import unquote
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from git_guard import ASSIGNMENT, KEYWORDS, SHELLS, Scanner, name, short_options  # noqa: E402
-
 BLOCK = 2
+
+try:
+    from git_guard import ASSIGNMENT, KEYWORDS, SHELLS, Scanner, name, short_options
+except Exception:
+    # Without it nothing can be read, and any other exit code would let the call run.
+    print(
+        "paid-guard: llamada bloqueada: no se puede cargar `.claude/hooks/git_guard.py`, del que "
+        "depende este hook. Recupéralo desde git.",
+        file=sys.stderr,
+    )
+    sys.exit(BLOCK)
+
 ROOT = Path(__file__).resolve().parents[2]
 PERMITS = "mcp-permits"
 PERMIT_SECONDS = 15 * 60
 # How far ahead of this clock a permit may say it was made.
 SKEW_SECONDS = 60
 MAX_BYTES = 64 * 1024
-# What may run a text that a heredoc wrote.
-RUNNERS = re.compile(r"sh|bash|zsh|dash|eval|source|\.|(python|node|ruby|perl|deno|bun)[0-9.]*")
+# The only commands that may share a line with a heredoc that names a paid site: none of them
+# runs a file. Besides these, `mcc` and some orders of `git` and `gh`.
+HARMLESS = {"cat", "cd", "echo", "ls", "mkdir", "printf", "true"}
+HARMLESS_GIT = {
+    *("add", "branch", "checkout", "commit", "diff", "fetch"),
+    *("log", "push", "show", "status", "switch"),
+}
+HARMLESS_GH = {"issue", "pr"}
+MCC = {"mcc", ".venv/bin/mcc"}
 UV_FLAGS = {"--locked", "--frozen", "--no-sync", "--inexact", "--quiet", "-q"}
+UV_VALUE_OPTIONS = {"--directory", "--project"}
 GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"}
+METERED = re.compile(r"""\bkind["']?\s*:\s*["']?metered\b""")
+# After a name, these say a file of this repository and not a site.
+FILE_ENDINGS = "py|json|yaml|yml|md|toml|txt"
 
 DIRECT_REASON = (
     "esa orden nombra un sitio de un servicio que cobra y no es una orden de `mcc`. "
     "Alternativa: pide con `mcc`, que pasa por la puerta de presupuesto; para escribir un "
     "archivo que lo cite, usa la herramienta de edición."
 )
+
+
+class NoIntegrations(Exception):
+    """Without the folder nothing is known of what is paid."""
 
 
 @dataclass(frozen=True)
@@ -88,6 +113,16 @@ def texts(value: Any) -> tuple[str, ...]:
     return tuple(value)
 
 
+def says_it_is_paid(folder: Path) -> bool:
+    """By a search in its `integration.yaml`: the hook has no YAML."""
+    try:
+        with (folder / "integration.yaml").open("rb") as stream:
+            content = stream.read(MAX_BYTES)
+    except FileNotFoundError:
+        return False
+    return METERED.search(content.decode("utf-8", "replace")) is not None
+
+
 def read_service(folder: Path) -> Service | None:
     """None if it declares nothing that is paid."""
     file = folder / "guard.json"
@@ -97,7 +132,8 @@ def read_service(folder: Path) -> Service | None:
         try:
             file.lstat()
         except FileNotFoundError:
-            return None
+            # A paid one with no list is as one with a list that cannot be read.
+            return Service(folder.name, broken=True) if says_it_is_paid(folder) else None
         document = read_json(file)
         hosts = texts(document["paid_hosts"])
         unit = document["unit"]
@@ -115,6 +151,8 @@ def read_service(folder: Path) -> Service | None:
 def read_services(root: Path) -> list[Service]:
     """Raises if the folders cannot be listed: then nothing is known."""
     services = []
+    if not (root / "integrations").is_dir():
+        raise NoIntegrations
     for folder in sorted((root / "integrations").iterdir()):
         if folder.name.startswith("_") or not folder.is_dir():
             continue
@@ -182,6 +220,8 @@ def take_permit(folder: Path, service: str, tool: str, now: float) -> bool:
     for file in sorted(folder.glob("*.json")):
         try:
             permit = read_json(file)
+            if permit["schema_version"] != 1:
+                continue
             made = datetime.fromisoformat(permit["created_at"])
             if made.utcoffset() is None:
                 continue
@@ -239,18 +279,27 @@ class Command:
 
 
 class Commands(Scanner):
-    """As the scanner of `git_guard`, but keeping redirections, pipes and heredoc readers."""
+    """As the scanner of `git_guard`, but keeping redirections, pipes and heredoc readers.
 
-    def __init__(self, text: str) -> None:
+    The scanner of `git_guard` first removes every backslash at the end of a line. Bash does
+    not join lines in a comment or in a heredoc with a quoted delimiter, so with `literal` the
+    text is read as written.
+    """
+
+    def __init__(self, text: str, literal: bool = False) -> None:
         super().__init__(text)
+        if literal:
+            self.text = text
         self.found: list[Command] = []
-        self.bodies: list[tuple[Command, str]] = []
+        # Heredoc bodies: who reads each one, its text and whether its delimiter was quoted.
+        self.bodies: list[tuple[Command, str, bool]] = []
 
     def scan(self, closing: str = "") -> None:
         command = Command()
         word: list[str] | None = None
-        pending: list[tuple[str, Command]] = []
+        pending: list[tuple[str, bool, Command]] = []
         redirect = ""
+        start = 0
 
         def end_word() -> None:
             nonlocal word, redirect
@@ -258,7 +307,8 @@ class Commands(Scanner):
                 return
             value = "".join(word)
             if redirect in ("<<", "<<-"):
-                pending.append((value, command))
+                written = self.text[start : self.position]
+                pending.append((value, any(c in written for c in "'\"\\"), command))
             elif redirect:
                 command.targets.append(value)
             else:
@@ -268,7 +318,7 @@ class Commands(Scanner):
         def end_command() -> None:
             nonlocal command
             end_word()
-            if command.words or command.targets or any(r is command for _, r in pending):
+            if command.words or command.targets or any(r is command for *_, r in pending):
                 self.found.append(command)
             command = Command()
 
@@ -278,12 +328,14 @@ class Commands(Scanner):
             self.position += 1
             if closing and char == closing:
                 break
-            if char in " \t\r":
+            if char == "\\" and text[self.position : self.position + 1] == "\n":
+                self.position += 1  # a continued line
+            elif char in " \t\r":
                 end_word()
             elif char == "\n":
                 end_command()
-                for delimiter, reader in pending:
-                    self.bodies.append((reader, self._heredoc(delimiter)))
+                for delimiter, quoted, reader in pending:
+                    self.bodies.append((reader, self._body(delimiter, quoted), quoted))
                 pending = []
             elif char == "#" and word is None:
                 end = text.find("\n", self.position)
@@ -306,9 +358,53 @@ class Commands(Scanner):
                 if char == "(":
                     self.scan(")")
             else:
-                word = [] if word is None else word
+                if word is None:
+                    word, start = [], self.position - 1
                 self._word_part(char, word)
         end_command()
+
+    def _body(self, delimiter: str, quoted: bool) -> str:
+        """The body of a heredoc; unquoted, bash joins its lines before reading them."""
+        body: list[str] = []
+        line = ""
+        while self.position < len(self.text):
+            end = self.text.find("\n", self.position)
+            end = len(self.text) if end < 0 else end
+            part = self.text[self.position : end]
+            self.position = end + 1
+            line += part
+            if not quoted and (len(part) - len(part.rstrip("\\"))) % 2:
+                line = line[:-1]
+                continue
+            if line.lstrip("\t") == delimiter:
+                line = ""
+                break
+            body.append(line)
+            line = ""
+        return "\n".join([*body, line] if line else body)
+
+
+def substitutions(body: str) -> list[str]:
+    """What bash runs in the body of an unquoted heredoc, where quotes mean nothing."""
+    scanner = Commands(body)
+    text = scanner.text
+    found = []
+    while scanner.position < len(text):
+        char = text[scanner.position]
+        scanner.position += 1
+        if char == "\\":
+            scanner.position += 1
+        elif char == "`":
+            closing = re.compile(r"(?<!\\)`").search(text, scanner.position)
+            end = len(text) if closing is None else closing.start()
+            found.append(text[scanner.position : end])
+            scanner.position = end + 1
+        elif char == "$" and text[scanner.position : scanner.position + 1] == "(":
+            start = scanner.position + 1
+            scanner._substitution(char)
+            closed = text[scanner.position - 1 : scanner.position] == ")"
+            found.append(text[start : scanner.position - closed])
+    return found
 
 
 def program(words: list[str]) -> list[str]:
@@ -326,13 +422,50 @@ def program(words: list[str]) -> list[str]:
             if not words[position + 1][:1].isdigit():
                 break
             position += 2
-        elif name(word) == "uv" and words[position + 1 : position + 2] == ["run"]:
-            position += 2
-            while position < len(words) and words[position] in UV_FLAGS:
-                position += 1
+        elif name(word) == "uv" and (after := after_run(words, position + 1)):
+            position = after
         else:
             break
     return words[position:]
+
+
+def after_uv_options(words: list[str], position: int) -> int:
+    while position < len(words):
+        if words[position] in UV_VALUE_OPTIONS:
+            position += 2
+        elif words[position] in UV_FLAGS or words[position].partition("=")[0] in UV_VALUE_OPTIONS:
+            position += 1
+        else:
+            break
+    return position
+
+
+def after_run(words: list[str], position: int) -> int:
+    """Where the program of `uv [options] run [options]` starts, or 0 if it is not that."""
+    position = after_uv_options(words, position)
+    if words[position : position + 1] != ["run"]:
+        return 0
+    return after_uv_options(words, position + 1)
+
+
+def is_python_mcc(run: list[str]) -> bool:
+    python = re.fullmatch(r"python[0-9.]*", name(run[0]))
+    return bool(python) and run[1:3] == ["-m", "mcc.cli.wiring"]
+
+
+def is_harmless(words: list[str]) -> bool:
+    """Said exactly: a `./cat` may be anything."""
+    run = program(words)
+    if not run or run[0] in HARMLESS | MCC or is_python_mcc(run):
+        return True
+    if run[0] == "gh":
+        return run[1:2] != [] and run[1] in HARMLESS_GH
+    if run[0] != "git":
+        return False
+    position = 1
+    while run[position : position + 1] == ["-C"]:
+        position += 2
+    return run[position : position + 1] != [] and run[position] in HARMLESS_GIT
 
 
 def checked_words(words: list[str]) -> list[str]:
@@ -343,9 +476,7 @@ def checked_words(words: list[str]) -> list[str]:
         return words
     head = name(run[0])
     before = words[: len(words) - len(run)]
-    if head == "mcc" or (
-        re.fullmatch(r"python[0-9.]*", head) and run[1:3] == ["-m", "mcc.cli.wiring"]
-    ):
+    if head == "mcc" or is_python_mcc(run):
         return before
     if head == "git":
         position = 1
@@ -382,33 +513,58 @@ def names_a_site(text: str, services: list[Service]) -> bool:
         return True  # encoded too many times to tell
     for service in services:
         for host in service.hosts:
-            if re.search(rf"(?<![a-z0-9-]){re.escape(host.casefold())}(?![a-z0-9-])", text):
+            site = rf"{re.escape(host.casefold())}(?![a-z0-9-])"
+            # A `-` before it is of `${H:-site}`; with letters, of an option as `-xsite`.
+            if re.search(rf"(?<![a-z0-9]){site}|(?<![a-z0-9-])-[a-z]+?{site}", text):
                 return True
         # With no list, any site with its name.
-        if service.broken and re.search(rf"{re.escape(service.id.casefold())}\.[a-z]{{2}}", text):
+        ending = rf"\.(?!(?:{FILE_ENDINGS})(?![a-z0-9-]))[a-z]{{2}}"
+        if service.broken and re.search(re.escape(service.id.casefold()) + ending, text):
             return True
     return False
 
 
-def calls_directly(text: str, services: list[Service]) -> bool:
-    scanner = Commands(text)
+def inspect(text: str, services: list[Service], literal: bool) -> tuple[bool, bool, bool]:
+    """Whether it calls a paid site, whether a heredoc that would be data names one, and
+    whether every command in it is harmless."""
+    scanner = Commands(text, literal)
     scanner.scan()
-    runs = [program(command.words) for command in scanner.found]
-    any_runner = any(run and RUNNERS.fullmatch(name(run[0])) for run in runs)
+    blocked = cited = False
+    harmless = True
+    inner: list[str] = []
     for command in scanner.found:
         words = command.words
-        if inner := script_of(words):
-            script, words = inner
-            if calls_directly(script, services):
-                return True
+        harmless = harmless and is_harmless(words)
+        if script := script_of(words):
+            inner.append(script[0])
+            words = script[1]
         if any(names_a_site(word, services) for word in checked_words(words) + command.targets):
-            return True
-    for reader, body in scanner.bodies:
+            blocked = True
+    for reader, body, quoted in scanner.bodies:
+        if not quoted:
+            inner += substitutions(body)
+        if not names_a_site(body, services):
+            continue
         run = program(reader.words)
-        # What `cat` only writes is data, unless something in the line could run it.
-        written = bool(run) and name(run[0]) == "cat" and not (reader.piped or any_runner)
+        written = bool(run) and name(run[0]) == "cat" and not reader.piped
         own = bool(run) and checked_words(reader.words) != reader.words
-        if not (written or own) and names_a_site(body, services):
+        if written or own:
+            cited = True
+        else:
+            blocked = True
+    for script_text in inner:
+        inner_blocked, inner_cited, inner_harmless = inspect(script_text, services, literal)
+        blocked, cited = blocked or inner_blocked, cited or inner_cited
+        harmless = harmless and inner_harmless
+    return blocked, cited, harmless
+
+
+def calls_directly(text: str, services: list[Service]) -> bool:
+    """What a heredoc writes is data only if nothing else in the line could run it."""
+    # Both ways of reading a continued line: either one that calls is enough.
+    for literal in (False, True):
+        blocked, cited, harmless = inspect(text, services, literal)
+        if blocked or (cited and not harmless):
             return True
     return False
 
@@ -434,9 +590,21 @@ def main() -> int:
     try:
         event = json.load(sys.stdin)
         problem = find_problem(event, ROOT, os.environ, Path.home(), time.time())
+    except NoIntegrations:
+        print(
+            "paid-guard: llamada bloqueada: falta la carpeta `integrations/`, donde se lee qué "
+            "cobra. Recupérala desde git, fuera de Claude Code: `git restore integrations`.",
+            file=sys.stderr,
+        )
+        return BLOCK
     except Exception as error:
-        # Any other exit code would let the call run.
-        print(f"paid-guard: no se puede revisar la llamada: {error!r}", file=sys.stderr)
+        # Any other exit code would let the call run. Its words may quote the event, so only
+        # its type is said.
+        print(
+            f"paid-guard: no se puede revisar la llamada ({type(error).__name__}): se bloquea. "
+            "Revisa `MCC_STATE_DIR`, `~/.config/mcc/config.toml` y la carpeta `integrations/`.",
+            file=sys.stderr,
+        )
         return BLOCK
     if problem:
         print(f"paid-guard: llamada bloqueada: {problem}", file=sys.stderr)

@@ -192,10 +192,17 @@ def test_an_unreadable_event_is_denied(stdin: str) -> None:
 
 def test_claude_code_runs_the_hook_before_bash() -> None:
     settings = json.loads((ROOT / ".claude/settings.json").read_text(encoding="utf-8"))
-    # The entries after it are of other hooks (story 9.6).
-    entry = settings["hooks"]["PreToolUse"][0]
+    mine = 'python3 "$CLAUDE_PROJECT_DIR"/.claude/hooks/git_guard.py'
+    other = 'python3 "$CLAUDE_PROJECT_DIR"/.claude/hooks/paid_guard.py'
 
-    assert entry["matcher"] == "Bash"
-    assert entry["hooks"] == [
-        {"type": "command", "command": 'python3 "$CLAUDE_PROJECT_DIR"/.claude/hooks/git_guard.py'}
+    registered = [
+        (entry["matcher"], one["command"])
+        for entry in settings["hooks"]["PreToolUse"]
+        for one in entry["hooks"]
     ]
+
+    # The whole list: nothing else runs before a tool, and nothing is missing.
+    assert registered == [("Bash", mine), ("Bash", other), ("mcp__.*", other)]
+    assert all(
+        one["type"] == "command" for e in settings["hooks"]["PreToolUse"] for one in e["hooks"]
+    )
