@@ -69,11 +69,14 @@ def test_the_media_guard_job_gets_the_range_of_the_pull_request() -> None:
     assert checkout["with"] == {"fetch-depth": 0}
     assert guard["run"] == "python3 scripts/media_guard.py"
     assert guard["env"] == {
-        "MEDIA_GUARD_EVENT": "${{ github.event_name }}",
+        # Run by hand there is no pull request: it checks origin/main..HEAD.
+        "MEDIA_GUARD_EVENT": (
+            "${{ github.event_name != 'workflow_dispatch' && github.event_name || '' }}"
+        ),
         "MEDIA_GUARD_BASE": "${{ github.event.pull_request.base.sha }}",
         "MEDIA_GUARD_HEAD": "${{ github.event.pull_request.head.sha }}",
     }
-    # A skipped job would not pass gate: on main it runs and checks nothing.
+    # `gate` never accepts it skipped.
     assert "if" not in workflow["jobs"]["media-guard"]
 
 

@@ -806,10 +806,13 @@ crea un render nuevo y devuelve el vídeo a `review` (AD-9, AD-18).
 
 ## Calidad, CI/CD y verificación
 
-`ci.yml` se ejecuta en cada PR y en `main`:
+`ci.yml` se ejecuta en cada PR, y a mano (`workflow_dispatch`) en cualquier rama. Ya no se ejecuta al fusionar en
+`main`:
 
 | Trabajo | Contenido | Origen |
 |---|---|---|
+| `changes` | `scripts/ci_changes.py` compara la fusión de prueba de la PR con su base y declara qué hacen falta de `python`, `studio`, `contracts` y `docs`. Ante la duda, o si la base no es `main`, todos | Propio |
+| `docs` | Los tests que leen la documentación y `make contracts`, solo cuando no hace falta `python` | Propio |
 | `python` | `uv sync --locked`, ruff (formato y reglas), mypy estricto, `lint-imports`, pytest con cobertura >= 80 % en líneas **y** en ramas | Propio |
 | `contracts` | Regenera `schemas/` y falla si cambia; valida ejemplos; `mcc skills lint`; `mcc integrations validate` | Propio |
 | `studio` | `npm ci`, lint, muestreo de una composición sintética de 2 s con Chrome y render corto | Propio |
@@ -818,7 +821,7 @@ crea un render nuevo y devuelve el vídeo a `review` (AD-9, AD-18).
 | `media-guard` | `scripts/media_guard.py` sobre todos los objetos de la historia de la PR | Propio |
 | `security` | `security.yml@v1`: gitleaks, Semgrep y Trivy | Factory |
 | `pr-policy` | La PR cita su historia, salvo las de versión y dependencias; título en Conventional Commits | Propio |
-| `gate` | Exige `success` en todos. Único check requerido. En `main`, `pr-policy` y `media-guard` terminan bien sin nada que revisar | Patrón de la factory, más estricto |
+| `gate` | Exige `success` en todos; solo acepta saltado un trabajo que `changes` declaró innecesario. Único check requerido. A mano se llama `gate-manual` y no lo sustituye | Patrón de la factory, más estricto |
 
 - **Cobertura.** La opción de mínimo de pytest-cov mezcla líneas y ramas en una cifra [M]. Un paso lee el informe
   JSON y exige 80 % a cada una por separado; el PRD pide líneas (NFR-5) y la factory, ambas. No se excluyen
@@ -826,8 +829,10 @@ crea un render nuevo y devuelve el vídeo a `review` (AD-9, AD-18).
 - **`media-guard`.** Lee los primeros bytes de cada objeto nuevo, no su extensión, y revisa la historia completa:
   un fichero añadido y luego borrado también falla. Límite de 1 MB. Medios solo en
   `tests/fixtures/media/`. La tipografía de `studio/assets/` va en una lista cerrada de binarios permitidos.
-- **Fallo cerrado.** El `gate` de la factory acepta trabajos omitidos; este no. No se usan filtros `paths`. Un
-  trabajo aparece en `ci.yml` en la misma PR que crea su carpeta.
+- **Fallo cerrado.** El `gate` de la factory acepta trabajos omitidos sin más. Este solo acepta saltado `python`,
+  `studio`, `contracts` o `docs` si `changes` terminó bien y declaró `false` para ese trabajo; `python` y `docs` no
+  pueden saltarse a la vez. `changes`, `media-guard`, `security` y `pr-policy` nunca se saltan. No se usan filtros
+  `paths` en los disparadores. Un trabajo aparece en `ci.yml` en la misma PR que crea su carpeta.
 - **macOS.** La suite de Python se ejecuta en macOS cada semana y antes de cada versión, fuera de `gate`: los
   minutos de macOS en repositorios privados cuestan más [M]. En el Mac se ejecuta `make check`.
 - **Sonar.** No se usa: `sonar.yml` de la factory espera las rutas `backend/` y `frontend/`.
@@ -838,8 +843,9 @@ crea un render nuevo y devuelve el vídeo a `review` (AD-9, AD-18).
   Mac usan el repositorio en una etiqueta.
 - **`factory.yml`** declara componentes, sus órdenes de comprobación, controles humanos y rutas protegidas:
   `.github/workflows/`, `factory.yml`, `docs/constitution.md`,
-  `lefthook.yml`, `.claude/hooks/`, `.claude/settings.json`, `scripts/media_guard.py`, `studio/engine/v1/` tras
-  publicarse, y los contratos de `import-linter` en `pyproject.toml`.
+  `lefthook.yml`, `.claude/hooks/`, `.claude/settings.json`, `scripts/media_guard.py`, `scripts/ci_changes.py`,
+  `scripts/check_gate.py`, `studio/engine/v1/` tras publicarse, y los contratos de `import-linter` en
+  `pyproject.toml`.
 
 ### Tipos de test
 

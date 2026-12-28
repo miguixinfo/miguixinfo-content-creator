@@ -57,8 +57,9 @@ def problems(event: Mapping[str, Any], root: Path) -> list[str]:
 
 def main() -> int:
     name = os.environ.get("GITHUB_EVENT_NAME", "")
-    if name == "push":
-        print("pr-policy: en un push no hay PR, nada que revisar")
+    # A run by hand does not report `gate`, so it cannot replace the check of a pull request.
+    if name in ("push", "workflow_dispatch"):
+        print(f"pr-policy: en un {name} no hay PR, nada que revisar")
         return 0
     try:
         if name != "pull_request":

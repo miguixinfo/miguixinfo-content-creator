@@ -1748,6 +1748,25 @@ con vídeo dentro, y cómo se ve el blanco a 203 nits en la pantalla del Mac.
   - Un `video.json` que no se puede leer no detiene la orden: queda fuera de las dos listas y sale en `warnings`.
   - `set-cleanup` se rechaza en un proyecto archivado, como `set-sync` al conectar; admite `--dry-run` y `--actor`.
 
+- 2026-12-28 — Coste de la CI (`bug-ci-cost.md`, pedido por Miguel):
+  - `ci` ya no se ejecuta al fusionar en `main`; `workflow_dispatch` lo lanza entero a mano, con `gate-manual` en lugar
+    de `gate`.
+  - `python`, `studio` y `contracts` se ejecutan solo si la PR cambia lo suyo (`scripts/ci_changes.py`); ante una ruta
+    que no conoce o cualquier duda, todos. Una PR solo de documentación ejecuta `docs`, con los tests que la leen.
+    `media-guard`, `security` y `pr-policy` se ejecutan siempre.
+  - **Lo que se pierde:** nada avisa en `main` si dos PR que no chocan en git se rompen entre sí. La PO trae `main` a la
+    rama antes de la última subida y lanza `ci` a mano en `main` antes de cada versión.
+  - **Alcance.** Se decide sobre la fusión de prueba de la PR (lo que se fusionaría) y solo se recorta si la base es
+    `main`.
+  - **Rutas protegidas.** `scripts/ci_changes.py` y `scripts/check_gate.py` entran en `protected_paths`.
+  - **Pendiente de aprobación expresa de Miguel.** La constitución dice «Ningún gate se desactiva, se salta ni se marca
+    como opcional para conseguir verde». Aquí se salta por innecesario, no para lograr verde. Si Miguel quiere, se
+    aclara en la constitución en otra PR.
+  - **Recomendación para Miguel, ahora que el repositorio es público:** proteger `main` exigiendo `gate` con «Require
+    branches to be up to date before merging», y exigir aprobación para ejecutar los workflows de colaboradores
+    externos.
+  - **Regla para la PO:** no fusiona sin Miguel una PR de un fork ni una que toque rutas protegidas.
+
 ### SP-5 — rclone con cliente propio y Google Drive (2026-12-25)
 
 **Falta solo la lectura del día 8.** Medido contra el Drive real, con archivos sintéticos en `mcc-spike-sp5`, desde una sesión

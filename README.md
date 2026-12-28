@@ -63,7 +63,9 @@ make check
 ```
 
 Ejecuta lo mismo que el trabajo `python` de la CI: arquitectura, formato, reglas, tipos, esquemas
-(`make contracts`), guarda de medios y tests con un mínimo del 80 % de cobertura en líneas y en ramas. En cada PR, el resultado `gate` falla si algún trabajo falla, se cancela o no se ejecuta.
+(`make contracts`), guarda de medios y tests con un mínimo del 80 % de cobertura en líneas y en ramas. En cada PR, el resultado `gate` falla si algún trabajo falla, se cancela o no se ejecuta, salvo `python`, `studio`,
+`contracts` o `docs` saltados porque la PR no toca lo suyo (`scripts/ci_changes.py`). Fusionar no repite la CI en
+`main`; el flujo `ci` se puede lanzar entero a mano.
 
 ## Guardas locales
 

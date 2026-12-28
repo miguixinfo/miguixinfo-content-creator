@@ -70,5 +70,7 @@ agents:
     - .claude/hooks/
     - .claude/settings.json
     - scripts/media_guard.py
+    - scripts/ci_changes.py  # decide qué trabajos de la CI se ejecutan
+    - scripts/check_gate.py  # decide si `gate` pasa
     - studio/engine/v1/  # protegido desde que se publique
     - pyproject.toml  # solo los contratos de import-linter
