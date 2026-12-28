@@ -2059,3 +2059,16 @@ Consecuencias para la parte B:
   - Un render que es una tubería o un dispositivo sale como `linked_path` (`PATH_OUTSIDE_PROJECT`), no como clave.
   - `VIDEO_NOT_FOUND` de `restore` lleva en `details.unread` por qué no se ha podido leer lo demás.
   - Un evento de marca o de anulación fechado a menos de un día de la primera o la última fecha posible no cuenta.
+
+### Spike 10.8 — Diseño del panel (2026-12-28)
+
+- **Decisión:** el panel sigue el diseño de `docs/design/dashboard/`. Miguel vio el prototipo y lo aprobó el 2026-12-28 a las 23:40
+  (hora de Madrid) con «Me parece bien». No contestó una a una a las ocho preguntas ni pidió cambios.
+- **Quién lo hizo:** Claude, en Claude Design, a petición de Miguel. El PRD decía que lo diseñaba él.
+- **Cuatro pantallas:** Por decidir (la primera que se ve), Biblioteca, Vídeo y Conversación. Liberar espacio en Drive se abre desde Por
+  decidir.
+- **Cuentas:** cada una tiene un color fijo en la franja y en el botón de aprobar, siempre junto a su nombre.
+- **Gasto:** se aprueba en Por decidir, nunca como permiso de la conversación (E10-REQ-08.4).
+- **Pendiente de confirmar al construir:** la correspondencia entre los estados del panel y los de `mcc`, y los códigos
+  `AGENT_LIMIT_REACHED`, `JOB_INTERRUPTED`, `CONNECTION_LOST` y `SESSION_EXPIRED`.
+- **Sin probar:** el prototipo se comprobó en Chromium a 390 y a 1.280 px, no en un teléfono de verdad.
