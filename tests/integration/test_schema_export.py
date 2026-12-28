@@ -1,4 +1,7 @@
-"""`mcc schema export`, in a real process (E01-REQ-04.11 and 04.12)."""
+"""`mcc schema export` (E01-REQ-04.11 and 04.12).
+
+The human text and the group without a command launch the installed `mcc`; the rest uses `invoke`.
+"""
 
 import json
 import os

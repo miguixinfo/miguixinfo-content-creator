@@ -50,6 +50,8 @@ metaesquema en cada salida y esperar de verdad bloqueos que el propio test retie
 - `tests/support/cli.py` llama al mismo `main()` que la orden instalada, con el entorno y la carpeta que se le dan, y
   los restaura al terminar. Lanza un proceso si el `rclone` falso de ese `PATH` está configurado para matar a quien lo
   llama.
+- Lo escrito en los descriptores 1 y 2 (procesos hijos, `os.write`) también es salida, y una orden en el proceso que
+  pasa de 60 segundos se interrumpe con `SIGALRM`, como el `timeout` de las que lanzan un proceso.
 - `mcc` construye el árbol de órdenes una sola vez por ejecución (`cli/adapters/inbound/runner.py`); antes Typer lo
   construía dos veces. No cambia lo que hace ninguna orden.
 - `assert_contract` comprueba el esquema del sobre contra su metaesquema una vez por proceso.

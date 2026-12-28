@@ -1,4 +1,4 @@
-"""E01-REQ-12: `mcc doctor` as a real process.
+"""E01-REQ-12: `mcc doctor` end to end.
 
 The tools are stubs in a PATH of their own, so no result depends on what the machine has.
 Only the hooks cases use the real git of the checkout and the locked lefthook.

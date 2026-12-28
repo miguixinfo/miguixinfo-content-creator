@@ -1,6 +1,7 @@
 """E02-REQ-04, INV-2, INV-3 and INV-11.8: `mcc` only works with a valid store outside git.
 
-Every case runs the real `mcc` with a HOME of its own inside `tmp_path`.
+Every case has a HOME of its own inside `tmp_path`. Most run `mcc` with `invoke`; bytes that are
+not UTF-8 launch the installed command.
 """
 
 import json
