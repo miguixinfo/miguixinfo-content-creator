@@ -20,6 +20,7 @@ def sync_app(
         [str, bool, str, str | None, str | None, bool, str | None, str], CommandResult
     ],
     cleanup: Callable[[str, str | None, int], CommandResult],
+    restore: Callable[[str, list[str], bool, str | None, str], CommandResult],
 ) -> typer.Typer:
     app = typer.Typer(rich_markup_mode=None, help="La copia de un proyecto en la nube.")
 
@@ -116,5 +117,23 @@ def sync_app(
     ) -> CommandResult:
         """Recomienda qué vídeos publicados quitar de la nube. Solo lee."""
         return cleanup(project_id, cursor, limit)
+
+    @app.command("restore")
+    def restore_command(
+        context: typer.Context,
+        project_id: Annotated[str, typer.Option("--project", help="Proyecto de los vídeos.")],
+        videos: Annotated[
+            list[str],
+            typer.Option("--video", help="Vídeo que vuelve a la nube; se repite por cada uno."),
+        ],
+        execute: Annotated[
+            bool, typer.Option("--execute", help="Sube; sin ella solo se ve el plan.")
+        ] = False,
+        source: Annotated[
+            str | None, typer.Option("--source", help="Mensaje de Miguel que lo pide.")
+        ] = None,
+    ) -> CommandResult:
+        """Vuelve a subir los renders que se quitaron de la nube. No quita nada."""
+        return restore(project_id, videos, execute, source, context.obj)
 
     return app

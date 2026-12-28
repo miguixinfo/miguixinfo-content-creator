@@ -2031,3 +2031,31 @@ Consecuencias para la parte B:
     orden que mira, hasta que lo baja.
   - **Pendiente para los pasos siguientes:** cada evento nuevo de una ruta debe llevar un `at` posterior al último de
     esa ruta, también si el reloj de la máquina va atrasado; si no, puede no ganar.
+- 2026-12-28 — Historia 6.6, parte B, paso 3: `mcc sync restore` (**pendiente de que el arquitecto confirme** lo añadido
+  a contracts-outline.md). Lo que la historia no decía:
+  - Se recuperan los renders con marca vigente del remoto actual de cada `--video`. El vídeo tiene que estar en el
+    proyecto y en esta máquina (`VIDEO_NOT_FOUND` si no).
+  - Un vídeo sin marcas no es un error: plan vacío y código 0. Así repetir la orden acabada no falla. La «huella marcada»
+    de E06-REQ-11.15 es la de la copia local (`RENDER_CHANGED`).
+  - Lo que la nube ya tiene con la huella marcada anula la marca sin subir, también si aquí no hay copia. Con otra huella
+    o el nombre con otras mayúsculas es `SYNC_CONFLICT`, también si ese contenido es el de aquí.
+  - Se niega todo lo que detiene a `push` entero: conflicto en `project.yaml`, `events/` o `spend/`, nombre repetido en la
+    nube o carpeta ausente. Un conflicto en otro archivo del vídeo no impide recuperar su render.
+  - `--source` se pide solo con `--execute`; el plan y sus errores no lo necesitan. El evento sale con actor `owner`.
+  - Sirve en cualquier máquina: no mira `MCC_HOST_ROLE`.
+  - No sube el registro: viaja con el siguiente `push`. Si el archivo está en la nube, la marca ya no cuenta.
+  - Si el evento no se puede escribir, la orden falla (`CONTENT_ROOT_NOT_WRITABLE`), al contrario que en otros cambios
+    con historial: sin él la marca seguiría vigente. Repetirla no vuelve a subir.
+  - El evento dice al menos un microsegundo más que la marca que anula. La orden de papelera tiene que hacer lo mismo
+    respecto al último evento de la ruta.
+  - `docs/sync-guide.md` aún no existe (es de la historia 5): la orden queda sin guía.
+- 2026-12-28 — Historia 6.6, parte B, paso 3: cambios tras la revisión independiente:
+  - El `--source` de `sync restore` y `sync resolve` es una sola línea: con caracteres de control o de formato, o con una
+    clave tal como la escribiría el historial (JSON), es `USAGE_ERROR` y no se repite.
+  - Con un conflicto que detiene `restore` entero, `details.paths` son las rutas que chocan y la pista remite a
+    `mcc sync status`.
+  - Una marca sin subida (`unmark`) que ya no está en la nube al anotarla sigue siendo `SYNC_VERIFY_FAILED`, sin hablar
+    de una subida ni de `_versions/`.
+  - Un render que es una tubería o un dispositivo sale como `linked_path` (`PATH_OUTSIDE_PROJECT`), no como clave.
+  - `VIDEO_NOT_FOUND` de `restore` lleva en `details.unread` por qué no se ha podido leer lo demás.
+  - Un evento de marca o de anulación fechado a menos de un día de la primera o la última fecha posible no cuenta.

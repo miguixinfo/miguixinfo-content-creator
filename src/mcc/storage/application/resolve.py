@@ -27,7 +27,6 @@ from mcc.shared.api import (
     CommandError,
     CommandResult,
     WarningInfo,
-    looks_secret,
     printable,
 )
 from mcc.storage.application.book import (
@@ -44,6 +43,7 @@ from mcc.storage.application.book import video_of as folder_of
 from mcc.storage.application.pull import Inbox, own_log, unexpected
 from mcc.storage.application.push import Outbox, Staged
 from mcc.storage.application.report import render_notes
+from mcc.storage.application.source import check_source
 from mcc.storage.application.status import (
     CloudBackend,
     Looked,
@@ -147,12 +147,8 @@ def resolve(
             "`--execute` necesita `--keep` y `--plan`: se elige sobre lo que se ha visto.",
             "Ejecuta antes sin `--execute` y usa su `data.plan.plan_id`.",
         )
-    if order.source is not None and (not order.source.strip() or looks_secret(order.source)):
-        raise CommandError(
-            USAGE_ERROR,
-            "`--source` es la referencia al mensaje de Miguel, sin claves y no en blanco.",
-            "Repite con la referencia del mensaje.",
-        )
+    if order.source is not None:
+        check_source(order.source)
     looked = look(
         order.parts,
         order.unit,

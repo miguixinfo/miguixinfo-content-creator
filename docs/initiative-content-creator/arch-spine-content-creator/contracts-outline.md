@@ -814,6 +814,20 @@ ejecución: si algo cambia entre dos páginas, se desplaza, así que un plan de 
 sale solo en `warnings`; una publicación que no se puede leer, además, deja su vídeo en `not_recommended` con
 `no_evidence`. Una carpeta de vídeo que solo está en la nube avisa con `VIDEO_ONLY_IN_CLOUD`.
 
+`mcc sync restore --project <proyecto> --video <id>… [--execute --source <mensaje>]` vuelve a subir los renders de esos
+vídeos que tienen una marca vigente de este remoto, y la anula. Sin `--execute` da el plan y no escribe nada; `--execute`
+sin `--source` es `AUTHORIZATION_REQUIRED`. Sube como `push` (mismo turno, misma orden, `--backup-dir` a `_versions/`)
+solo lo que aquí tiene la huella marcada y falta en la nube; lo que la nube ya tiene con esa huella no se sube y solo se
+anula la marca. Con la huella en la nube comprobada anota un `sync.cloud_restored` por archivo, con `remote` y un `at`
+posterior al de la marca. Todo se mira antes de subir nada: un problema en un archivo no deja subir ninguno. `data`:
+`configured`, `unit`, `changed`, `videos`, `plan` (`files` con `path`, `video_id`, `action` `upload` o `unmark` y
+`size_bytes`; `total_bytes` de lo que se sube), `uploaded`, `restored` (marcas anuladas) y `pending` (`path`, `reason` y
+`kept_in`). Los `reason` son los de `push` más `cloud_conflict`, `secret_content`, `linked_path`, `no_local_copy`,
+`changed_local` y `not_recorded`. Sin marcas, `ok` con el plan vacío. Fallos: `USAGE_ERROR` (2); `SYNC_NOT_CONFIGURED`,
+`SYNC_SECRET_FOUND`, `PATH_OUTSIDE_PROJECT` y `CONTENT_ROOT_NOT_WRITABLE` (3); `VIDEO_NOT_FOUND` y `RENDER_NOT_FOUND`
+(4); `RENDER_CHANGED`, `SYNC_CONFLICT`, `SYNC_REMOTE_ABSENT`, `REVISION_CONFLICT` y `WRITE_LOCKED` (5);
+`AUTHORIZATION_REQUIRED` (6); y los de la nube (8, `TOOL_MISSING` 7).
+
 El remoto por proyecto es `<remote>/projects/<project_id>`. Las carpetas `accounts/` y `shared/` se sincronizan como
 una unidad propia con el identificador reservado `_common`. Las versiones reemplazadas van a
 `<remote>/_versions/<aaaammddThhmmssZ>-<request_id>/<ruta>`, fuera de la carpeta sincronizada.
