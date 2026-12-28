@@ -6,12 +6,13 @@ minimal environment, and notes every command line and the names of its environme
 """
 
 import json
+import shutil
 import sys
 from pathlib import Path
 from typing import Any
 
 _SCRIPT = """
-import hashlib, json, os, re, subprocess, sys, time
+import hashlib, json, os, re, sys, time
 from pathlib import Path
 
 here = Path(__file__).resolve().parent
@@ -81,6 +82,9 @@ else:
                     # Says who it is, and may leave a helper behind, as a wrapper would.
                     pids = [os.getpid()]
                     if hook.get("helper"):
+                        # Only here: every call pays for what is imported at the top.
+                        import subprocess
+
                         quiet = subprocess.DEVNULL
                         sleeper = [sys.executable, "-c", "import time; time.sleep(60)"]
                         helper = subprocess.Popen(
@@ -164,6 +168,19 @@ else:
 """
 
 
+def kills_its_caller(path: str) -> bool:
+    """Whether the `rclone` found in `path` is a fake that is told to kill whoever runs it."""
+    found = shutil.which("rclone", path=path)
+    file = Path(found).with_name("fake.json") if found else None
+    if file is None or not file.is_file():
+        return False
+    config = json.loads(file.read_text(encoding="utf-8"))
+    hooks = config.get("hooks", [])
+    return bool(config.get("kill_after")) or any(
+        hook.get("kill") and not hook.get("done") for hook in hooks
+    )
+
+
 class FakeRclone:
     def __init__(self, folder: Path, remote_root: Path) -> None:
         self.folder = folder
@@ -171,7 +188,7 @@ class FakeRclone:
         folder.mkdir(parents=True, exist_ok=True)
         remote_root.mkdir(parents=True, exist_ok=True)
         script = folder / "rclone"
-        script.write_text(f"#!{sys.executable}\n{_SCRIPT}", encoding="utf-8")
+        script.write_text(f"#!{sys.executable} -IS\n{_SCRIPT}", encoding="utf-8")
         script.chmod(0o755)
         self.configure(
             version="v1.76.1",

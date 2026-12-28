@@ -12,7 +12,6 @@ import os
 import stat
 import subprocess
 import sys
-import sysconfig
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -31,9 +30,9 @@ from mcc.workspace.adapters.outbound.locks import FileLocks, lock_file
 from mcc.workspace.adapters.outbound.manifests import Disk, FileManifests, ManifestFolder
 from mcc.workspace.api import SendBlock, can_send
 from mcc.workspace.application.projects import Written
+from tests.support.cli import MCC
 from tests.support.contracts import assert_contract, load
 
-MCC = str(Path(sysconfig.get_path("scripts")) / "mcc")
 NAME = "project.yaml"
 
 

@@ -3,17 +3,16 @@
 import json
 import os
 import subprocess
-import sysconfig
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from mcc.cli.api import create_app, execute
+from tests.support.cli import invoke
 from tests.support.contracts import assert_contract
 
 ROOT = Path(__file__).resolve().parents[2]
-MCC = str(Path(sysconfig.get_path("scripts")) / "mcc")
 VALID = "name: mcc-demo\ndescription: Enseña a usar la CLI.\n"
 
 
@@ -278,15 +277,7 @@ def test_skills_of_others_are_ignored(tmp_path: Path, lint: Any) -> None:
 
 
 def command(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [MCC, *args],
-        cwd=cwd,
-        env=os.environ,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=60,
-    )
+    return invoke(*args, env=os.environ, cwd=cwd)
 
 
 def test_the_repository_passes_from_any_of_its_folders() -> None:

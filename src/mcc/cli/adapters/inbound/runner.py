@@ -80,9 +80,11 @@ def run(
         # Help and stray prints are captured so stdout only ever gets one document.
         captured = io.StringIO()
         try:
-            command = _command_path(app, args)
+            # Built once: `app(...)` would build the whole tree of orders again.
+            tree = get_command(app)
+            command = _command_path(tree, args)
             with redirect_stdout(captured):
-                returned = app(
+                returned = tree.main(
                     args=args,
                     prog_name=PROGRAM,
                     standalone_mode=False,
@@ -183,8 +185,8 @@ def _take_human_flag(argv: Sequence[str]) -> tuple[list[str], bool]:
     return options + list(argv[end:]), len(options) < end
 
 
-def _command_path(app: typer.Typer, args: Sequence[str]) -> str:
-    node: object = get_command(app)
+def _command_path(tree: object, args: Sequence[str]) -> str:
+    node = tree
     path: list[str] = []
     for arg in args:
         if arg.startswith("-"):

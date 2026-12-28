@@ -1,12 +1,12 @@
 """E02-REQ-04, INV-2, INV-3 and INV-11.8: `mcc` only works with a valid store outside git.
 
-Every case runs the real `mcc` with a HOME of its own inside `tmp_path`.
+Every case has a HOME of its own inside `tmp_path`. Most run `mcc` with `invoke`; bytes that are
+not UTF-8 launch the installed command.
 """
 
 import json
 import os
 import subprocess
-import sysconfig
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -14,10 +14,10 @@ from typing import Any
 import pytest
 
 from mcc.cli.api import create_app, execute
+from tests.support.cli import MCC, invoke
 from tests.support.contracts import assert_contract
 
 ROOT = Path(__file__).resolve().parents[2]
-MCC = str(Path(sysconfig.get_path("scripts")) / "mcc")
 WORK_DIRS = ("MCC_STATE_DIR", "MCC_CACHE_DIR", "MCC_SCRATCH_DIR")
 
 
@@ -53,15 +53,7 @@ def mcc_in(cwd: Path, home: Path, *args: str, **variables: str) -> subprocess.Co
     }
     (home.parent / "temp").mkdir(exist_ok=True)
     env |= {"HOME": str(home), "TMPDIR": str(home.parent / "temp")} | variables
-    return subprocess.run(
-        [MCC, *args],
-        cwd=cwd,
-        env=env,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=60,
-    )
+    return invoke(*args, env=env, cwd=cwd)
 
 
 def envelope(result: subprocess.CompletedProcess[str]) -> dict[str, Any]:

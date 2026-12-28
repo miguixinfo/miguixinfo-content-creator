@@ -17,8 +17,9 @@ import pytest
 
 from mcc.storage.adapters.outbound import local_tree
 from mcc.storage.adapters.outbound.local_tree import LocalTree
-from tests.integration.test_project import MCC, create, snapshot, store
+from tests.integration.test_project import create, snapshot, store
 from tests.integration.test_sync_status import KEY, Cloud, cloud, codes, write
+from tests.support.cli import MCC
 
 __all__ = ["cloud", "store"]
 
