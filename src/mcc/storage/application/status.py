@@ -6,7 +6,7 @@ any part of a side is a failure of the order, never a side with less in it.
 
 import hashlib
 from collections import Counter
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -34,7 +34,10 @@ from mcc.storage.domain.exclusions import (
     scans_content,
     shown_path,
 )
+from mcc.storage.domain.marks import apply_marks, marks_in
 
+# Far more than what one machine writes in a day.
+_LOG_BYTES = 64 * 1024 * 1024
 # The unit of `accounts/` and `shared/`, which no project can be called.
 COMMON = "_common"
 _SHOWN_FAILURES = 20
@@ -139,6 +142,8 @@ class Looked:
     remote: Mapping[str, FileState]
     # Files of the cloud left out because reading them found a key.
     remote_secrets: tuple[str, ...] = ()
+    # What a cleanup took out of the cloud, by path, with the hash that its mark says.
+    cleaned: Mapping[str, str] = field(default_factory=dict)
 
 
 def look(
@@ -190,7 +195,7 @@ def look(
                 raise _changed([path]) from error
         return starts_with(cloud.read(part.folder, name, shorter.size_bytes), shorter)
 
-    comparison = compare(
+    compared = compare(
         here.files,
         listed,
         base=base,
@@ -199,7 +204,53 @@ def look(
         excluded=excluded,
         extends=extends,
     )
-    return Looked(comparison, tuple(absent), ignored, here.files, dict(listed), tuple(secrets))
+    marks = marks_in(_history(parts, here.files, dict(listed), cloud, local))
+    differences = apply_marks(compared.differences, marks, here.files, dict(listed), excluded)
+    comparison = Comparison(differences, compared.excluded)
+    cleaned = {
+        d.path: marks[path_key(d.path)].sha256
+        for d in differences
+        if d.change is Change.CLOUD_CLEANED
+    }
+    return Looked(
+        comparison, tuple(absent), ignored, here.files, dict(listed), tuple(secrets), cleaned
+    )
+
+
+def _history(
+    parts: tuple[Part, ...],
+    here: Mapping[str, FileState],
+    there: Mapping[str, FileState],
+    cloud: CloudBackend,
+    local: LocalFiles,
+) -> Iterator[bytes]:
+    """The logs of `events/` of both sides of a project, for its marks. A machine whose history
+    is not up to date learns them from the cloud; the same content is read once."""
+    project = next((part for part in parts if not part.prefix), None)
+    if project is None:
+        return
+    for path in here:
+        if _is_log(path):
+            try:
+                yield _whole(local.read((*project.local, *path.split("/"))))
+            except OSError as error:
+                raise _changed([path]) from error
+    for path, state in there.items():
+        if _is_log(path) and here.get(path) != state:
+            yield _whole(cloud.read(project.folder, path))
+
+
+def _is_log(path: str) -> bool:
+    return path.startswith("events/") and path.endswith(".jsonl")
+
+
+def _whole(chunks: Iterable[bytes]) -> bytes:
+    content = bytearray()
+    for chunk in chunks:
+        content += chunk
+        if len(content) > _LOG_BYTES:
+            break
+    return bytes(content)
 
 
 def missing_voices(looked: Looked) -> bool:

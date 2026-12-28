@@ -43,6 +43,7 @@ from mcc.storage.application.book import (
 from mcc.storage.application.book import video_of as folder_of
 from mcc.storage.application.pull import Inbox, own_log, unexpected
 from mcc.storage.application.push import Outbox, Staged
+from mcc.storage.application.report import render_notes
 from mcc.storage.application.status import (
     CloudBackend,
     Looked,
@@ -237,9 +238,10 @@ class _Run:
     def _half_done(self, where: str, entry: Mapping[str, Any]) -> bool:
         """While something still differs there and the base of a file of the order has not
         moved: once both sides agree on it, by whatever means, the base does."""
-        return any(_inside(d.path, where) for d in self.looked.comparison.differences) and any(
-            _sha(self.book.files.get(f)) == sha for f, sha in entry["files"].items()
-        )
+        return any(
+            _inside(d.path, where) and d.change is not Change.CLOUD_CLEANED
+            for d in self.looked.comparison.differences
+        ) and any(_sha(self.book.files.get(f)) == sha for f, sha in entry["files"].items())
 
     def _start(self) -> None:
         """Before the first file of the choice is replaced."""
@@ -411,6 +413,10 @@ class _Run:
                 if both[0] is not None and both[1] is not None:
                     self.fields[path] = differing_fields(both[0], both[1])
 
+    def _travelling(self) -> list[str]:
+        """The `video.json` of the video that is being resolved."""
+        return [f"{self.path}/video.json"] if self.folder else []
+
     def _view(self, state: FileState | None) -> Any:
         return None if state is None else {"sha256": state.sha256, "size_bytes": state.size_bytes}
 
@@ -436,6 +442,9 @@ class _Run:
             )
         for difference in self.found:
             chosen = difference.local if keep == "local" else difference.remote
+            # What a cleanup took out is not uploaded again (E06-REQ-11.8).
+            if difference.change is Change.CLOUD_CLEANED:
+                continue
             if difference.path.endswith(".jsonl"):
                 continue
             if chosen is None:
@@ -734,7 +743,7 @@ class _Run:
         }
 
     def _result(self) -> CommandResult:
-        warnings = list(self.history)
+        warnings = [*self.history, *render_notes(self.looked, self._travelling())]
         if not (self.synced and self.book.synced):
             warnings.append(
                 WarningInfo(

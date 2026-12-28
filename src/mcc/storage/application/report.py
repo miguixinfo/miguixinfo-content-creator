@@ -1,20 +1,24 @@
 """The answer of `mcc sync status`, from what was looked at."""
 
 from collections import Counter
+from collections.abc import Iterable
 from typing import Any
 
 from mcc.shared.api import CommandResult, WarningInfo, printable
 from mcc.storage.application.status import Looked
 from mcc.storage.domain.compare import Change, Difference, FileState
-from mcc.storage.domain.exclusions import Reason
+from mcc.storage.domain.exclusions import Reason, shown_path
 
 _GROUPS = ("local_only", "remote_only", "differs", "deleted_both")
+# Only there when a cleanup took something out: without a mark, the answer is as before.
+_CLEANED = Change.CLOUD_CLEANED.value
 _LABELS = {
     "local_only": "Solo en local",
     "remote_only": "Solo en la nube",
     "differs": "Distintos",
     "deleted_both": "Borrados en los dos lados",
     "excluded": "Fuera",
+    _CLEANED: "Quitados de la nube",
 }
 
 
@@ -26,7 +30,7 @@ def report(looked: Looked, unit: str, offset: int, limit: int) -> CommandResult:
     reasons = Counter(exclusion.reason.value for exclusion in excluded)
     page: dict[str, list[dict[str, Any]]] = {name: [] for name in (*_GROUPS, "excluded")}
     for difference in differences[offset : offset + limit]:
-        page[_group(difference)].append(_item(difference))
+        page.setdefault(_group(difference), []).append(_item(difference))
     start = max(0, offset - len(differences))
     end = max(0, offset + limit - len(differences))
     page["excluded"] = [{"path": e.path, "reason": e.reason.value} for e in excluded[start:end]]
@@ -69,6 +73,15 @@ def warnings(looked: Looked) -> list[WarningInfo]:
                 "Si ya se había subido algo, revisa la cuenta y la carpeta antes de seguir.",
             )
         )
+    found += [
+        WarningInfo(
+            "NO_LOCAL_COPY",
+            f"Esta máquina no tiene copia de «{printable(shown_path(d.path))}», quitado de la "
+            "nube.",
+        )
+        for d in looked.comparison.differences
+        if d.change is Change.CLOUD_CLEANED and d.local is None
+    ]
     if looked.base_ignored:
         found.append(
             WarningInfo(
@@ -78,6 +91,25 @@ def warnings(looked: Looked) -> list[WarningInfo]:
             )
         )
     return found
+
+
+def render_notes(looked: Looked, travelling: Iterable[str]) -> list[WarningInfo]:
+    """E06-REQ-11.10: a `video.json` travels, and its render is not in the cloud."""
+    manifests = set(travelling)
+    return [
+        _render_note(d.path)
+        for d in looked.comparison.differences
+        if d.change is Change.CLOUD_CLEANED
+        and "/".join((*d.path.split("/")[:2], "video.json")) in manifests
+    ]
+
+
+def _render_note(path: str) -> WarningInfo:
+    return WarningInfo(
+        "RENDER_NOT_IN_CLOUD",
+        f"«{printable(shown_path(path))}» no está en la nube: se quitó con una limpieza. "
+        "El `video.json` que lo nombra viaja igual.",
+    )
 
 
 def _totals(differences: tuple[Difference, ...]) -> dict[str, dict[str, int]]:
@@ -107,6 +139,8 @@ def _total_line(name: str, total: dict[str, int]) -> str:
 
 
 def _group(difference: Difference) -> str:
+    if difference.change is Change.CLOUD_CLEANED:
+        return _CLEANED
     if difference.change is Change.REMOTE_DUPLICATE:
         # The cloud has it, more than once: with a file here too, the sides differ.
         return "differs" if difference.local else "remote_only"

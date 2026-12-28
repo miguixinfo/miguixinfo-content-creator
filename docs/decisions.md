@@ -1965,3 +1965,17 @@ recomendaciones de borrado; después la borra Miguel desde Drive.
     un `git commit` en la misma línea pasan. Higgsfield pasa hasta que la historia 5 añada su carpeta. Un `grep` o un `--body` entrecomillado que cite
     un sitio de pago se bloquea: se busca con las herramientas de lectura.
 
+- 2026-12-28 — Historia 6.6, parte B, paso 2: entender las marcas sin quitar nada (**pendiente de que el arquitecto
+  confirme** lo añadido a contracts-outline.md). Lo que la historia no decía:
+  - La marca no añade campos al evento: `subject_id` es la ruta, `from` el vídeo y `to` la huella. `event.schema.json`
+    no cambia. Ninguna orden la escribe todavía.
+  - Solo se marcan vídeos de `videos/<vídeo>/renders/`: una línea de `events/` no puede retener un manifiesto, un
+    registro ni un original. Una línea incompleta o mal formada no marca nada.
+  - «El último» es el de `at` más reciente y, a igualdad, el `event_id` mayor. Con relojes desajustados entre máquinas
+    puede ganar el que no era.
+  - `status`, `push`, `pull`, `resolve` y `cleanup` leen los `events/` de los dos lados. De la nube solo se lee el
+    registro que aquí falta o es distinto; si no se puede leer, la orden falla. Un registro excluido (con forma de
+    clave o copia de conflicto) no se lee.
+  - `cleanup` da `cloud_cleaned` al vídeo del que ya no queda nada en la nube. Si quedan archivos (una limpieza
+    cortada), lo recomienda con esos; el publicado que ya se quitó sigue valiendo como prueba.
+  - El aviso de E06-REQ-11.10 es `RENDER_NOT_IN_CLOUD`, y sale cuando el `video.json` del vídeo va en el plan.

@@ -725,13 +725,23 @@ corta toma la larga, diga lo que diga la base; una voz de `shared/voice-cache/` 
 | Cambiado | Borrado | Conflicto |
 | Borrado | Borrado | Se informa; no se propaga |
 
+**Marca de limpieza (E06-REQ-11).** Un render quitado de la nube se anota con una línea de `events/`
+(`schemas/event.schema.json`) por archivo: `type` `sync.cloud_cleaned`, `subject_id` la ruta relativa al proyecto
+(`videos/<vídeo>/renders/<archivo>`), `from` el `video_id` y `to` el SHA-256 que tenía. `sync.cloud_restored`, con los
+mismos campos, la anula. De cada ruta vale el último evento (`at` y, a igualdad, `event_id`), de los `events/*.jsonl`
+de los dos lados. Solo se marcan vídeos de `renders/`. La marca cuenta si la nube no tiene el archivo y aquí está la
+huella marcada o no está: sale como `cloud_cleaned`, no como borrado, pendiente ni conflicto, y ni `push` ni `resolve`
+lo suben. Con otra huella aquí, o con el archivo en la nube, vale la tabla. Si aquí no hay copia, `status`, `push`,
+`pull` y `cleanup` avisan con `NO_LOCAL_COPY` y la ruta.
+
 Un `.jsonl` solo cambia en un lado si la versión larga continúa a la corta; si no, es conflicto, diga lo que diga la base.
 Los nombres que un Mac toma por el mismo (mayúsculas, acentos NFC o NFD), o un archivo donde el otro lado tiene una carpeta,
 son conflicto. Una voz borrada se informa como borrada aunque haya cambiado en el otro lado.
 
 `mcc sync status --project <proyecto> [--common] [--limit <n>] [--cursor <c>]` no escribe nada. Sin remoto responde
 `data.configured: false`. Con él da `unit`, `summary` (archivos y bytes por clase, y lo excluido por motivo),
-`local_only`, `remote_only`, `differs`, `deleted_both`, `excluded` y `next_cursor`. Fallos: `SYNC_REMOTE_INVALID` y
+`local_only`, `remote_only`, `differs`, `deleted_both`, `excluded` y `next_cursor`; `cloud_cleaned` solo está si la
+página tiene alguno, y en `summary.differences` sus bytes son los de la copia local (0 sin ella). Fallos: `SYNC_REMOTE_INVALID` y
 `SYNC_FILE_UNREADABLE` (3), `REVISION_CONFLICT` (5), `TOOL_MISSING` (7), `AUTH_REJECTED` y `PROVIDER_UNAVAILABLE` (8).
 Cada clase de `summary.differences` da `files` y `bytes`, del lado que se copiaría (`pull`, el de la nube); `conflict` y
 `kept_both` dan `local_bytes` y `remote_bytes`. Un `remote_duplicate` con archivo local sale en `differs`.
@@ -758,7 +768,9 @@ en lugar de `not_pushed`, `kept` (por archivo reemplazado, dónde quedó la vers
 `locked`, `name_clash` y `linked_path`. `permission_changes` lista `path` y `fields` de lo que cambia permisos, topes,
 remoto o cuentas, con el aviso `SYNC_PERMISSIONS_CHANGE`. Fallos: los de `push` más `MANIFEST_INVALID` y
 `SCHEMA_TOO_NEW` (3) y `WRITE_LOCKED` (5). Un registro sin fin de línea es `REVISION_CONFLICT` (5), también en `push`.
-`push` admite también `--common`.
+`push` admite también `--common`. Un `cloud_cleaned` sale en `not_pushed` o `not_pulled`. Si el `video.json` de su
+vídeo va en el plan, se copia y `push` y `pull` avisan con `RENDER_NOT_IN_CLOUD` y la ruta; `resolve` de la carpeta del
+vídeo avisa igual.
 
 Con conflictos, `push` y `pull` salen con `SYNC_CONFLICT` (5) y `data.conflicts`, con y sin `--execute`; con
 `--execute` copian lo demás salvo los vídeos afectados (`data.set_aside`). Un conflicto en `project.yaml`, `events/` o
@@ -786,7 +798,8 @@ recomendados), `recommended[]` (`video_id`, `title`, `accounts`, `published_at`,
 `bytes`, `reason`), `not_recommended[]` (`video_id`, `title`, `accounts`, `published_at`, `reasons[]`) y
 `next_cursor`. La página (`--limit`, 200 por defecto) recorre primero los recomendados y después el resto. Los
 `reasons` son `not_published`, `too_recent`, `no_date`, `not_identical`, `cloud_only`, `pending_sync`, `conflict`,
-`project_conflict`, `newer_render`, `not_approved`, `no_evidence` y `cloud_duplicate`. Sin remoto,
+`project_conflict`, `newer_render`, `not_approved`, `no_evidence`, `cloud_duplicate` y `cloud_cleaned` (ya no queda
+en la nube nada que quitar; lo ya quitado no sale en `files[]`). Sin remoto,
 `configured: false` y listas vacías. Los fallos son los de `status`. `next_cursor` es una posición en la lista de esa
 ejecución: si algo cambia entre dos páginas, se desplaza, así que un plan de limpieza no se arma juntando páginas.
 `files[]` solo lleva renders registrados en `video.json` y su `vNNN-proxy.mp4`. Un `video.json` que no se puede leer

@@ -41,7 +41,7 @@ from mcc.storage.application.book import (
     waiting_manifests,
     withheld_manifests,
 )
-from mcc.storage.application.report import warnings
+from mcc.storage.application.report import render_notes, warnings
 from mcc.storage.application.status import (
     CloudBackend,
     LocalFiles,
@@ -455,6 +455,7 @@ class _Run:
 
     def _warnings(self) -> tuple[WarningInfo, ...]:
         found = warnings(self.looked)
+        found += render_notes(self.looked, (d.path for d in self.plan))
         if self.waiting and self.pending.get(MANIFEST) == "held":
             found.append(MANIFEST_WAITS)
         if self.conflicts and "secret_content" in self.pending.values():

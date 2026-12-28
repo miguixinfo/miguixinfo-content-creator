@@ -17,8 +17,10 @@ import pytest
 import yaml
 
 from mcc.cli.wiring import create_app, execute
+from mcc.shared.api import Actor, Event
 from mcc.storage import wiring as storage
 from mcc.storage.application.status import look
+from mcc.workspace.adapters.outbound.events import FileEventLog
 from tests.integration.test_project import manifest, run, snapshot, store
 from tests.integration.test_sync_status import KEY, REMOTE, Cloud, write
 from tests.integration.test_video import APPROVAL
@@ -795,3 +797,47 @@ def test_the_warnings_come_with_the_answer(machine: Machine) -> None:
     assert "CONFLICT_COPY" in found
     assert "RCLONE_VARIABLES_IGNORED" in found
     assert "MANIFEST_INVALID" in found
+
+
+def removed(machine: Machine, slug: str, name: str, text: str) -> str:
+    """A render taken out of the cloud, with its mark: no order does it yet."""
+    path = f"videos/20261101-{slug}/renders/{name}"
+    FileEventLog(str(machine.cloud.store / "projects" / "viajes")).append(
+        Event(
+            f"evt_{'0' * 26}",
+            NOW.isoformat(),
+            "mac-a",
+            Actor.OWNER,
+            "sync.cloud_cleaned",
+            path,
+            "vid",
+            digest(text),
+            "req",
+        )
+    )
+    (machine.cloud.fake.root / "contenido" / "projects" / "viajes" / path).unlink()
+    return path
+
+
+def test_what_was_already_taken_out_is_not_recommended_again(machine: Machine) -> None:
+    machine.video("quitado", 40)
+    machine.video("a-medias", 40, renders={"v001.mp4": "published render"})
+    machine.both("videos/20261101-a-medias/renders/v001-proxy.mp4", "the proxy")
+    machine.settle()
+    removed(machine, "quitado", "v001.mp4", "the render of quitado")
+    # Also with no copy here: it is still out of the cloud.
+    machine.video("sin-copia", 40)
+    machine.settle()
+    gone = removed(machine, "sin-copia", "v001.mp4", "the render of sin-copia")
+    (machine.cloud.store / "projects" / "viajes" / gone).unlink()
+    # A cut cleanup: the published render left, its proxy is still there.
+    removed(machine, "a-medias", "v001.mp4", "published render")
+
+    data = machine.cleanup()
+
+    assert reasons(data) == {"quitado": ["cloud_cleaned"], "sin-copia": ["cloud_cleaned"]}
+    [rest] = data["recommended"]
+    assert rest["files"] == [
+        {"path": "videos/20261101-a-medias/renders/v001-proxy.mp4", "size_bytes": 9}
+    ]
+    assert data["summary"] == {"videos": 1, "bytes": 9}

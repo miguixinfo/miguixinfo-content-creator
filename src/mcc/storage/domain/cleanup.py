@@ -6,7 +6,7 @@ asking is given. Where there is a doubt, the video is not recommended.
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Final
@@ -36,6 +36,7 @@ class Why(StrEnum):
     NOT_APPROVED = "not_approved"
     NO_EVIDENCE = "no_evidence"
     CLOUD_DUPLICATE = "cloud_duplicate"
+    CLOUD_CLEANED = "cloud_cleaned"
 
 
 @dataclass(frozen=True)
@@ -81,6 +82,8 @@ class Sides:
     remote: Mapping[str, FileState]
     # What holds for this video, or for the whole project.
     found: frozenset[Why]
+    # What a mark says was already taken out of the cloud, with the hash it had.
+    cleaned: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -120,6 +123,11 @@ def judge(video: Video, sides: Sides, *, now: datetime, after_days: int) -> Verd
     # Only what `video.json` knows may leave: the renders and the proxy of each version.
     known = {prefix + render.path for render in video.renders}
     known |= {f"{prefix}renders/v{render.version:03}-proxy.mp4" for render in video.renders}
+    # What is already out of the cloud is not judged again, nor freed twice.
+    gone = [path for path in sides.cleaned if _is_render(path, f"{prefix}renders/")]
+    found = [path for path in found if path not in sides.cleaned]
+    if gone and not any(path in sides.remote for path in found):
+        why.add(Why.CLOUD_CLEANED)
     files = [path for path in found if path in known]
     newest = max((render.version for render in video.renders), default=0)
     for path in found:
@@ -138,9 +146,15 @@ def judge(video: Video, sides: Sides, *, now: datetime, after_days: int) -> Verd
         render.sha256
         for render in video.renders
         if render.kind == "final"
-        and prefix + render.path in files
-        and _has(sides.local, prefix + render.path, render.sha256)
-        and _has(sides.remote, prefix + render.path, render.sha256)
+        and (
+            # It was there when it was taken out.
+            sides.cleaned.get(prefix + render.path) == render.sha256
+            or (
+                prefix + render.path in files
+                and _has(sides.local, prefix + render.path, render.sha256)
+                and _has(sides.remote, prefix + render.path, render.sha256)
+            )
+        )
     }
     latest: tuple[timedelta, str] | None = None
     if video.unreadable or video.shared_id:
@@ -175,7 +189,11 @@ def judge(video: Video, sides: Sides, *, now: datetime, after_days: int) -> Verd
 
 def _is_render(path: str, folder: str) -> bool:
     name = path.removeprefix(folder)
-    return path.startswith(folder) and "/" not in name and name.casefold().endswith(_VIDEO_SUFFIXES)
+    return path.startswith(folder) and "/" not in name and is_video_file(name)
+
+
+def is_video_file(name: str) -> bool:
+    return name.casefold().endswith(_VIDEO_SUFFIXES)
 
 
 def _has(side: Mapping[str, FileState], path: str, sha256: str) -> bool:
