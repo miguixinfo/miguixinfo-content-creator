@@ -225,6 +225,13 @@ def host_role() -> str:
     return _value(_workspace().settings({})["host_role"])
 
 
+def declared_host_role() -> str | None:
+    """The role that `MCC_HOST_ROLE` or `config.toml` declare; None if neither says one and only
+    the default is left (E06-REQ-11.6)."""
+    setting = _workspace().settings({})["host_role"]
+    return None if setting.source == "default" else setting.value
+
+
 def configured_store() -> str | None:
     """The folder of the store by the settings alone, resolved, without opening anything in it;
     None if none is configured. Raises rather than guess where it is."""

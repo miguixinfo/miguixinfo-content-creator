@@ -8,6 +8,7 @@ import hashlib
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Protocol
 
 from mcc.shared.api import (
@@ -34,7 +35,7 @@ from mcc.storage.domain.exclusions import (
     scans_content,
     shown_path,
 )
-from mcc.storage.domain.marks import Mark, apply_marks, marks_in
+from mcc.storage.domain.marks import Mark, apply_marks, history_of, standing
 
 # Far more than what one machine writes in a day. A larger log is a failure, never cut.
 _LOG_BYTES = 64 * 1024 * 1024
@@ -146,6 +147,8 @@ class Looked:
     cleaned: Mapping[str, str] = field(default_factory=dict)
     # Every mark that stands, by the key of its path, also of a file that the cloud has.
     marks: Mapping[str, Mark] = field(default_factory=dict)
+    # The moment of the last event of a mark of each path, by its key, standing or not.
+    moments: Mapping[str, datetime] = field(default_factory=dict)
 
 
 def look(
@@ -208,7 +211,8 @@ def look(
     )
     # A log that only grew here holds all that the cloud has: that one is not read.
     ahead = {d.path for d in compared.differences if d.change is Change.PUSH}
-    marks = marks_in(_history(parts, here.files, dict(listed), ahead, cloud, local), remote)
+    history = history_of(_history(parts, here.files, dict(listed), ahead, cloud, local), remote)
+    marks = standing(history)
     differences = apply_marks(compared.differences, marks, here.files, dict(listed), excluded)
     comparison = Comparison(differences, compared.excluded)
     cleaned = {
@@ -225,6 +229,7 @@ def look(
         tuple(secrets),
         cleaned,
         marks,
+        {key: at for key, (at, _) in history.items()},
     )
 
 

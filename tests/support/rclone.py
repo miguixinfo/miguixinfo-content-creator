@@ -114,6 +114,27 @@ else:
             if arg.startswith("--count="):
                 content = content[: int(arg.split("=")[1])]
         sys.stdout.buffer.write(content)
+    elif command == "deletefile":
+        # As measured with Drive: code 4 if it is not there; of two with one name, one goes.
+        if not target.is_file():
+            fail(4, "object not found")
+        flags = [a for a in args if a.startswith("--drive-use-trash=")]
+        used = flags[-1].endswith("=true") if flags else config.get("use_trash", True)
+        if used:
+            kept = here / "trash" / target.relative_to(root)
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            kept.write_bytes(target.read_bytes())
+        twice = [t for t in config.get("twice", []) if path.endswith("/" + t)]
+        if twice:
+            config["twice"].remove(twice[0])
+            (here / "fake.json").write_text(json.dumps(config), encoding="utf-8")
+        elif not config.get("keeps"):
+            target.unlink()
+        if config.get("fail_after") and config["fail_after"]["match"] in path:
+            fail(config["fail_after"].get("code", 1))
+        after = config.get("kill_after")
+        if after and after in path:
+            os.kill(os.getppid(), 9)
     elif command == "lsjson":
         if config.get("output") is not None and "--dirs-only" not in args:
             sys.stdout.write(config["output"])
@@ -201,6 +222,11 @@ class FakeRclone:
         file = self.folder / "fake.json"
         config = json.loads(file.read_text("utf-8")) if file.exists() else {}
         file.write_text(json.dumps(config | changes), encoding="utf-8")
+
+    @property
+    def trash(self) -> Path:
+        """What `deletefile` sent to the trash, by its path in the remote."""
+        return self.folder / "trash"
 
     def calls(self) -> list[list[str]]:
         return [call["args"] for call in self._log()]

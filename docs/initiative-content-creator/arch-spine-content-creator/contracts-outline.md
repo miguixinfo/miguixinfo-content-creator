@@ -733,7 +733,8 @@ corta toma la larga, diga lo que diga la base; una voz de `shared/voice-cache/` 
 (`schemas/event.schema.json`) por archivo: `type` `sync.cloud_cleaned`, `subject_id` la ruta relativa al proyecto
 (`videos/<vídeo>/renders/<archivo>`), `from` el `video_id`, `to` el SHA-256 que tenía y `remote` el valor de
 `sync.remote` del proyecto en ese momento (el mismo que decide si vale la base). `sync.cloud_restored`, con los mismos
-campos, la anula. Solo cuentan los eventos cuyo `remote` es el que se está mirando: los de otro, o sin `remote`, ni
+campos, la anula. `sync.cloud_cleanup_started`, con los mismos campos, se anota y se sube antes de quitar el archivo y
+marca igual que `sync.cloud_cleaned`, que se anota cuando ya se ha visto que no está. Solo cuentan los eventos cuyo `remote` es el que se está mirando: los de otro, o sin `remote`, ni
 marcan ni anulan. De cada ruta vale el último (`at` y, a igualdad, `event_id`), de los `events/*.jsonl` de los dos
 lados. Solo se marcan vídeos de `renders/`, con la ruta escrita como la del archivo (mayúsculas incluidas). La marca
 cuenta si la nube no tiene el archivo y aquí está la huella marcada o no está: sale como `cloud_cleaned`, no como
@@ -827,6 +828,27 @@ posterior al de la marca. Todo se mira antes de subir nada: un problema en un ar
 `SYNC_SECRET_FOUND`, `PATH_OUTSIDE_PROJECT` y `CONTENT_ROOT_NOT_WRITABLE` (3); `VIDEO_NOT_FOUND` y `RENDER_NOT_FOUND`
 (4); `RENDER_CHANGED`, `SYNC_CONFLICT`, `SYNC_REMOTE_ABSENT`, `REVISION_CONFLICT` y `WRITE_LOCKED` (5);
 `AUTHORIZATION_REQUIRED` (6); y los de la nube (8, `TOOL_MISSING` 7).
+
+`mcc sync cleanup --project <proyecto> --video <id>… [--execute --plan <plan_id> --source <mensaje>] [--actor
+owner|agent|schedule]` lleva a la papelera de la nube los renders de esos vídeos. Con `--video`, `--execute`, `--plan` o
+`--source` no se admiten `--limit` ni `--cursor`: la lista se da entera. Sin `--execute` da el plan y no escribe nada.
+Para ejecutar hacen falta los tres, un `--actor` que no sea `schedule` y la máquina declarada `local`
+(`MCC_HOST_ROLE` o `config.toml`; el valor por defecto no vale). Un vídeo que no se recomienda no deja hacer ni el plan
+(`CLEANUP_NOT_ALLOWED`, con `details.videos[]` de `video_id` y `reasons`); uno del que ya no queda nada en la nube no
+aporta archivos y sale en `plan.already_cleaned`. `plan_id` sale del proyecto, el remoto, los vídeos y la ruta, huella y
+tamaño de cada archivo; con otro, `REVISION_CONFLICT` sin quitar nada. Antes de quitar, anota
+`sync.cloud_cleanup_started` de cada archivo y sube el registro. Después, por archivo: relee su vídeo, lee entera la
+copia local, vuelve a listar, `rclone deletefile --drive-use-trash=true`, vuelve a listar y solo si no está anota
+`sync.cloud_cleaned`. Se para en el primer archivo que no se puede quitar. `data`: `configured`, `unit`, `changed`,
+`videos`, `plan` (`plan_id`, `files[]` con `path`, `video_id`, `size_bytes` y `sha256`, `total_bytes` y
+`already_cleaned`), `confirm` y `restore` (las órdenes), `removed`, `pending` (`path` y `reason`: `not_attempted`,
+`changed_video`, `changed_local`, `changed_remote`, `still_in_cloud` o `unknown`), `space_freed` (siempre `false`) y
+`notes`. Avisa con `CLOUD_SPACE_NOT_FREED` y, si la máquina no está declarada `local`, con `LOCAL_ONLY`. Con
+`ok: false` tras listar, `data` es el mismo. Fallos: `USAGE_ERROR` (2); `SYNC_NOT_CONFIGURED`, `SYNC_REMOTE_INVALID` y
+`CONTENT_ROOT_NOT_WRITABLE` (3); `VIDEO_NOT_FOUND` (4); `CLEANUP_NOT_ALLOWED`, `RENDER_CHANGED`, `REVISION_CONFLICT` y
+`WRITE_LOCKED` (5); `AUTHORIZATION_REQUIRED` (6); `LOCAL_ONLY` y `TOOL_MISSING` (7); `SYNC_VERIFY_FAILED`,
+`AUTH_REJECTED` y `PROVIDER_UNAVAILABLE` (8).
+
 
 El remoto por proyecto es `<remote>/projects/<project_id>`. Las carpetas `accounts/` y `shared/` se sincronizan como
 una unidad propia con el identificador reservado `_common`. Las versiones reemplazadas van a

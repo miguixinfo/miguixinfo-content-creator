@@ -4,8 +4,10 @@ Only rules: what the files and the publications say arrives already read, and th
 asking is given. Where there is a doubt, the video is not recommended.
 """
 
+import hashlib
+import json
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -103,6 +105,30 @@ class Verdict:
     # Empty: it is recommended.
     reasons: tuple[Why, ...]
     files: tuple[Freed, ...]
+
+
+def is_removable(path: str) -> bool:
+    """Whether a path of the project is a video of `videos/<video>/renders/`: nothing else
+    may ever be taken out of the cloud."""
+    parts = path.split("/")
+    return (
+        len(parts) == 4
+        and (parts[0], parts[2]) == ("videos", "renders")
+        and all(part not in ("", ".", "..") for part in parts)
+        and is_video_file(parts[3])
+    )
+
+
+def plan_id_of(
+    project_id: str,
+    remote: str,
+    videos: Iterable[str],
+    files: Iterable[tuple[str, str, int]],
+) -> str:
+    """One name for the exact list: the project, its cloud, the videos asked for and the path,
+    hash and size of each file. Whatever changes of that, it is another one."""
+    whole = json.dumps([project_id, remote, sorted(set(videos)), sorted(files)])
+    return "plan_" + hashlib.sha256(whole.encode()).hexdigest()[:32]
 
 
 def is_published(video: Video) -> bool:

@@ -1,15 +1,17 @@
 """The marks of a cleanup: which renders were taken out of the cloud on purpose (E06-REQ-11).
 
 A `sync.cloud_cleaned` event of the history marks one file, and a later `sync.cloud_restored`
-cancels it. The events are data: a line that does not say all of it marks nothing, and only a
-render can be marked, so that no line holds back a manifest, a log or an original. A mark is of
-the remote where the file was taken out: the events of another one, or of none, do not count.
+cancels it. A `sync.cloud_cleanup_started` event, written and uploaded before a file is taken out
+(E06-REQ-11.7), marks it too: cut before the other one, the file is not sent back. The events are
+data: a line that does not say all of it marks nothing, and only a render can be marked, so that
+no line holds back a manifest, a log or an original. A mark is of the remote where the file was
+taken out: the events of another one, or of none, do not count.
 """
 
 import json
 import re
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
@@ -18,6 +20,8 @@ from mcc.storage.domain.cleanup import is_video_file
 from mcc.storage.domain.compare import BaseRelation, Change, Difference, FileState
 from mcc.storage.domain.exclusions import path_exclusion, path_key
 
+# Written before the file is taken out, and `CLEANED` once it is seen to be gone.
+STARTED: Final = "sync.cloud_cleanup_started"
 CLEANED: Final = "sync.cloud_cleaned"
 RESTORED: Final = "sync.cloud_restored"
 _SHA256: Final = re.compile(r"[0-9a-f]{64}")
@@ -40,8 +44,17 @@ class Mark:
 
 def marks_in(logs: Iterable[bytes], remote: str) -> dict[str, Mark]:
     """The marks of that remote that stand after every event of those logs, by the key of their
-    path. Between the events of one file, the last one wins: by its moment, then by its
-    identifier."""
+    path."""
+    return standing(history_of(logs, remote))
+
+
+def standing(history: Mapping[str, tuple[datetime, Mark | None]]) -> dict[str, Mark]:
+    return {key: mark for key, (_, mark) in history.items() if mark is not None}
+
+
+def history_of(logs: Iterable[bytes], remote: str) -> dict[str, tuple[datetime, Mark | None]]:
+    """The last event of each file of that remote, by the key of its path: its moment, and the
+    mark that it leaves, if any. The last one is so by its moment, then by its identifier."""
     last: dict[str, tuple[tuple[datetime, str], Mark | None]] = {}
     for content in logs:
         # What does not end its line is not an event yet.
@@ -50,7 +63,7 @@ def marks_in(logs: Iterable[bytes], remote: str) -> dict[str, Mark]:
                 key, when, mark = found
                 if key not in last or when > last[key][0]:
                     last[key] = when, mark
-    return {key: mark for key, (_, mark) in last.items() if mark is not None}
+    return {key: (when[0], mark) for key, (when, mark) in last.items()}
 
 
 def _event(line: bytes, remote: str) -> tuple[str, tuple[datetime, str], Mark | None] | None:
@@ -59,7 +72,11 @@ def _event(line: bytes, remote: str) -> tuple[str, tuple[datetime, str], Mark | 
         kind, path = event["type"], event["subject_id"]
         at = datetime.fromisoformat(event["at"])
         when = at, str(event["event_id"])
-        if kind not in (CLEANED, RESTORED) or at.tzinfo is None or event["remote"] != remote:
+        if (
+            kind not in (STARTED, CLEANED, RESTORED)
+            or at.tzinfo is None
+            or event["remote"] != remote
+        ):
             return None
         if not _FIRST <= at <= _LAST:
             return None

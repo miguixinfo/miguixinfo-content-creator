@@ -1,6 +1,7 @@
 """rclone behind the `CloudBackend` port: it lists, reads and copies one file at a time.
 
-It never gets `sync`, `bisync`, `move`, `delete` or `purge`.
+It never gets `sync`, `bisync`, `move`, `delete`, `purge`, `cleanup` or `rmdir`. Only
+`mcc sync cleanup` takes anything out: one file per call, with `deletefile`, to the trash.
 
 It runs with a list of arguments, no shell, a time limit and a minimal environment, so that
 no variable can add a filter, a flag, an option or a remote. Only the few that define a remote
@@ -272,6 +273,21 @@ class RcloneCloud:
         )
         if code != 0:
             raise self._failure(code, errors, "Lo que falta por subir está en `data.pending`.")
+
+    def trash(self, folder: str, path: str) -> None:
+        """Send one file to the trash of Drive. `deletefile` goes by name and looks at no hash:
+        who calls has to have looked just before, and has to look again after, also when this
+        fails. `--drive-use-trash=true` is always written, whatever the configuration says."""
+        code, _, errors = self._tool.run(
+            "deletefile",
+            *_FLAGS,
+            "--drive-use-trash=true",
+            "--",
+            f"{self._path(folder)}/{path}",
+        )
+        if code != 0:
+            done = "Lo que no consta como quitado está en `data.pending`."
+            raise self._failure(code, errors, done)
 
     def _list(self, folder: str, *depth: str) -> tuple[RemoteFile, ...] | None:
         code, out, errors = self._tool.run(

@@ -2059,3 +2059,23 @@ Consecuencias para la parte B:
   - Un render que es una tubería o un dispositivo sale como `linked_path` (`PATH_OUTSIDE_PROJECT`), no como clave.
   - `VIDEO_NOT_FOUND` de `restore` lleva en `details.unread` por qué no se ha podido leer lo demás.
   - Un evento de marca o de anulación fechado a menos de un día de la primera o la última fecha posible no cuenta.
+- 2026-12-28 — Historia 6.6, parte B, paso 4: `mcc sync cleanup --video`, la papelera (**pendiente de que el arquitecto
+  confirme** lo añadido a contracts-outline.md). Lo que la historia no decía:
+  - **Dos eventos por archivo.** E06-REQ-11.7 pide anotar y subir antes de quitar, y `sync.cloud_cleaned` no debe decir
+    quitado lo que aún no se ha visto quitado. Antes se anota `sync.cloud_cleanup_started` (nuevo; marca igual, así que
+    solo cuenta si el archivo falta en la nube) y se sube el registro; después, `sync.cloud_cleaned`, con un `at`
+    posterior. Un corte entre los dos deja el archivo marcado. El segundo evento viaja con el siguiente `push`.
+  - Un intento que no llega a quitar el archivo deja su primer evento. No tiene efecto mientras el archivo siga en la
+    nube; si después se borra a mano, se verá como `cloud_cleaned` y no como borrado.
+  - Con un vídeo de la lista sin recomendar no hay plan ni se quita nada de los demás. Uno ya quitado entero no es un
+    error: así se repite la misma lista.
+  - Se para en el primer archivo que no se puede quitar. Tras un error de rclone, si el listado dice que ya no está, se
+    anota como quitado y se sigue.
+  - `--source` dice en el evento qué mensaje confirmó la lista; el actor es `owner`. `--actor schedule` se rechaza. No
+    hay firma que pedir: E10 aún no la construye. La pausa del almacén no impide limpiar.
+  - El plan se puede ver en cualquier máquina; ejecutar, solo en una declarada `local`.
+  - No hay tope de archivos por ejecución: la lista es la que Miguel confirma.
+  - El plan y `data.pending` van enteros, sin paginar.
+  - `docs/sync-guide.md` sigue sin existir (historia 5): la orden queda sin guía.
+  - **Sin medir:** la orden no se ha ejecutado contra Drive real; los tests usan el rclone falso, que imita lo medido en
+    la [papelera de Drive](#papelera-de-drive-ampliación-de-sp-5-2026-12-28).
