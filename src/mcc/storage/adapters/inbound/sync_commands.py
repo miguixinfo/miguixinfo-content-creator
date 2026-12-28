@@ -19,6 +19,7 @@ def sync_app(
     resolve: Callable[
         [str, bool, str, str | None, str | None, bool, str | None, str], CommandResult
     ],
+    cleanup: Callable[[str, str | None, int], CommandResult],
 ) -> typer.Typer:
     app = typer.Typer(rich_markup_mode=None, help="La copia de un proyecto en la nube.")
 
@@ -102,5 +103,18 @@ def sync_app(
         """Enseña las dos versiones y, con `--keep` y `--execute`, deja la elegida."""
         chosen = None if keep is None else keep.value
         return resolve(project_id, common, path, chosen, plan_id, execute, source, context.obj)
+
+    @app.command("cleanup")
+    def cleanup_command(
+        project_id: Annotated[str, typer.Option("--project", help="Proyecto que se mira.")],
+        limit: Annotated[
+            int, typer.Option("--limit", min=1, max=MAX_LIMIT, help="Vídeos por página.")
+        ] = DEFAULT_LIMIT,
+        cursor: Annotated[
+            str | None, typer.Option("--cursor", help="`next_cursor` de la página anterior.")
+        ] = None,
+    ) -> CommandResult:
+        """Recomienda qué vídeos publicados quitar de la nube. Solo lee."""
+        return cleanup(project_id, cursor, limit)
 
     return app

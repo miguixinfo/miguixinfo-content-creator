@@ -12,6 +12,8 @@ from mcc.workspace.domain.permissions import PermissionChange
 # A remote of rclone by name: nothing that could be a connection string or an option.
 _NAME: Final = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,63}")
 _LENGTH: Final = 256
+# E06-REQ-10.3: what applies where `sync.cleanup_after_days` says nothing.
+CLEANUP_AFTER_DAYS: Final = 14
 # `<folder>/projects/<id>`, `accounts`, `shared` and `_versions` are what `mcc` puts in a
 # remote folder: one inside another would mix two projects (INV-13).
 _RESERVED: Final = ("projects", "accounts", "shared", "_versions")
@@ -65,4 +67,20 @@ def set_sync(
         before, after = f"{before} {_recorded(old)}", f"{after} {_recorded(remote)}"
     return PermissionChange(
         document, "project.sync_changed", project["project_id"], before, after, at
+    )
+
+
+def set_cleanup(project: Mapping[str, Any], after_days: int, at: str) -> PermissionChange | None:
+    """The days after which published videos are recommended. None if it was already so."""
+    current = project["sync"]
+    if current.get("cleanup_after_days", CLEANUP_AFTER_DAYS) == after_days:
+        return None
+    document = dict(project) | {"sync": current | {"cleanup_after_days": after_days}}
+    return PermissionChange(
+        document,
+        "project.cleanup_changed",
+        project["project_id"],
+        str(current.get("cleanup_after_days", CLEANUP_AFTER_DAYS)),
+        str(after_days),
+        at,
     )

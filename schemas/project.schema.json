@@ -199,6 +199,12 @@
         "include_raw": {
           "title": "Include Raw",
           "type": "boolean"
+        },
+        "cleanup_after_days": {
+          "default": 14,
+          "minimum": 1,
+          "title": "Cleanup After Days",
+          "type": "integer"
         }
       },
       "required": [
