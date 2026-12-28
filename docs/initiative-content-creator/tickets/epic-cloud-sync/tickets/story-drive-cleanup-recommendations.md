@@ -64,7 +64,7 @@ Parte A, recomendar:
 
 Parte B, quitar:
 
-- **E06-REQ-11 — Limpiar con confirmación (pendiente de que Miguel apruebe el cambio de AD-12):** CUANDO Miguel confirma una lista
+- **E06-REQ-11 — Limpiar con confirmación:** CUANDO Miguel confirma una lista
   de vídeos recomendados, `mcc` debe llevar su copia de la nube a la papelera sin tocar la local.
 - **E06-REQ-11.1 — Confirmación por ejecución:** SI falta la lista de vídeos, el plan o el mensaje de Miguel, ENTONCES `mcc` debe
   rechazar la limpieza sin quitar nada.
@@ -96,6 +96,7 @@ Parte B, quitar:
   rechazar la recuperación sin subir nada.
 - **INV-4 — Originales intactos:** `mcc` nunca debe modificar, mover ni borrar un original.
 - **INV-12 — Sincronizar no borra:** `push` y `pull` nunca deben borrar un archivo en ningún extremo.
+  SI Miguel no ha confirmado la lista exacta en esa ejecución, ENTONCES `mcc` debe rechazar quitar un archivo de la nube.
 - **INV-13 — Proyectos aislados:** `mcc` nunca debe escribir en un proyecto distinto del indicado en la orden.
 
 ## Invariants & Boundaries

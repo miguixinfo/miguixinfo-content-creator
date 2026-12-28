@@ -561,6 +561,11 @@ posteriores están en
   - **Abierto, para Miguel:** si «subido» es publicado o subido a Drive; si acepta cambiar AD-12 («Nunca se borra») y completar
     INV-12; si le basta la papelera de 30 días; si los originales de sus grabaciones entran alguna vez; y si se limpia solo desde
     sus ordenadores. Las preguntas están en la épica E06 y el texto propuesto, en la historia.
+  - **2026-12-27 — Cambio de regla propuesto a Miguel en una PR propia.** Miguel dijo «estoy de acuerdo con todo lo que
+    comentas» tras fusionar la historia. La PR aplica el texto propuesto en la historia: AD-12 deja de decir «Nunca se borra» y
+    permite que `mcc sync cleanup` lleve a la papelera de la nube renders ya publicados con la lista exacta confirmada; INV-12
+    añade que sin esa confirmación `mcc` rechaza quitar un archivo de la nube. Solo vale si la fusiona Miguel. La parte B sigue
+    esperando además la prueba de la papelera en `mcc-spike-sp5`.
   - **Antes de la parte B:** probar la papelera en la carpeta `mcc-spike-sp5` con un archivo sintético: que rclone lleva a ella con
     `drive.file` y si lo que contiene ocupa espacio. SP-5 no lo probó y la historia 6.1 hoy prohíbe `delete`; hay que ampliarla.
 

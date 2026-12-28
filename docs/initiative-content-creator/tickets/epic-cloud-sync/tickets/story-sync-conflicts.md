@@ -62,6 +62,7 @@ borrarían gasto anotado.
   dos huellas.
 - **INV-4 — Originales intactos:** `mcc` nunca debe modificar, mover ni borrar un original.
 - **INV-12 — Sincronizar no borra:** `push` y `pull` nunca deben borrar un archivo en ningún extremo.
+  SI Miguel no ha confirmado la lista exacta en esa ejecución, ENTONCES `mcc` debe rechazar quitar un archivo de la nube.
 - **INV-13 — Proyectos aislados:** `mcc` nunca debe escribir en un proyecto distinto del indicado en la orden.
 
 ## Invariants & Boundaries

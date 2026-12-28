@@ -62,6 +62,7 @@ Miguel hace ese viaje en su Mac, en menos de 15 minutos. Los pasos están en las
 - **INV-2 — Secretos fuera de git y del almacén:** `mcc` debe guardar solo referencias a credenciales, nunca sus valores, en
   el repositorio, los manifiestos y los registros.
 - **INV-12 — Sincronizar no borra:** `push` y `pull` nunca deben borrar un archivo en ningún extremo.
+  SI Miguel no ha confirmado la lista exacta en esa ejecución, ENTONCES `mcc` debe rechazar quitar un archivo de la nube.
 - **INV-12.1 — Viaje real:** CUANDO un proyecto se sube desde la nube y se baja en el Mac, las huellas de todos sus archivos deben
   ser iguales en los dos.
 
