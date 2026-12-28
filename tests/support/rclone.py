@@ -78,6 +78,8 @@ else:
                     Path(file).write_bytes(text.encode("utf-8"))
                 for file in hook.get("remove", []):
                     Path(file).unlink()
+                # From this call on, the fake behaves otherwise.
+                config.update(hook.get("configure", {}))
                 if "hang" in hook:
                     # Says who it is, and may leave a helper behind, as a wrapper would.
                     pids = [os.getpid()]

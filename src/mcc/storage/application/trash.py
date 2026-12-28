@@ -6,14 +6,17 @@ exact list, with a `plan_id` of it, and writes nothing. With `--execute` it need
 if the list is not the one that was seen. Nothing here is ever written or removed on this side,
 but for the history and the base.
 
-Every file is noted and the history uploaded (`sync.cloud_cleanup_started`). Then, for each one:
-the local copy is hashed and the cloud listed again, the file is sent to the trash, and the cloud
-is listed once more. Only then is it noted as gone (`sync.cloud_cleaned`). Cut anywhere, a file
-that left the cloud is marked and one that did not is as it was: the order is repeated with the
-new plan.
+Every file is noted and the history uploaded (`sync.cloud_cleanup_started`). Both sides are then
+looked at again: the list has to be judged the same and every file has to have a mark that stands.
+Then, for each one: the local copy is hashed and the cloud listed again, the file is sent to the
+trash, and the cloud is listed once more. Only then is it noted as gone (`sync.cloud_cleaned`),
+and the local copy is hashed once more. Cut anywhere, a file that left the cloud is marked and
+one that did not is as it was: the order is repeated with the new plan, which also notes as gone
+what was not.
 """
 
-from collections.abc import Callable, Mapping
+import unicodedata
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
@@ -111,6 +114,10 @@ class Hooks:
     publication: PublicationCheck
 
 
+# The list of what is to go out as both sides are now, what was already out, and what to warn.
+Judge = Callable[[Source, Looked], tuple[tuple[File, ...], list[str], list[WarningInfo]]]
+
+
 def check_request(order: CleanupOrder, host_role: str | None) -> None:
     """What is refused before anything is looked at (E06-REQ-11.1, 11.2, 11.6). `host_role`
     is the declared one, None if none is."""
@@ -157,8 +164,10 @@ def cleanup(
     now: datetime,
     after_days: int,
     host_role: str | None,
+    said: tuple[WarningInfo, ...] = (),
 ) -> CommandResult:
-    """The caller has checked the request and the type of the remote, and holds the turn."""
+    """The caller has checked the request and the type of the remote, and holds the turn. `said`
+    is what it has to warn, also with an error."""
     source = hooks.source()
     known = {v.video_id: v for v in source.videos}
     wanted = tuple(dict.fromkeys(order.videos))
@@ -170,14 +179,44 @@ def cleanup(
             "Comprueba el proyecto y los identificadores.",
             details={"videos": [printable(shown_path(v)) for v in missing[:20]]},
         )
+
+    def judge(read: Source, seen: Looked) -> tuple[tuple[File, ...], list[str], list[WarningInfo]]:
+        verdicts, notes = recommend(
+            read, hooks.publication, seen, host_id=host_id, now=now, after_days=after_days
+        )
+        return (*_listed(wanted, verdicts, seen), notes)
+
     looked = _look(order, cloud, local)
-    verdicts, notes = recommend(
-        source, hooks.publication, looked, host_id=host_id, now=now, after_days=after_days
-    )
-    files, cleaned = _listed(wanted, verdicts, looked)
+    try:
+        files, cleaned, notes = judge(source, looked)
+    except CommandError as error:
+        told = (*warnings(looked), *said)
+        raise CommandError(
+            error.code,
+            error.message,
+            error.hint,
+            details=error.details,
+            data={"warnings": [{"code": w.code, "message": w.message} for w in told]},
+        ) from error
     run = _Cleanup(order, files, cleaned, looked, cloud, local, hooks, source, host_role)
-    run.notes = (*warnings(looked), *notes)
+    run.judge, run.unnoted = judge, _unnoted(wanted, source, looked)
+    run.notes = (*warnings(looked), *notes, *said)
     return run.run()
+
+
+def _unnoted(
+    wanted: tuple[str, ...], source: Source, looked: Looked
+) -> tuple[tuple[File, datetime | None], ...]:
+    """The files of those videos that are out of the cloud with only the event written before:
+    a run was cut, or could not note that they were gone. With each, the moment of that one."""
+    videos = {v.folder: v.video_id for v in source.videos if v.video_id in wanted}
+    found = []
+    for path, sha256 in sorted(looked.cleaned.items()):
+        key = path_key(path)
+        video_id = videos.get(path.split("/")[1]) if is_removable(path) else None
+        if video_id and looked.marks[key].started:
+            found.append((File(path, video_id, FileState(sha256, 0)), looked.moments.get(key)))
+    return tuple(found)
 
 
 def _look(order: CleanupOrder, cloud: CloudBackend, local: Outbox) -> Looked:
@@ -228,6 +267,10 @@ def _listed(
 
 class _Cleanup:
     notes: tuple[WarningInfo, ...] = ()
+    judge: Judge
+    unnoted: tuple[tuple[File, datetime | None], ...] = ()
+    # Whether the history was added to.
+    noted = False
 
     def __init__(
         self,
@@ -246,10 +289,13 @@ class _Cleanup:
         self.hooks, self.source, self.host_role = hooks, source, host_role
         self.removed: list[str] = []
         self.pending: dict[str, str] = {}
-        self.plan_id = plan_id_of(
-            order.push.unit,
-            order.push.remote,
-            order.videos,
+        self.plan_id = self._plan_of(files)
+
+    def _plan_of(self, files: Iterable[File]) -> str:
+        return plan_id_of(
+            self.order.push.unit,
+            self.order.push.remote,
+            self.order.videos,
             ((f.path, f.state.sha256, f.state.size_bytes) for f in files),
         )
 
@@ -268,16 +314,22 @@ class _Cleanup:
         return self._result()
 
     def _apply(self) -> None:
+        for file, moment in self.unnoted:
+            self._record(Marking(CLEANED, file, moment))
         if not self.files:
             return
         self.local.sweep(self.order.push.unit)
         for file in self.files:
             self._record(Marking(STARTED, file, self.looked.moments.get(path_key(file.path))))
-        # When each of those says it was: what says that it is gone has to come after.
-        noted = self._upload_history()
+        # Read before looking, as for the plan.
+        source = self.hooks.source()
+        looked = self._upload_history()
+        self._same_plan(source, looked)
+        self._require_marks(looked)
         for file in self.files:
             with self.hooks.hold(file.path):
-                self._remove(file, noted.get(path_key(file.path)))
+                # What says that it is gone has to come after what was noted before.
+                self._remove(file, looked.moments.get(path_key(file.path)))
 
     def _record(self, marking: Marking) -> None:
         if self.hooks.record(marking):
@@ -286,8 +338,9 @@ class _Cleanup:
                 "No se ha podido anotar en el historial.",
                 "Revisa la carpeta `events` del proyecto y repite la orden.",
             )
+        self.noted = True
 
-    def _upload_history(self) -> Mapping[str, datetime]:
+    def _upload_history(self) -> Looked:
         """E06-REQ-11.7: the other machines know of every file before it is gone."""
         looked = _look(self.order, self.cloud, self.local)
         sender = Run(self.order.push, looked, self.cloud, self.local, self.hooks.project)
@@ -316,7 +369,31 @@ class _Cleanup:
                 "El registro de la limpieza no ha llegado a la nube: no se ha quitado nada.",
                 "Compara los dos lados con `mcc sync status` y vuelve a pedir el plan.",
             )
-        return looked.moments
+        return looked
+
+    def _same_plan(self, source: Source, looked: Looked) -> None:
+        """The whole judgement again, with both sides as they are now."""
+        files, _, _ = self.judge(source, looked)
+        if self._plan_of(files) != self.plan_id:
+            raise CommandError(_CHANGED_PLAN.code, _CHANGED_PLAN.message, _CHANGED_PLAN.hint)
+
+    def _require_marks(self, looked: Looked) -> None:
+        """Nothing is taken out that, once gone, would not be `cloud_cleaned` and so could not
+        be brought back with `restore`: a later event may weigh more than what was just noted."""
+        for file in self.files:
+            mark = looked.marks.get(path_key(file.path))
+            if (
+                mark is None
+                or mark.sha256 != file.state.sha256
+                or _composed(mark.path) != _composed(file.path)
+            ):
+                raise CommandError(
+                    SYNC_VERIFY_FAILED,
+                    f"La marca de «{printable(shown_path(file.path))}» no quedaría en pie: no se "
+                    "ha quitado nada.",
+                    "Hay en `events/` un evento de esa ruta fechado después que este: mira el "
+                    "reloj de las máquinas y `mcc sync status`.",
+                )
 
     def _remove(self, file: File, after: datetime | None) -> None:
         """One file, with the turn of its video: nothing is taken for granted."""
@@ -345,7 +422,14 @@ class _Cleanup:
             failure = error
         # Whatever rclone said, only the listing tells whether it is gone.
         self.pending[file.path] = "unknown"
-        if remote_state(self.cloud, part.folder, name) is not None:
+        copy = (*part.local, *name.split("/"))
+        try:
+            there = remote_state(self.cloud, part.folder, name)
+        except CommandError:
+            # It may be in the trash, and it may have been the only other copy.
+            self._require_copy(copy, file)
+            raise
+        if there is not None:
             self.pending[file.path] = "still_in_cloud"
             raise failure or CommandError(
                 SYNC_VERIFY_FAILED,
@@ -354,7 +438,23 @@ class _Cleanup:
             )
         del self.pending[file.path]
         self.removed.append(file.path)
-        self._record(Marking(CLEANED, file, after))
+        try:
+            self._record(Marking(CLEANED, file, after))
+        finally:
+            # Losing the copy weighs more than a line of the history that is not written.
+            self._require_copy(copy, file)
+
+    def _require_copy(self, parts: tuple[str, ...], file: File) -> None:
+        """After `deletefile`: the local copy may have gone while the file was going out."""
+        if self.local.state(parts) == file.state:
+            return
+        raise CommandError(
+            RENDER_CHANGED,
+            f"La copia de aquí de «{printable(shown_path(file.path))}» ya no está o ha cambiado: "
+            "la única copia está en la papelera de Drive.",
+            "Restáurala desde la web de Drive antes de que la papelera se vacíe. `mcc sync "
+            "restore` no puede: sube la copia de aquí.",
+        )
 
     def _same_video(self, file: File) -> None:
         """Its manifest and its publications are still those that were judged: one may have
@@ -385,7 +485,7 @@ class _Cleanup:
         return {
             "configured": True,
             "unit": project,
-            "changed": bool(self.removed) or "unknown" in self.pending.values(),
+            "changed": self.noted,
             "videos": videos,
             "plan": {
                 "plan_id": self.plan_id,
@@ -464,6 +564,11 @@ class _Cleanup:
             data=data,
             text=self._text(),
         )
+
+
+def _composed(path: str) -> str:
+    """A Mac may write the same accent in another form: that is the same name."""
+    return unicodedata.normalize("NFC", path)
 
 
 def _of(source: Source, video_id: str) -> Mapping[str, SourceVideo]:

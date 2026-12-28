@@ -19,6 +19,8 @@ from mcc.storage.application import cleanup, restore, trash
 from mcc.storage.application.push import Order
 from mcc.storage.application.status import RemoteFile, project_parts
 from mcc.storage.domain.cleanup import Render, is_removable
+from mcc.storage.domain.exclusions import path_key
+from mcc.storage.domain.marks import marks_in
 from mcc.storage.domain.restore import Item
 from tests.unit.test_sync_pull_properties import REMOTE, UNIT, FolderCloud
 
@@ -34,9 +36,13 @@ class TrashCloud(FolderCloud):
         self.bin = bin_
         self.twice: set[str] = set()
         self.taken: list[str] = []
-        # What happens to the cloud while the first file is taken out, and whether it fails.
-        self.meanwhile: str | None = None
+        # What happens to one side while the first file is taken out, and whether it fails.
+        self.meanwhile: tuple[str, str] | None = None
         self.fails = False
+        # The files of this project here, and whether the copy of each one taken out was the
+        # same when it was asked.
+        self.here = root
+        self.same: dict[str, bool] = {}
 
     def _list(self, folder: str, pattern: str) -> tuple[RemoteFile, ...] | None:
         listed = super()._list(folder, pattern)
@@ -45,12 +51,26 @@ class TrashCloud(FolderCloud):
         again = tuple(f for f in listed if f"{folder}/{f.path}" in self.twice)
         return listed + again
 
+    def _happen(self, what: str, path: str) -> None:
+        if what == "cloud_changed":
+            (self.root / "projects" / UNIT / path).write_bytes(b"changed meanwhile")
+        elif what == "cloud_twice":
+            self.twice.add(f"projects/{UNIT}/{path}")
+        elif what == "local_changed":
+            (self.here / path).write_bytes(b"changed meanwhile")
+        else:
+            (self.here / path).unlink(missing_ok=True)
+
     def trash(self, folder: str, path: str) -> None:
         full = f"{folder}/{path}"
-        if self.meanwhile:
-            (self.root / self.meanwhile).write_bytes(b"changed meanwhile")
-            self.meanwhile = None
         target = self.root / full
+        inside = full.removeprefix(f"projects/{UNIT}/")
+        copy = self.here / inside
+        if target.is_file():
+            self.same[inside] = copy.is_file() and copy.read_bytes() == target.read_bytes()
+        if self.meanwhile:
+            self._happen(*self.meanwhile)
+            self.meanwhile = None
         if target.is_file():
             kept = self.bin / full
             kept.parent.mkdir(parents=True, exist_ok=True)
@@ -73,6 +93,7 @@ class World:
         self.here = self.store / "projects" / UNIT
         self.cloud = TrashCloud(top / "cloud", top / "trash")
         self.there = self.cloud.root / "projects" / UNIT
+        self.cloud.here = self.here
         self.events = 0
         self.videos: list[str] = []
         self.both("project.yaml", b"project: p\n")
@@ -245,13 +266,15 @@ def perturb(world: World, rng: random.Random, listed: list[str]) -> str:
     elif kind == "cut":
         world.cloud.fails = True
     elif kind == "meanwhile":
-        world.cloud.meanwhile = f"projects/{UNIT}/{rng.choice(listed or renders)}"
+        what = rng.choice(("cloud_changed", "cloud_twice", "local_changed", "local_gone"))
+        world.cloud.meanwhile = what, rng.choice(listed or renders)
     return kind
 
 
 def test_only_the_confirmed_list_ever_leaves_the_cloud(tmp_path: Path) -> None:
     rng = random.Random(20261228)
     taken_runs, refused, restored = 0, 0, 0
+    happened: set[str] = set()
 
     for number in range(RUNS):
         top = tmp_path / str(number)
@@ -267,6 +290,7 @@ def test_only_the_confirmed_list_ever_leaves_the_cloud(tmp_path: Path) -> None:
         plan_id = str(plan["plan_id"]) if isinstance(plan, dict) else "plan_" + "0" * 32
         assert world.cloud.taken == [], "a plan takes nothing"
         kind = perturb(world, rng, listed)
+        meanwhile = world.cloud.meanwhile
         here, there = content(world.store), content(world.there)
 
         try:
@@ -278,10 +302,23 @@ def test_only_the_confirmed_list_ever_leaves_the_cloud(tmp_path: Path) -> None:
         taken = world.cloud.taken
         assert set(taken) <= set(listed), (number, kind, taken)
         assert all(is_removable(path) for path in taken)
-        # This side is as it was: not a byte more or less.
-        assert content(world.store) == here, (number, kind)
+        # This side is as it was: not a byte more or less, but for what someone else did.
+        now = content(world.store)
+        if meanwhile and world.cloud.meanwhile is None and meanwhile[0].startswith("local_"):
+            touched = f"projects/{UNIT}/{meanwhile[1]}"
+            assert {p: s for p, s in now.items() if p != touched} == {
+                p: s for p, s in here.items() if p != touched
+            }, (number, meanwhile)
+        else:
+            assert now == here, (number, kind)
+        if meanwhile and world.cloud.meanwhile is None:
+            happened.add(meanwhile[0])
+        # The copy here of each file was the same as the one taken out, and its mark stands.
+        history = [log.read_bytes() for log in sorted((world.here / "events").glob("*.jsonl"))]
+        marks = marks_in(history, REMOTE)
         for path in taken:
-            assert here[f"projects/{UNIT}/{path}"] == there[path], (number, kind, path)
+            assert world.cloud.same[path], (number, kind, meanwhile, path)
+            assert marks[path_key(path)].sha256 == there[path], (number, kind, meanwhile, path)
         left = content(world.there)
         if kind != "meanwhile":
             assert left == {p: s for p, s in there.items() if p not in taken}, (number, kind)
@@ -298,3 +335,4 @@ def test_only_the_confirmed_list_ever_leaves_the_cloud(tmp_path: Path) -> None:
     assert taken_runs >= 100, taken_runs
     assert refused >= 100, refused
     assert restored >= 80, restored
+    assert happened == {"cloud_changed", "cloud_twice", "local_changed", "local_gone"}

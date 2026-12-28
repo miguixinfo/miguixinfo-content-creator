@@ -1962,6 +1962,10 @@ Consecuencias para la parte B:
 **Sin medir:** restaurar desde la web, el plazo de 30 días de la papelera y si la opción manda sobre una configuración con
 `use_trash = false`. En la papelera no queda nada de esta prueba; en `mcc-spike-sp5/papelera` siguen los archivos restaurados.
 
+**Pendiente antes del primer uso real de `mcc sync cleanup`:** medir con un archivo sintético que
+`--drive-use-trash=true` manda sobre `use_trash = false` de la configuración de rclone. Se comprueba con `lsjson --drive-trashed-only`: el
+archivo tiene que salir ahí.
+
 - 2026-12-27 — Historia 9.6, segunda parte: hook `paid_guard.py` y `allow-mcp` (**pendiente de la PO y del
   arquitecto**). Miguel dio el sí para tocar `.claude/hooks/`, `.claude/settings.json` y `CLAUDE.md`.
   - **Nombres.** Además de los de `mcp_servers` y el `id`, se reconoce el nombre tras `claude_ai_` o `plugin_…_`
@@ -2079,3 +2083,21 @@ Consecuencias para la parte B:
   - `docs/sync-guide.md` sigue sin existir (historia 5): la orden queda sin guía.
   - **Sin medir:** la orden no se ha ejecutado contra Drive real; los tests usan el rclone falso, que imita lo medido en
     la [papelera de Drive](#papelera-de-drive-ampliación-de-sp-5-2026-12-28).
+- 2026-12-28 — Historia 6.6, parte B, paso 4: cambios tras la revisión independiente (**pendiente de que el arquitecto
+  confirme** lo añadido a contracts-outline.md):
+  - Tras subir el registro se juzga otra vez la lista entera con lo que se ve entonces: si ya no se recomienda algún
+    vídeo o el `plan_id` es otro, no se quita nada. Y cada archivo tiene que tener marca vigente con su huella; si un
+    evento fechado después de la nueva la anula, `SYNC_VERIFY_FAILED` sin quitar nada.
+  - **Límite:** lo que cambie después de esa segunda lectura y antes de cada `deletefile` (una publicación programada en
+    otra máquina, un nombre repetido en otra carpeta, un `sync.cloud_restored` de otra máquina) solo lo cubren el
+    relistado previo de la carpeta de ese archivo y la comprobación local (su vídeo, el proyecto y la copia).
+  - **Límite de la nube:** `deletefile` va por nombre. Si otra máquina reemplaza el archivo entre el relistado y la
+    orden, va a la papelera el contenido nuevo y se anota la huella antigua.
+  - La copia local se relee también después de cada `deletefile`. Si falta o ha cambiado, la orden se para con
+    `RENDER_CHANGED` y dice que la única copia está en la papelera de Drive; el `sync.cloud_cleaned` se anota igual.
+  - Al repetir la orden con `--execute`, un archivo que falta en la nube y solo tiene `sync.cloud_cleanup_started` se
+    anota como `sync.cloud_cleaned`, sin llamar a `deletefile`. También si quien lo quitó fue una mano en Drive después
+    de un intento fallido: ya salía como `cloud_cleaned`.
+  - `data.changed` es `true` en cuanto se añade algo al historial, aunque no se quite ningún archivo.
+  - Los avisos de lo que no se ha podido leer y de las variables de rclone ignoradas van también en los errores
+    posteriores al listado; `CLEANUP_NOT_ALLOWED` lleva por eso `data.warnings`.

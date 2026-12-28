@@ -6,6 +6,11 @@ call and keeps apart what it was told to send to the trash.
 
 import hashlib
 import json
+import os
+import signal
+import subprocess
+import time
+from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -13,10 +18,16 @@ from typing import Any
 import pytest
 import yaml
 
+from mcc.shared.api import WarningInfo
+from mcc.storage import wiring as storage
+from mcc.storage.application.push import Run
+from mcc.workspace.api import ProjectChange
+from mcc.workspace.wiring import note_change, store_lock
 from tests.integration.test_project import snapshot, store
 from tests.integration.test_sync_cleanup import Machine, machine
-from tests.integration.test_sync_push import hook
+from tests.integration.test_sync_push import gone, hook, linux
 from tests.integration.test_sync_status import KEY, REMOTE, codes
+from tests.support.cli import MCC
 
 __all__ = ["machine", "store"]
 
@@ -598,3 +609,237 @@ def test_in_words_for_a_person(machine: Machine) -> None:
 
     assert render("uno") in text
     assert "no se libera" in text and "una sola copia" in text and "sync restore" in text
+
+
+def refused_whole(
+    machine: Machine, ids: list[str], plan_id: str, exit_code: int, code: str
+) -> dict[str, Any]:
+    """Confirmed, and refused without a single `deletefile`."""
+    found, document = execute(machine, ids, plan_id)
+    assert (found, document["error"]["code"]) == (exit_code, code), document
+    assert deletes(machine) == [] and trashed(machine) == []
+    return document
+
+
+def test_a_mark_that_could_not_stand_takes_nothing_out(machine: Machine) -> None:
+    ids = three(machine)[:1]
+    assert execute(machine, ids, plan(machine, ids)["plan_id"])[0] == 0
+    order = ("sync", "restore", "--project", "viajes", *options(ids), "--execute")
+    assert machine.order(*order, "--source", "msg-9")[0] == 0
+    # The last moment that counts: nothing said after it does.
+    [restored] = events(machine, "sync.cloud_restored")
+    last = restored | {"at": "9999-12-30T23:59:59.999999+00:00", "event_id": "evt_" + "9" * 26}
+    with (local(machine) / "events" / "99991230-mac-b.jsonl").open("w") as log:
+        log.write(json.dumps(last) + "\n")
+    before = renders(root(machine))
+    called = len(deletes(machine))
+
+    exit_code, document = execute(machine, ids, plan(machine, ids)["plan_id"])
+
+    assert (exit_code, document["error"]["code"]) == (8, "SYNC_VERIFY_FAILED"), document
+    assert len(deletes(machine)) == called and renders(root(machine)) == before
+    assert document["data"]["removed"] == [] and render("uno") in before
+
+
+def at_the_second_look(machine: Machine, **what: Any) -> None:
+    """When the project is listed again, after the events are noted."""
+    hook(machine.cloud, "lsjson", "projects/viajes", skip=1, **what)
+
+
+def test_a_name_repeated_between_the_two_looks_stops_it(machine: Machine) -> None:
+    ids = three(machine)
+    plan_id = plan(machine, ids[:1])["plan_id"]
+    # Of another video of the project than the one asked for.
+    at_the_second_look(machine, configure={"twice": [render("dos")]})
+
+    refused_whole(machine, ids[:1], plan_id, 5, "CLEANUP_NOT_ALLOWED")
+
+
+def test_a_publication_that_arrives_between_the_two_looks_stops_it(machine: Machine) -> None:
+    ids = three(machine)[:2]
+    plan_id = plan(machine, ids)["plan_id"]
+    folder = "videos/20261101-uno/publications"
+    note = json.loads((local(machine) / folder / "canal.json").read_text("utf-8"))
+    note |= {"account_id": "otra", "status": "scheduled"}
+    there = root(machine) / folder / "otra.json"
+    at_the_second_look(machine, write={str(there): json.dumps(note)})
+
+    refused_whole(machine, ids, plan_id, 5, "CLEANUP_NOT_ALLOWED")
+
+    assert there.is_file()
+
+
+def test_a_history_that_arrives_wrong_takes_nothing_out(machine: Machine) -> None:
+    ids = three(machine)[:1]
+    plan_id = plan(machine, ids)["plan_id"]
+    machine.cloud.fake.configure(corrupt="events/")
+
+    document = refused_whole(machine, ids, plan_id, 8, "SYNC_VERIFY_FAILED")
+
+    # Nothing left the cloud, but the history here did change.
+    assert document["data"]["changed"] is True
+
+
+@pytest.mark.parametrize("reason", ["changed_local", "verify_failed"])
+def test_a_history_that_does_not_go_up_takes_nothing_out(machine: Machine, reason: str) -> None:
+    ids = three(machine)[:1]
+    plan_id = plan(machine, ids)["plan_id"]
+    machine.monkeypatch.setattr(Run, "upload", lambda *_: reason)
+
+    refused_whole(machine, ids, plan_id, 8, "SYNC_VERIFY_FAILED")
+
+
+def losing(machine: Machine, kind: str) -> None:
+    """The history cannot be written for that type of event."""
+
+    def note(project_id: str, change: ProjectChange) -> tuple[WarningInfo, ...]:
+        if change.type == kind:
+            return (WarningInfo("EVENT_NOT_RECORDED", "No."),)
+        return note_change(project_id, change)
+
+    machine.monkeypatch.setattr(storage, "note_change", note)
+
+
+def test_if_it_cannot_be_noted_before_nothing_is_taken_out(machine: Machine) -> None:
+    ids = three(machine)[:1]
+    plan_id = plan(machine, ids)["plan_id"]
+    losing(machine, "sync.cloud_cleanup_started")
+
+    document = refused_whole(machine, ids, plan_id, 3, "CONTENT_ROOT_NOT_WRITABLE")
+
+    assert document["data"]["changed"] is False
+
+
+@pytest.mark.parametrize("videos", [1, 2])
+def test_what_could_not_be_noted_as_gone_is_noted_the_next_time(
+    machine: Machine, videos: int
+) -> None:
+    ids = three(machine)[:videos]
+    plan_id = plan(machine, ids)["plan_id"]
+    losing(machine, "sync.cloud_cleaned")
+
+    exit_code, document = execute(machine, ids, plan_id)
+
+    assert (exit_code, document["error"]["code"]) == (3, "CONTENT_ROOT_NOT_WRITABLE"), document
+    first = [render("dos" if videos == 2 else "uno")]
+    assert document["data"]["removed"] == first == trashed(machine)
+    assert events(machine, "sync.cloud_cleaned") == []
+    machine.monkeypatch.setattr(storage, "note_change", note_change)
+    rest = plan(machine, ids)
+    assert events(machine, "sync.cloud_cleaned") == [], "a plan writes nothing"
+
+    assert execute(machine, ids, rest["plan_id"])[0] == 0
+
+    noted = [e["subject_id"] for e in events(machine, "sync.cloud_cleaned")]
+    assert sorted(noted) == sorted({render("uno"), *first})
+    assert len(deletes(machine)) == videos
+    # And only once.
+    assert execute(machine, ids, plan(machine, ids)["plan_id"])[0] == 0
+    assert len(events(machine, "sync.cloud_cleaned")) == videos
+
+
+def test_a_name_repeated_just_before_the_file_stops_it(machine: Machine) -> None:
+    ids = three(machine)[:1]
+    plan_id = plan(machine, ids)["plan_id"]
+    # The listing of that folder alone, the one before `deletefile`.
+    hook(machine.cloud, "lsjson", "uno/renders", configure={"twice": ["v001.mp4"]})
+
+    document = refused_whole(machine, ids, plan_id, 5, "REVISION_CONFLICT")
+
+    assert document["data"]["pending"] == [{"path": render("uno"), "reason": "changed_remote"}]
+
+
+@linux
+def test_while_what_is_left_of_a_killed_cleanup_runs(machine: Machine, tmp_path: Path) -> None:
+    ids = three(machine)[:1]
+    plan_id = plan(machine, ids)["plan_id"]
+    told = tmp_path / "pids"
+    hook(machine.cloud, "deletefile", "uno", hang=str(told), helper=True)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("MCC_", "XDG_"))}
+    env |= {"HOME": str(machine.cloud.home), "PATH": machine.cloud.path, "MCC_HOST_ROLE": "local"}
+    env |= {"MCC_CONTENT_ROOT": str(machine.cloud.store)}
+    process = subprocess.Popen(
+        [MCC, *confirmed(ids, plan_id)],
+        cwd=machine.cloud.home,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        deadline = time.monotonic() + 30
+        while not told.exists():
+            assert process.poll() is None and time.monotonic() < deadline
+            time.sleep(0.02)
+        process.send_signal(signal.SIGKILL)
+        process.wait(30)
+    finally:
+        process.kill()
+    pids = json.loads(told.read_text())
+    called = len(deletes(machine))
+    try:
+        exit_code, document = execute(machine, ids, plan_id)
+
+        assert (exit_code, document["error"]["code"]) == (5, "WRITE_LOCKED"), document
+        assert len(deletes(machine)) == called
+    finally:
+        for pid in pids:
+            with suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+    assert gone(pids[1])
+
+
+def test_while_an_order_works_on_the_video(machine: Machine) -> None:
+    ids = three(machine)[:1]
+    plan_id = plan(machine, ids)["plan_id"]
+    machine.monkeypatch.setattr(storage, "_PUSH_TURN_S", 0.1)
+
+    with store_lock("viajes", f"video/{ids[0]}", timeout=0.1):
+        refused_whole(machine, ids, plan_id, 5, "WRITE_LOCKED")
+
+
+@pytest.mark.parametrize("then", ["removed", "rewritten", "removed_and_not_listed"])
+def test_a_local_copy_lost_while_its_file_goes_stops_it(machine: Machine, then: str) -> None:
+    ids = three(machine)[:2]
+    plan_id = plan(machine, ids)["plan_id"]
+    copy = local(machine) / render("dos")
+    what: dict[str, Any] = {"remove": [str(copy)]}
+    if then == "rewritten":
+        what = {"write": {str(copy): "x"}}
+    elif then == "removed_and_not_listed":
+        what["configure"] = {"fail": {"lsjson": {"match": "dos/renders", "code": 1}}}
+    hook(machine.cloud, "deletefile", "dos", **what)
+
+    exit_code, document = execute(machine, ids, plan_id)
+
+    assert (exit_code, document["error"]["code"]) == (5, "RENDER_CHANGED"), document
+    error = document["error"]
+    assert error["retryable"] is False
+    assert "papelera" in error["message"] and render("dos") in error["message"]
+    assert "web de Drive" in error["hint"] and "vacíe" in error["hint"]
+    assert trashed(machine) == [render("dos")] and len(deletes(machine)) == 1
+    listed = then != "removed_and_not_listed"
+    assert [e["subject_id"] for e in events(machine, "sync.cloud_cleaned")] == (
+        [render("dos")] if listed else []
+    )
+
+
+@pytest.mark.parametrize("failure", ["plan", "video"])
+def test_what_could_not_be_read_is_said_with_an_error_too(machine: Machine, failure: str) -> None:
+    ids = three(machine)[:1]
+    machine.both("videos/20261101-roto/video.json", "{")
+    plan_id = plan(machine, ids)["plan_id"]
+    if failure == "plan":
+        plan_id = "plan_" + "0" * 32
+    else:
+        (local(machine) / render("uno")).unlink()
+    machine.monkeypatch.setenv("RCLONE_CONFIG_MCCDRIVE_ENDPOINT", "x")
+    exit_code, planned = machine.order(*CLEANUP, *options(ids))
+    unread = set(codes(planned)) - {"CLOUD_SPACE_NOT_FREED", "RCLONE_VARIABLES_IGNORED"}
+
+    exit_code, document = execute(machine, ids, plan_id)
+
+    assert exit_code == 5, document
+    said = {w["code"] for w in document["data"]["warnings"]}
+    assert "RCLONE_VARIABLES_IGNORED" in said
+    if failure == "plan":
+        assert unread and unread <= said

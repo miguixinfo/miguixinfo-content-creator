@@ -253,9 +253,9 @@ def sync_commands(
                 now=_now(),
                 after_days=days,
                 host_role=host_role,
+                said=(*unread, *_variable_notes(tool, remote)),
             )
-        notes = [*unread, *_variable_notes(tool, remote)]
-        return replace(result, warnings=(*result.warnings, *notes))
+        return result
 
     def configured(project_id: str) -> tuple[SyncSettings, str]:
         settings = sync_settings(project_id)

@@ -40,6 +40,8 @@ class Mark:
     sha256: str
     # When the event that set it says it was: what cancels it has to say later.
     at: datetime = field(default=datetime.min.replace(tzinfo=UTC), compare=False)
+    # Set by the event written before a file is taken out: nothing says yet that it is gone.
+    started: bool = field(default=False, compare=False)
 
 
 def marks_in(logs: Iterable[bytes], remote: str) -> dict[str, Mark]:
@@ -89,7 +91,7 @@ def _event(line: bytes, remote: str) -> tuple[str, tuple[datetime, str], Mark | 
             return path_key(path), when, None
         if not _SHA256.fullmatch(event["to"]):
             return None
-        return path_key(path), when, Mark(path, event["to"], at)
+        return path_key(path), when, Mark(path, event["to"], at, kind == STARTED)
     except (ValueError, TypeError, KeyError, RecursionError):
         return None
 
