@@ -262,6 +262,9 @@
     "RESOLVE_REFUSED": {
       "exit_code": 5
     },
+    "CLEANUP_NOT_ALLOWED": {
+      "exit_code": 5
+    },
     "GENERATION_FAILED": {
       "exit_code": 8
     },

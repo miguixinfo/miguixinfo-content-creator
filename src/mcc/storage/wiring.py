@@ -26,7 +26,7 @@ from mcc.storage.adapters.inbound.sync_commands import sync_app
 from mcc.storage.adapters.outbound.base_models import sync_base_schema
 from mcc.storage.adapters.outbound.local_tree import LocalTree, ScratchTree
 from mcc.storage.adapters.outbound.rclone import RcloneCloud, RcloneTool
-from mcc.storage.application import cleanup, report, restore
+from mcc.storage.application import cleanup, report, restore, trash
 from mcc.storage.application.health import RcloneConfigCheck, RcloneVersionCheck, RemotesCheck
 from mcc.storage.application.pull import Hooks, PullOrder, cloud_manifest, pull
 from mcc.storage.application.push import Order, push
@@ -50,6 +50,7 @@ from mcc.workspace.api import (
     account_hold,
     check_incoming,
     configured_store,
+    declared_host_role,
     identify_store,
     inheritable_store_lock,
     new_sync_site,
@@ -184,6 +185,77 @@ def sync_commands(
         result = cleanup.report(project_id, verdicts, days, offset, limit)
         notes = [*_variable_notes(tool, settings.remote), *report.warnings(looked)]
         return replace(result, warnings=(*notes, *unread, *invalid))
+
+    def trash_command(
+        project_id: str,
+        videos: list[str],
+        execute: bool,
+        plan_id: str | None,
+        source: str | None,
+        actor: Actor,
+        request_id: str,
+    ) -> CommandResult:
+        settings, remote = configured(project_id)
+        order = trash.CleanupOrder(
+            Order(
+                project_id,
+                project_parts(project_id),
+                remote,
+                settings.include_raw,
+                execute,
+                False,
+                _run_id(request_id),
+            ),
+            tuple(videos),
+            plan_id,
+            source,
+            actor,
+            request_id,
+        )
+        host_role = declared_host_role()
+        trash.check_request(order, host_role)
+        tool = RcloneTool(env)
+        cloud = RcloneCloud(tool, remote)
+        local = LocalTree(settings.store)
+        cloud.check_type()
+
+        def record(marking: trash.Marking) -> tuple[WarningInfo, ...]:
+            change = ProjectChange(
+                marking.kind,
+                marking.file.path,
+                marking.file.video_id,
+                marking.file.state.sha256,
+                Actor.OWNER,
+                request_id,
+                source=source,
+                remote=remote,
+                after=marking.after,
+            )
+            return note_change(project_id, change)
+
+        with locked(project_id, project_id, execute) as handle:
+            if handle is not None:
+                tool.inherit(handle)
+            _, days, unread = _source_videos(project_id)
+            hooks = trash.Hooks(
+                lambda: _source_videos(project_id)[0],
+                partial(_turn, local, project_id, False),
+                lambda: project_hold(project_id),
+                record,
+                publication,
+            )
+            result = trash.cleanup(
+                order,
+                cloud,
+                local,
+                hooks,
+                host_id=settings.host_id,
+                now=_now(),
+                after_days=days,
+                host_role=host_role,
+                said=(*unread, *_variable_notes(tool, remote)),
+            )
+        return result
 
     def configured(project_id: str) -> tuple[SyncSettings, str]:
         settings = sync_settings(project_id)
@@ -421,7 +493,13 @@ def sync_commands(
         return replace(result, warnings=(*result.warnings, *notes))
 
     return sync_app(
-        status, push_command, pull_command, resolve_command, cleanup_command, restore_command
+        status,
+        push_command,
+        pull_command,
+        resolve_command,
+        cleanup_command,
+        trash_command,
+        restore_command,
     )
 
 

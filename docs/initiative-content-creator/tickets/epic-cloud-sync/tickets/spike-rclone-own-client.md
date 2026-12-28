@@ -91,7 +91,8 @@ Da el visto bueno la PO.
 - No debe crear a mano la carpeta de destino: con el ámbito `drive.file`, rclone no la vería y crearía otra igual.
 - Reglas de seguridad: solo archivos sintéticos, en la carpeta propia `mcc-spike-sp5`. Ninguna clave se imprime, se pide por el
   chat ni se guarda en el repositorio o el almacén. No se usan `sync`, `bisync`, `purge` ni `delete`: la carpeta de prueba la
-  borra Miguel desde Drive.
+  borra Miguel desde Drive. Ampliación del 2026-12-28 (historia 6.6): se permite `deletefile --drive-use-trash=true`, un
+  archivo por llamada, como dice [Papelera de Drive](../../../../decisions.md#papelera-de-drive-ampliación-de-sp-5-2026-12-28).
 - Leído en la documentación de rclone 1.76.1 el 2026-12-25: el cliente compartido se retira durante 2026; Drive admite SHA-256,
   pero a una pequeña parte de los archivos puede faltarle; con `drive.file` solo se ve lo creado por ese mismo cliente, así que
   el Mac y la nube deben usar el mismo; el límite de subida es de unos 750 GiB al día.
