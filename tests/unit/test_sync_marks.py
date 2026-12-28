@@ -151,3 +151,18 @@ def test_the_same_accent_written_in_another_form_is_the_same_name() -> None:
 def test_a_mark_without_a_copy_here_is_told_by_its_path() -> None:
     assert applied(local=None) == [(RENDER, Change.CLOUD_CLEANED)]
     assert Mark(RENDER, SHA) in marks_in([log(event())], REMOTE).values()
+
+
+@pytest.mark.parametrize(
+    "at",
+    [
+        # Past the last moment in UTC, and too close to it to say anything later.
+        "9999-12-31T23:59:59.999999-10:00",
+        "9999-12-31T23:59:59.999999+00:00",
+        "0001-01-01T00:00:00+10:00",
+    ],
+)
+def test_a_date_without_room_to_say_later_marks_nothing(at: str) -> None:
+    assert marks_in([log(event(at=at))], REMOTE) == {}
+    later = event(type="sync.cloud_restored", at=at, event_id="evt_2")
+    assert list(marks_in([log(event(), later)], REMOTE)) == [RENDER]

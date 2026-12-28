@@ -11,7 +11,7 @@ import re
 import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
 from mcc.storage.domain.cleanup import is_video_file
@@ -22,6 +22,10 @@ CLEANED: Final = "sync.cloud_cleaned"
 RESTORED: Final = "sync.cloud_restored"
 _SHA256: Final = re.compile(r"[0-9a-f]{64}")
 _RENDER: Final = re.compile(r"videos/[^/]+/renders/[^/]+")
+# A date nearer than this to the first or the last one that there is leaves no room to move it to
+# UTC or to say anything later than it: no order could cancel such a mark.
+_FIRST: Final = datetime.min.replace(tzinfo=UTC) + timedelta(days=1)
+_LAST: Final = datetime.max.replace(tzinfo=UTC) - timedelta(days=1)
 
 
 @dataclass(frozen=True)
@@ -56,6 +60,8 @@ def _event(line: bytes, remote: str) -> tuple[str, tuple[datetime, str], Mark | 
         at = datetime.fromisoformat(event["at"])
         when = at, str(event["event_id"])
         if kind not in (CLEANED, RESTORED) or at.tzinfo is None or event["remote"] != remote:
+            return None
+        if not _FIRST <= at <= _LAST:
             return None
         # A name that never travels, such as one with a key, is not repeated either.
         if not (_RENDER.fullmatch(path) and is_video_file(path)) or path_exclusion(

@@ -4,7 +4,12 @@ No order writes the mark of a cleanup yet: the tests write its event.
 """
 
 import json
+import os
+import shutil
+import signal
+from contextlib import suppress
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -20,7 +25,20 @@ from tests.integration.test_sync_cloud_cleaned import (
     video,
     warned,
 )
-from tests.integration.test_sync_push import VIDEO, base, here, push, pushed, sha, there, uploads
+from tests.integration.test_sync_push import (
+    VIDEO,
+    base,
+    gone,
+    here,
+    hook,
+    hung_push,
+    linux,
+    push,
+    pushed,
+    sha,
+    there,
+    uploads,
+)
 from tests.integration.test_sync_status import KEY, REMOTE, Cloud, cloud, codes, write
 
 __all__ = ["cloud", "store"]
@@ -342,3 +360,166 @@ def test_a_machine_of_the_cloud_with_the_copy_may_do_it(cloud: Cloud) -> None:
     assert there(other, RENDER).read_bytes() == CONTENT
     assert "cloud_cleaned" not in other.data()
     assert warned(document, "NO_LOCAL_COPY") == []
+
+
+# A key cut in two lines, which the detector alone does not see. In two pieces, for the guard.
+SPLIT = "clave:\n" + "abcdef" + "123456789"
+# Short of a key until the quote is escaped, as the history writes it.
+ESCAPED = "clave:" + "abcdef" + "12345" + '"'
+
+
+@pytest.mark.parametrize("source", [SPLIT, ESCAPED, "msg\t7", "msg\r7", "msg\x1b[2J", "msg\u20287"])
+def test_a_source_that_the_history_cannot_hold_is_refused(cloud: Cloud, source: str) -> None:
+    uploaded_and_cleaned(cloud)
+    identifier = video_id(cloud)
+    before = snapshot(cloud.store / "projects")
+    sent = uploads(cloud)
+
+    result = cloud.mcc(*ORDER, "--video", identifier, "--execute", "--source", source)
+
+    document = json.loads(result.stdout)
+    assert (result.returncode, document["error"]["code"]) == (2, "USAGE_ERROR"), document
+    assert "abcdef" not in result.stdout + result.stderr and "msg" not in result.stdout
+    assert events(cloud) == [] and uploads(cloud) == sent
+    assert snapshot(cloud.store / "projects") == before
+
+
+def test_a_global_conflict_names_what_clashes(cloud: Cloud) -> None:
+    uploaded_and_cleaned(cloud)
+    for side, name in ((here(cloud, "project.yaml"), "aquí"), (there(cloud, "project.yaml"), "a")):
+        side.write_text(side.read_text("utf-8") + f"# {name}\n", "utf-8")
+
+    error = refused(cloud, 5, "SYNC_CONFLICT")["error"]
+
+    assert error["details"]["paths"] == ["project.yaml"]
+    assert "mcc sync status" in error["hint"] and "data.conflicts" not in error["hint"]
+
+
+def vanishing(cloud: Cloud) -> None:
+    """The cloud has the file when planning, and loses it before the mark is cancelled."""
+    write(there(cloud, RENDER), CONTENT)
+    hook(cloud, "lsjson", "renders", remove=[str(there(cloud, RENDER))])
+
+
+def test_what_leaves_the_cloud_before_it_is_noted_notes_nothing(cloud: Cloud) -> None:
+    uploaded_and_cleaned(cloud)
+    vanishing(cloud)
+    sent = uploads(cloud)
+
+    exit_code, document = done(cloud)
+
+    assert (exit_code, document["error"]["code"]) == (8, "SYNC_VERIFY_FAILED"), document
+    assert events(cloud) == [] and uploads(cloud) == sent
+    assert document["data"]["pending"] == [{"path": RENDER, "reason": "verify_failed"}]
+    told = document["error"]["message"] + document["error"]["hint"]
+    assert "_versions" not in told and "después de subir" not in told
+
+
+def test_the_plan_notes_nothing_for_what_the_cloud_already_has(cloud: Cloud) -> None:
+    uploaded_and_cleaned(cloud)
+    write(there(cloud, RENDER), CONTENT)
+    before = snapshot(cloud.fake.root), snapshot(cloud.store)
+
+    exit_code, document = restore(cloud, "--source", SOURCE)
+
+    assert exit_code == 0, document
+    assert [f["action"] for f in document["data"]["plan"]["files"]] == ["unmark"]
+    assert events(cloud) == []
+    assert (snapshot(cloud.fake.root), snapshot(cloud.store)) == before
+
+
+@pytest.mark.parametrize("marked", [True, False])
+def test_without_the_folder_of_the_project_in_the_cloud(cloud: Cloud, marked: bool) -> None:
+    if marked:
+        uploaded_and_cleaned(cloud)
+    else:
+        cloud.connect()
+        video(cloud)
+        pushed(cloud, "--new-folder")
+    shutil.rmtree(there(cloud, "project.yaml").parent)
+
+    refused(cloud, 5, "SYNC_REMOTE_ABSENT")
+
+
+@linux
+def test_while_another_order_holds_the_turn(cloud: Cloud, tmp_path: Path) -> None:
+    uploaded_and_cleaned(cloud)
+    cloud.local("notes.md", "two")
+    _, pids = hung_push(cloud, tmp_path, signal.SIGKILL, helper=True)
+    sent = uploads(cloud)
+    try:
+        exit_code, document = done(cloud)
+
+        assert (exit_code, document["error"]["code"]) == (5, "WRITE_LOCKED"), document
+        assert uploads(cloud) == sent and events(cloud) == []
+    finally:
+        for pid in pids:
+            with suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+    assert gone(pids[1])
+
+
+def test_another_file_that_appears_while_it_goes_up(cloud: Cloud) -> None:
+    uploaded_and_cleaned(cloud)
+    hook(cloud, "copyto", "v001.mp4", write={str(there(cloud, RENDER)): "someone else's"})
+
+    exit_code, document = done(cloud)
+
+    assert (exit_code, document["error"]["code"]) == (5, "SYNC_CONFLICT"), document
+    assert document["data"]["pending"] == [{"path": RENDER, "reason": "cloud_conflict"}]
+    assert there(cloud, RENDER).read_bytes() == b"someone else's"
+    assert events(cloud) == []
+
+
+def test_the_local_file_that_changes_while_it_goes_up(cloud: Cloud) -> None:
+    uploaded_and_cleaned(cloud)
+    hook(cloud, "copyto", "v001.mp4", write={str(here(cloud, RENDER)): "a new render"})
+
+    exit_code, document = done(cloud)
+
+    assert exit_code == 0, document
+    assert document["data"]["restored"] == [RENDER]
+    assert len(events(cloud)) == 1
+    assert there(cloud, RENDER).read_bytes() == CONTENT
+    assert here(cloud, RENDER).read_bytes() == b"a new render"
+
+
+def test_a_render_that_is_a_pipe_is_not_told_as_a_key(cloud: Cloud) -> None:
+    uploaded_and_cleaned(cloud)
+    here(cloud, RENDER).unlink()
+    os.mkfifo(here(cloud, RENDER))
+    sent = uploads(cloud)
+
+    for exit_code, document in (restore(cloud), done(cloud)):
+        assert (exit_code, document["error"]["code"]) == (3, "PATH_OUTSIDE_PROJECT"), document
+        assert document["data"]["pending"] == [{"path": RENDER, "reason": "linked_path"}]
+        assert "no es un archivo normal" in document["error"]["message"]
+    assert uploads(cloud) == sent and events(cloud) == []
+
+
+def test_a_video_that_cannot_be_read_says_why(cloud: Cloud) -> None:
+    uploaded_and_cleaned(cloud)
+    identifier = video_id(cloud)
+    here(cloud, f"{VIDEO}/{MANIFEST}").write_text("{", "utf-8")
+
+    exit_code, document = restore(cloud, video=identifier)
+
+    assert (exit_code, document["error"]["code"]) == (4, "VIDEO_NOT_FOUND"), document
+    [cause] = document["error"]["details"]["unread"]
+    assert cause["code"] == "MANIFEST_INVALID" and cause["message"]
+    assert "unread" in document["error"]["hint"]
+
+
+def test_a_date_that_nothing_can_come_after_is_no_mark(cloud: Cloud) -> None:
+    uploaded_and_cleaned(cloud)
+    [log] = (cloud.store / "projects" / "viajes" / "events").glob("*-mac-a.jsonl")
+    line = log.read_text("utf-8").replace(
+        "2026-12-20T12:00:00+00:00", "9999-12-31T23:59:59.999999-10:00"
+    )
+    log.write_text(line, "utf-8")
+    there(cloud, f"events/{log.name}").write_text(line, "utf-8")
+
+    exit_code, document = done(cloud)
+
+    assert exit_code == 0, document
+    assert document["data"]["plan"]["files"] == []

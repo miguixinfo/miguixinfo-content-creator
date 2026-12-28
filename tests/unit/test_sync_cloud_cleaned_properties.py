@@ -119,6 +119,7 @@ def test_restore_never_takes_a_file_away(tmp_path: Path) -> None:
                 LocalTree(str(store)),
                 nullcontext,
                 record,
+                (),
             )
             assert result.data is not None
             restored += len(result.data["restored"])

@@ -2049,3 +2049,13 @@ Consecuencias para la parte B:
   - El evento dice al menos un microsegundo más que la marca que anula. La orden de papelera tiene que hacer lo mismo
     respecto al último evento de la ruta.
   - `docs/sync-guide.md` aún no existe (es de la historia 5): la orden queda sin guía.
+- 2026-12-28 — Historia 6.6, parte B, paso 3: cambios tras la revisión independiente:
+  - El `--source` de `sync restore` y `sync resolve` es una sola línea: con caracteres de control o de formato, o con una
+    clave tal como la escribiría el historial (JSON), es `USAGE_ERROR` y no se repite.
+  - Con un conflicto que detiene `restore` entero, `details.paths` son las rutas que chocan y la pista remite a
+    `mcc sync status`.
+  - Una marca sin subida (`unmark`) que ya no está en la nube al anotarla sigue siendo `SYNC_VERIFY_FAILED`, sin hablar
+    de una subida ni de `_versions/`.
+  - Un render que es una tubería o un dispositivo sale como `linked_path` (`PATH_OUTSIDE_PROJECT`), no como clave.
+  - `VIDEO_NOT_FOUND` de `restore` lleva en `details.unread` por qué no se ha podido leer lo demás.
+  - Un evento de marca o de anulación fechado a menos de un día de la primera o la última fecha posible no cuenta.

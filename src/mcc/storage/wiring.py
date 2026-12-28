@@ -407,10 +407,16 @@ def sync_commands(
                 tool.inherit(handle)
             records = video_records(project_id)
             known = tuple(restore.Video(v.video_id, v.folder) for v in records.videos)
+            unread = [cleanup.note(e.code, e.message) for e in records.failures]
             result = restore.restore(
-                order, known, cloud, local, lambda: project_hold(project_id), record
+                order,
+                known,
+                cloud,
+                local,
+                lambda: project_hold(project_id),
+                record,
+                tuple(unread),
             )
-        unread = [WarningInfo(e.code, e.message) for e in records.failures]
         notes = [*unread, *_variable_notes(tool, remote)]
         return replace(result, warnings=(*result.warnings, *notes))
 

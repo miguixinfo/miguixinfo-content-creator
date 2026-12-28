@@ -36,6 +36,7 @@ def planned(**sides: Any) -> tuple[Item, ...]:
         ({"local": {RENDER: OTHER}}, None, Problem.CHANGED),
         ({"excluded": {RENDER: Reason.SECRET_CONTENT}}, None, Problem.SECRET),
         ({"excluded": {"videos/v/renders": Reason.LINK}}, None, Problem.LINKED),
+        ({"excluded": {RENDER: Reason.SPECIAL}}, None, Problem.LINKED),
     ],
 )
 def test_only_the_marked_content_goes_up(

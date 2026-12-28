@@ -64,7 +64,9 @@ def plan_restore(
         cloud, found = there.get(key), here.get(key)
         path, state, action, problem = mark.path, None, None, None
         if reason is not None:
-            problem = Problem.LINKED if reason is Reason.LINK else Problem.SECRET
+            # A pipe or a device is no more a file to upload than a link is.
+            unfit = reason in (Reason.LINK, Reason.SPECIAL)
+            problem = Problem.LINKED if unfit else Problem.SECRET
         elif cloud is not None:
             path, state = cloud, remote[cloud]
             if state.sha256 == mark.sha256 and _same(cloud, mark.path):

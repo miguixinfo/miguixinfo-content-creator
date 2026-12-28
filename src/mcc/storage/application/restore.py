@@ -9,7 +9,7 @@ first one is sent: a problem with any of them sends none.
 
 from collections.abc import Callable
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from mcc.shared.api import (
@@ -21,13 +21,12 @@ from mcc.shared.api import (
     SYNC_CONFLICT,
     SYNC_REMOTE_ABSENT,
     SYNC_SECRET_FOUND,
-    USAGE_ERROR,
+    SYNC_VERIFY_FAILED,
     VIDEO_NOT_FOUND,
     CommandError,
     CommandResult,
     ErrorInfo,
     WarningInfo,
-    looks_secret,
     printable,
 )
 from mcc.storage.application.book import (
@@ -38,6 +37,7 @@ from mcc.storage.application.book import (
 )
 from mcc.storage.application.push import FAILURES, Order, Outbox, Run
 from mcc.storage.application.report import warnings
+from mcc.storage.application.source import check_source
 from mcc.storage.application.status import CloudBackend, Looked, locate, look, remote_state
 from mcc.storage.domain.compare import BaseRelation, Change, Difference
 from mcc.storage.domain.exclusions import shown_path
@@ -57,8 +57,9 @@ _PROBLEMS = {
     ),
     Problem.LINKED: ErrorInfo(
         PATH_OUTSIDE_PROJECT,
-        "Algún render es un enlace o pasa por uno: no se ha subido nada.",
-        "Pon el archivo en su sitio, sin enlaces, y repite la orden.",
+        "Algún render es un enlace, pasa por uno o no es un archivo normal (una tubería o un "
+        "dispositivo): no se ha subido nada.",
+        "Pon en su sitio un archivo normal, sin enlaces, y repite la orden.",
     ),
     Problem.NO_LOCAL_COPY: ErrorInfo(
         RENDER_NOT_FOUND,
@@ -71,6 +72,12 @@ _PROBLEMS = {
         "Recupera el archivo con la huella marcada o repite la orden donde esté.",
     ),
 }
+# A mark to be cancelled without an upload, of a file that the cloud no longer has as it says.
+_GONE = ErrorInfo(
+    SYNC_VERIFY_FAILED,
+    "La nube ya no tiene lo que tenía al planificar: no se ha anotado nada.",
+    "Repite la orden: lo que falte se vuelve a subir.",
+)
 
 
 @dataclass(frozen=True)
@@ -92,12 +99,8 @@ class Video:
 def check_request(order: RestoreOrder) -> None:
     """What is refused before anything is looked at (E06-REQ-11.15)."""
     source = order.source
-    if source is not None and (not source.strip() or looks_secret(source)):
-        raise CommandError(
-            USAGE_ERROR,
-            "`--source` es la referencia al mensaje de Miguel, sin claves y no en blanco.",
-            "Repite con la referencia del mensaje.",
-        )
+    if source is not None:
+        check_source(source)
     if order.push.execute and source is None:
         raise CommandError(
             AUTHORIZATION_REQUIRED,
@@ -113,8 +116,10 @@ def restore(
     local: Outbox,
     turn: Callable[[], AbstractContextManager[None]],
     record: Callable[[Item], tuple[WarningInfo, ...]],
+    unread: tuple[WarningInfo, ...],
 ) -> CommandResult:
-    """`videos` are those of the project; `record` adds the event that cancels a mark."""
+    """`videos` are those of the project that could be read, `unread` why others could not;
+    `record` adds the event that cancels a mark."""
     wanted = dict.fromkeys(order.videos)
     folders = {v.folder: v.video_id for v in videos if v.video_id in wanted}
     if missing := [v for v in wanted if v not in folders.values()]:
@@ -123,8 +128,12 @@ def restore(
             f"El proyecto no tiene aquí {len(missing)} de los vídeos pedidos: no se ha subido "
             "nada.",
             "Comprueba el proyecto y los identificadores; si faltan aquí, tráelos con "
-            "`mcc sync pull`.",
-            details={"videos": [printable(shown_path(v)) for v in missing[:20]]},
+            "`mcc sync pull`."
+            + (" Lo que aquí no se puede leer está en `details.unread`." if unread else ""),
+            details={
+                "videos": [printable(shown_path(v)) for v in missing[:20]],
+                "unread": [{"code": w.code, "message": w.message} for w in unread[:20]],
+            },
         )
     push = order.push
     looked = look(
@@ -155,6 +164,8 @@ class _Restore:
         self.sender, self.cloud, self.record = sender, cloud, record
         self.restored: list[str] = []
         self.pending: dict[str, str] = {}
+        # Those of them that were only to be unmarked and are not in the cloud any more.
+        self.gone: set[str] = set()
 
     def run(self) -> CommandResult:
         self._refuse()
@@ -168,8 +179,8 @@ class _Restore:
             stopped = ErrorInfo(error.code, error.message, error.hint, error.retryable)
             raise self._failed(stopped) from cause
         for reasons, failure in FAILURES:
-            if set(reasons) & set(self.pending.values()):
-                raise self._failed(failure)
+            if failed := {path for path, reason in self.pending.items() if reason in reasons}:
+                raise self._failed(_GONE if failed <= self.gone else failure)
         return self._result()
 
     def _refuse(self) -> None:
@@ -179,7 +190,14 @@ class _Restore:
         stuck = freezes([p for d in broken for p in (d.path, *d.spellings)])
         if stuck or any(d.change is Change.REMOTE_DUPLICATE for d in broken):
             self._left("not_attempted")
-            raise self._failed(ALL_IN_CONFLICT)
+            clashing = {
+                shown_path(path)
+                for d in broken
+                if d.change is Change.REMOTE_DUPLICATE or freezes((d.path, *d.spellings))
+                for path in (d.path, *d.spellings)
+            }
+            hint = "Compara los dos lados con `mcc sync status` antes de seguir."
+            raise self._failed(replace(ALL_IN_CONFLICT, hint=hint), sorted(clashing))
         if self.looked.absent and (
             self.items or self.sender.book.gone(self.sender.order.parts, self.looked)
         ):
@@ -219,6 +237,8 @@ class _Restore:
         now = remote_state(self.cloud, part.folder, name)
         if now is None or now.sha256 != item.mark.sha256:
             self.pending[item.path] = "verify_failed"
+            if item.action is Action.UNMARK:
+                self.gone.add(item.path)
             return
         if item.action is Action.UNMARK and self.looked.local.get(item.path) == now:
             self.sender.book.files[item.path] = now
@@ -304,10 +324,12 @@ class _Restore:
             executed=self.order.push.execute,
         )
 
-    def _failed(self, error: ErrorInfo) -> CommandError:
+    def _failed(self, error: ErrorInfo, paths: list[str] | None = None) -> CommandError:
+        """`paths` are those that stop the order, if they are not the pending ones."""
         data = self._data()
         data["warnings"] = [{"code": w.code, "message": w.message} for w in self._warnings()]
-        paths = [item["path"] for item in data["pending"]]
+        if paths is None:
+            paths = [item["path"] for item in data["pending"]]
         return CommandError(
             error.code,
             error.message,

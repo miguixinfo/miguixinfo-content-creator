@@ -787,3 +787,25 @@ def test_what_arrives_damaged_is_never_a_success(cloud: Cloud) -> None:
     assert (exit_code, document["error"]["code"]) == (8, "SYNC_VERIFY_FAILED"), document
     assert document["data"]["resolved"] == []
     assert base(cloud)["files"][NOTES]["sha256"] == sha(b"one")
+
+
+@pytest.mark.parametrize(
+    "source",
+    # Keys in two pieces, for the guard: one cut in two lines, one short until it is escaped.
+    ["clave:\n" + "abcdef" + "123456789", "clave:" + "abcdef" + "12345" + '"', "msg\t7"],
+)
+def test_a_source_that_the_history_cannot_hold_is_refused(cloud: Cloud, source: str) -> None:
+    conflict(cloud)
+    identifier = plan(cloud, NOTES)["plan"]["plan_id"]
+    before = snapshot(cloud.fake.root), snapshot(cloud.store / "projects")
+
+    result = cloud.mcc(
+        *("sync", "resolve", NOTES, "--project", "viajes", "--keep", "local"),
+        *("--plan", identifier, "--execute", "--source", source),
+    )
+
+    document = json.loads(result.stdout)
+    assert (result.returncode, document["error"]["code"]) == (2, "USAGE_ERROR"), document
+    assert "abcdef" not in result.stdout + result.stderr and "msg" not in result.stdout
+    assert "sync.conflict_resolved" not in [e["type"] for e in events(cloud)]
+    assert (snapshot(cloud.fake.root), snapshot(cloud.store / "projects")) == before
