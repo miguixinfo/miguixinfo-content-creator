@@ -229,11 +229,9 @@ Verify: Con un vídeo publicado hace 14 días e idéntico en los dos lados, `mcc
     ahí 10.14 y 11.13.
   - El código 1 de rclone no distingue permiso de red. Tras un error, `mcc` vuelve a listar y no da nada por quitado.
   - En la nube `mcc` todavía no ve el remoto. No sustituye a 11.6, porque se va a arreglar.
-- Assumption (sin comprobar; SP-5 no probó la papelera): rclone manda a la papelera por defecto (`--drive-use-trash`), también con
-  el ámbito `drive.file`, y Drive la vacía a los 30 días. La prueba es con un archivo sintético en `mcc-spike-sp5`; la historia 1
-  hoy prohíbe `delete`, así que la PO debe ampliarla. Si no se cumple, la parte B no se construye así.
-- Assumption (se comprueba en la misma prueba): lo que está en la papelera sigue ocupando espacio hasta que se vacía. Si se
-  confirma, `mcc` lo dice al terminar en lugar de dar el espacio por liberado.
+- Comprobado el 2026-12-28 con Drive real: `deletefile --drive-use-trash=true` lleva a la papelera también con el ámbito `drive.file`
+  ([papelera de Drive](../../../../decisions.md#papelera-de-drive-ampliación-de-sp-5-2026-12-28)). Assumption sin comprobar: Drive la vacía a los 30 días.
+- Comprobado en la misma prueba: lo que está en la papelera sigue ocupando espacio hasta que se vacía, así que `mcc` lo dice al terminar en lugar de dar el espacio por liberado.
 - Assumption: limpiar solo desde una máquina `local` evita que la única copia quede en la nube donde trabaja el agente. Lo confirma
   Miguel. `local` es el valor por defecto, así que 11.6 mira de dónde sale: valen la variable o `config.toml`, no el valor supuesto.
 - Assumption: Drive no es una copia de seguridad, pero tras limpiar puede quedar una sola copia del vídeo. El plan lo dice.
