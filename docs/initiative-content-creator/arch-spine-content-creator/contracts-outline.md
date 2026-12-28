@@ -787,8 +787,11 @@ recomendados), `recommended[]` (`video_id`, `title`, `accounts`, `published_at`,
 `next_cursor`. La página (`--limit`, 200 por defecto) recorre primero los recomendados y después el resto. Los
 `reasons` son `not_published`, `too_recent`, `no_date`, `not_identical`, `cloud_only`, `pending_sync`, `conflict`,
 `project_conflict`, `newer_render`, `not_approved`, `no_evidence` y `cloud_duplicate`. Sin remoto,
-`configured: false` y listas vacías. Los fallos son los de `status`. Un `video.json` o una publicación que no se puede
-leer sale en `warnings` con su código.
+`configured: false` y listas vacías. Los fallos son los de `status`. `next_cursor` es una posición en la lista de esa
+ejecución: si algo cambia entre dos páginas, se desplaza, así que un plan de limpieza no se arma juntando páginas.
+`files[]` solo lleva renders registrados en `video.json` y su `vNNN-proxy.mp4`. Un `video.json` que no se puede leer
+sale solo en `warnings`; una publicación que no se puede leer, además, deja su vídeo en `not_recommended` con
+`no_evidence`. Una carpeta de vídeo que solo está en la nube avisa con `VIDEO_ONLY_IN_CLOUD`.
 
 El remoto por proyecto es `<remote>/projects/<project_id>`. Las carpetas `accounts/` y `shared/` se sincronizan como
 una unidad propia con el identificador reservado `_common`. Las versiones reemplazadas van a

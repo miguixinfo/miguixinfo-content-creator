@@ -4,6 +4,7 @@ Only rules: what the files and the publications say arrives already read, and th
 asking is given. Where there is a doubt, the video is not recommended.
 """
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -16,6 +17,8 @@ _PUBLISHED: Final = ("published", "measured")
 _KEPT_STATUSES: Final = ("approved", "archived")
 # The videos of `renders/`; their `vNNN.json` stay in the cloud.
 _VIDEO_SUFFIXES: Final = (".mp4", ".mov", ".m4v", ".webm", ".mkv")
+# The version that the name of a render tells.
+_VERSIONED: Final = re.compile(r"v([0-9]{3,9})(?:-proxy)?\.[^.]+", re.IGNORECASE)
 
 
 class Why(StrEnum):
@@ -64,6 +67,10 @@ class Video:
     status: str
     renders: tuple[Render, ...]
     publications: tuple[Publication, ...]
+    # Some publication could not be read: it may be published, or about to be.
+    unreadable: bool = False
+    # Another folder holds a video with the same identifier.
+    shared_id: bool = False
 
 
 @dataclass(frozen=True)
@@ -97,18 +104,28 @@ class Verdict:
 
 def is_published(video: Video) -> bool:
     """Whether it has, or may have, a publication that reached its network."""
-    return any(p.status is None or p.status in _PUBLISHED for p in video.publications)
+    return video.unreadable or any(
+        p.status is None or p.status in _PUBLISHED for p in video.publications
+    )
 
 
 def judge(video: Video, sides: Sides, *, now: datetime, after_days: int) -> Verdict:
     why = set(sides.found)
     prefix = f"videos/{video.folder}/"
-    files = sorted(
+    found = sorted(
         path
         for path in sides.local.keys() | sides.remote.keys()
         if _is_render(path, f"{prefix}renders/")
     )
-    for path in files:
+    # Only what `video.json` knows may leave: the renders and the proxy of each version.
+    known = {prefix + render.path for render in video.renders}
+    known |= {f"{prefix}renders/v{render.version:03}-proxy.mp4" for render in video.renders}
+    files = [path for path in found if path in known]
+    newest = max((render.version for render in video.renders), default=0)
+    for path in found:
+        if path not in known:
+            named = _VERSIONED.fullmatch(path.rpartition("/")[2])
+            why.add(Why.NEWER_RENDER if named and int(named[1]) > newest else Why.PENDING_SYNC)
         here, there = sides.local.get(path), sides.remote.get(path)
         if here is None:
             why.add(Why.CLOUD_ONLY)
@@ -126,6 +143,8 @@ def judge(video: Video, sides: Sides, *, now: datetime, after_days: int) -> Verd
         and _has(sides.remote, prefix + render.path, render.sha256)
     }
     latest: tuple[timedelta, str] | None = None
+    if video.unreadable or video.shared_id:
+        why.add(Why.NO_EVIDENCE)
     for publication in video.publications:
         if publication.status is None:
             why.add(Why.NO_EVIDENCE)
@@ -133,7 +152,7 @@ def judge(video: Video, sides: Sides, *, now: datetime, after_days: int) -> Verd
         if publication.status not in _PUBLISHED:
             why.add(Why.NOT_PUBLISHED)
             continue
-        if publication.post_id is None or publication.sha256 not in proven:
+        if not (publication.post_id or "").strip() or publication.sha256 not in proven:
             why.add(Why.NO_EVIDENCE)
         if publication.published_at is None:
             why.add(Why.NO_DATE)
@@ -174,10 +193,11 @@ def _age(published_at: str, time_unknown: bool, now: datetime) -> timedelta:
 
 
 def _has_newer_render(video: Video) -> bool:
-    """A final render, other than what was published, with a later version (E06-REQ-10.12)."""
+    """A final render, other than what was published, with a later version than any of the
+    published ones (E06-REQ-10.12)."""
     sent = {p.sha256 for p in video.publications if p.status in _PUBLISHED}
     finals = [render for render in video.renders if render.kind == "final"]
-    published = max((r.version for r in finals if r.sha256 in sent), default=None)
+    published = min((r.version for r in finals if r.sha256 in sent), default=None)
     return published is not None and any(
         r.version > published and r.sha256 not in sent for r in finals
     )

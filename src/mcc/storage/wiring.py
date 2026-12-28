@@ -91,10 +91,11 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def _source_videos(project_id: str) -> tuple[list[cleanup.SourceVideo], list[WarningInfo]]:
-    """The videos of the project as `workspace` reads them, and what it could not read."""
+def _source_videos(project_id: str) -> tuple[cleanup.Source, int, list[WarningInfo]]:
+    """The videos of the project as `workspace` reads them, its term, and what could not be
+    read."""
     records = video_records(project_id)
-    videos = [
+    videos = tuple(
         cleanup.SourceVideo(
             v.video_id,
             v.folder,
@@ -104,10 +105,14 @@ def _source_videos(project_id: str) -> tuple[list[cleanup.SourceVideo], list[War
             tuple(
                 cleanup.SourcePublication(p.file_stem, p.path, p.content) for p in v.publications
             ),
+            v.manifest_sha256,
+            v.unreadable,
+            v.shared_id,
         )
         for v in records.videos
-    ]
-    return videos, [WarningInfo(e.code, e.message) for e in records.failures]
+    )
+    notes = [cleanup.note(e.code, e.message) for e in records.failures]
+    return cleanup.Source(videos, records.project_sha256), records.after_days, notes
 
 
 def sync_commands(
@@ -162,8 +167,8 @@ def sync_commands(
         tool = RcloneTool(env)
         cloud = RcloneCloud(tool, settings.remote)
         cloud.check_type()
-        sources, unread = _source_videos(project_id)
-        videos, invalid = cleanup.videos_of(sources, publication)
+        # Read before looking: what changes in between no longer matches what is compared.
+        source, days, unread = _source_videos(project_id)
         looked = look(
             project_parts(project_id),
             project_id,
@@ -172,8 +177,8 @@ def sync_commands(
             remote=settings.remote,
             include_raw=settings.include_raw,
         )
-        verdicts = cleanup.recommend(
-            videos, looked, host_id=settings.host_id, now=_now(), after_days=days
+        verdicts, invalid = cleanup.recommend(
+            source, publication, looked, host_id=settings.host_id, now=_now(), after_days=days
         )
         result = cleanup.report(project_id, verdicts, days, offset, limit)
         notes = [*_variable_notes(tool, settings.remote), *report.warnings(looked)]

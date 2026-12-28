@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import random
+import shutil
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -17,6 +18,7 @@ import yaml
 
 from mcc.cli.wiring import create_app, execute
 from mcc.storage import wiring as storage
+from mcc.storage.application.status import look
 from tests.integration.test_project import manifest, run, snapshot, store
 from tests.integration.test_sync_status import KEY, REMOTE, Cloud, write
 from tests.integration.test_video import APPROVAL
@@ -492,3 +494,304 @@ def test_another_project_is_left_alone_and_the_token_is_not_told(machine: Machin
     assert token not in json.dumps(document)
     after = snapshot(other), snapshot(machine.cloud.fake.root / "contenido/projects/cocina")
     assert after == before
+
+
+# Below, what a review found: each case was recommended, or had no test.
+
+UNO = "videos/20261101-uno"
+SCHEDULED = {"status": "scheduled", "post_id": None, "published_at": None}
+
+
+def stored(m: Machine, path: str) -> dict[str, Any]:
+    document: dict[str, Any] = json.loads(
+        (m.cloud.store / "projects/viajes" / path).read_text("utf-8")
+    )
+    return document
+
+
+def other_publication(m: Machine, **changes: Any) -> str:
+    """The publication of another account, on its way out."""
+    document = stored(m, f"{UNO}/publications/{ACCOUNT}.json")
+    return json.dumps(document | {"account_id": "otra"} | SCHEDULED | changes)
+
+
+def warned(document: dict[str, Any]) -> list[str]:
+    return [warning["code"] for warning in document["warnings"]]
+
+
+def look_at(m: Machine) -> dict[str, Any]:
+    exit_code, document = m.order("sync", "cleanup", "--project", "viajes")
+    assert exit_code == 0, document
+    return document
+
+
+def one(m: Machine, **publication: Any) -> None:
+    m.video("uno", 40, publication=publication)
+    m.settle()
+
+
+def refused(m: Machine) -> list[str]:
+    """The reasons of `uno`, which is not recommended."""
+    data = m.cleanup()
+    assert data["recommended"] == []
+    found: list[str] = reasons(data)["uno"]
+    return found
+
+
+def arrives_between_reading_and_comparing(m: Machine, path: str, content: str) -> None:
+
+    def late(*args: Any, **kwargs: Any) -> Any:
+        m.both(path, content)
+        return look(*args, **kwargs)
+
+    m.monkeypatch.setattr(storage, "look", late)
+
+
+def test_a_publication_that_arrives_while_it_is_looked_at(machine: Machine) -> None:
+    one(machine)
+    content = other_publication(machine)
+    arrives_between_reading_and_comparing(machine, f"{UNO}/publications/otra.json", content)
+
+    # It is a file of `publications/` that was not read.
+    assert refused(machine) == ["no_evidence"]
+
+
+@pytest.mark.parametrize("path", [f"{UNO}/video.json", f"{UNO}/publications/{ACCOUNT}.json"])
+def test_a_manifest_that_changes_while_it_is_looked_at(machine: Machine, path: str) -> None:
+    one(machine)
+    content = json.dumps(stored(machine, path), indent=4)
+    arrives_between_reading_and_comparing(machine, path, content)
+
+    assert refused(machine) == ["pending_sync"]
+
+
+def test_a_manifest_with_a_key_and_its_title(machine: Machine) -> None:
+    one(machine)
+    content = stored(machine, f"{UNO}/video.json") | {"title": KEY}
+    machine.cloud.local(f"{UNO}/video.json", json.dumps(content))
+
+    document = look_at(machine)
+    human = machine.cloud.mcc("sync", "cleanup", "--project", "viajes", "--human")
+
+    assert reasons(document["data"]) == {"[oculto]": ["pending_sync"]}
+    assert KEY not in json.dumps(document) + human.stdout
+
+
+def local_publication_with_a_key(m: Machine) -> None:
+    m.cloud.local(f"{UNO}/publications/otra.json", other_publication(m, caption=KEY))
+
+
+def cloud_publication_with_a_key_and_no_hash(m: Machine) -> None:
+    path = f"{UNO}/publications/otra.json"
+    m.cloud.remote(path, other_publication(m, caption=KEY))
+    m.cloud.fake.configure(no_hash=[path])
+
+
+def note_with_a_key_on_both_sides(m: Machine) -> None:
+    m.both(f"{UNO}/nota.md", KEY)
+
+
+def hidden_file(m: Machine) -> None:
+    m.cloud.local(f"{UNO}/renders/.DS_Store", "x")
+
+
+def partial_file(m: Machine) -> None:
+    m.cloud.local(f"{UNO}/renders/v002.mp4.partial", "x")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        local_publication_with_a_key,
+        cloud_publication_with_a_key_and_no_hash,
+        note_with_a_key_on_both_sides,
+        hidden_file,
+        partial_file,
+    ],
+)
+def test_what_is_left_out_of_a_video_holds_it(
+    machine: Machine, change: Callable[[Machine], None]
+) -> None:
+    one(machine)
+
+    change(machine)
+
+    assert "pending_sync" in refused(machine)
+
+
+def test_a_key_in_a_name_that_cannot_be_placed_holds_every_video(machine: Machine) -> None:
+    machine.video("uno", 40)
+    machine.video("dos", 40)
+    machine.settle()
+    machine.cloud.local(f"library/{KEY}.md", "x")
+
+    data = machine.cleanup()
+
+    assert reasons(data) == {"dos": ["pending_sync"], "uno": ["pending_sync"]}
+
+
+@pytest.mark.parametrize("name", ["otra.JSON", "sub/otra.json", "otra.json.bak"])
+def test_anything_else_in_publications_holds_the_video(machine: Machine, name: str) -> None:
+    one(machine)
+    machine.both(f"{UNO}/publications/{name}", other_publication(machine))
+
+    assert refused(machine) == ["no_evidence"]
+
+
+def linked(path: Path) -> None:
+    path.symlink_to(path.parent / f"{ACCOUNT}.json")
+
+
+def too_big(path: Path) -> None:
+    path.write_bytes(b"{" + b" " * 20_000_000)
+
+
+@pytest.mark.parametrize("make", [linked, too_big, Path.mkdir])
+def test_a_publication_that_cannot_be_read_does_not_hide_the_video(
+    machine: Machine, make: Callable[[Path], None]
+) -> None:
+    one(machine)
+    make(machine.cloud.store / "projects/viajes" / UNO / "publications/otra.json")
+
+    document = look_at(machine)
+
+    assert "no_evidence" in reasons(document["data"])["uno"]
+    assert document["warnings"]
+
+
+def test_renders_that_the_manifest_does_not_know(machine: Machine) -> None:
+    machine.video("uno", 40)
+    machine.video("dos", 40)
+    machine.both(f"{UNO}/renders/v002.mp4", "another final")
+    machine.both("videos/20261101-dos/renders/clip.mov", "raw")
+    machine.settle()
+
+    data = machine.cleanup()
+
+    assert data["recommended"] == []
+    assert reasons(data) == {"dos": ["pending_sync"], "uno": ["newer_render"]}
+
+
+def test_an_empty_post_id(machine: Machine) -> None:
+    one(machine, post_id="  ")
+
+    assert refused(machine) == ["no_evidence"]
+
+
+def test_two_folders_with_the_same_identifier(machine: Machine) -> None:
+    machine.video("uno", 40)
+    store = machine.cloud.store / "projects/viajes/videos"
+    cloud = machine.cloud.fake.root / "contenido/projects/viajes/videos"
+    for side in (store, cloud):
+        shutil.copytree(side / "20261101-uno", side / "20261102-uno")
+    copied = "videos/20261102-uno/publications/canal.json"
+    machine.both(copied, json.dumps(stored(machine, copied) | SCHEDULED))
+    machine.settle()
+
+    document = look_at(machine)
+
+    data = document["data"]
+    assert data["recommended"] == []
+    assert [item["reasons"][-1] for item in data["not_recommended"]] == ["no_evidence"]
+    assert warned(document).count("MANIFEST_INVALID") >= 2
+
+
+@pytest.mark.parametrize("side", ["local", "remote"])
+def test_a_project_manifest_that_is_not_the_same_on_both_sides(machine: Machine, side: str) -> None:
+    one(machine)
+    text = manifest(machine.cloud.store, "viajes").read_text("utf-8")
+    changed = text.replace("include_raw: false", "include_raw: false\n  cleanup_after_days: 30")
+    # One that `push` or `pull` would carry, not a conflict.
+    assert machine.order("sync", "push", "--project", "viajes", "--execute")[0] == 0
+    getattr(machine.cloud, side)("project.yaml", changed)
+
+    assert refused(machine) == ["project_conflict"]
+
+
+def test_a_folder_that_is_only_in_the_cloud_is_told(machine: Machine) -> None:
+    one(machine)
+    machine.cloud.remote("videos/20261101-lejos/renders/v001.mp4", "far")
+
+    document = look_at(machine)
+
+    assert titles(document["data"]) == ["uno"]
+    assert "VIDEO_ONLY_IN_CLOUD" in warned(document)
+
+
+def test_a_note_that_is_only_in_the_cloud(machine: Machine) -> None:
+    one(machine)
+    machine.cloud.remote(f"{UNO}/nota.md", "nueva")
+
+    assert refused(machine) == ["pending_sync"]
+
+
+@pytest.mark.parametrize("side", ["store", "cloud"])
+def test_a_note_deleted_on_one_side(machine: Machine, side: str) -> None:
+    machine.video("uno", 40)
+    machine.both(f"{UNO}/nota.md", "nota")
+    machine.settle()
+    assert machine.order("sync", "push", "--project", "viajes", "--execute")[0] == 0
+    assert titles(machine.cleanup()) == ["uno"]
+    root = machine.cloud.store if side == "store" else machine.cloud.fake.root / "contenido"
+
+    (root / "projects/viajes" / UNO / "nota.md").unlink()
+
+    assert refused(machine) == ["pending_sync"]
+
+
+def test_the_publication_of_another_account(machine: Machine) -> None:
+    one(machine, account_id="otra")
+
+    assert refused(machine) == ["no_evidence"]
+
+
+def test_only_the_day_of_the_publication_is_known(machine: Machine) -> None:
+    machine.video("uno", 14, publication={"time_unknown": True, "imported": True})
+    machine.settle()
+
+    assert refused(machine) == ["too_recent"]
+
+
+def test_a_publication_dated_in_the_future(machine: Machine) -> None:
+    machine.video("uno", -3)
+    machine.settle()
+
+    assert refused(machine) == ["too_recent"]
+
+
+def test_a_file_in_the_cloud_where_a_video_has_its_folder(machine: Machine) -> None:
+    one(machine)
+    root = machine.cloud.fake.root / "contenido/projects/viajes"
+    clash = {"Path": UNO, "Name": "20261101-uno", "Size": 1, "IsDir": False}
+    machine.cloud.fake.configure(extra=[clash | {"Hashes": {"sha256": digest("x")}}])
+    assert root.is_dir()
+
+    assert refused(machine) == ["conflict"]
+
+
+def test_a_log_that_is_misspelled_in_the_cloud(machine: Machine) -> None:
+    one(machine)
+    machine.cloud.remote("events/raro.jsonl", "a\n")
+
+    assert refused(machine) == ["project_conflict"]
+
+
+def test_the_log_of_this_machine_with_more_in_the_cloud(machine: Machine) -> None:
+    one(machine)
+    (log,) = (machine.cloud.store / "projects/viajes/events").glob("*.jsonl")
+    machine.cloud.remote(f"events/{log.name}", log.read_bytes() + b"{}\n")
+
+    assert refused(machine) == ["project_conflict"]
+
+
+def test_the_warnings_come_with_the_answer(machine: Machine) -> None:
+    one(machine)
+    machine.both(f"{UNO}/publications/otra.json", "{")
+    machine.cloud.remote("spend/2026-12-host (1).jsonl", "a\n")
+    machine.monkeypatch.setenv("RCLONE_CONFIG_MCCDRIVE_ROOT_FOLDER_ID", "x")
+
+    found = warned(look_at(machine))
+
+    assert "CONFLICT_COPY" in found
+    assert "RCLONE_VARIABLES_IGNORED" in found
+    assert "MANIFEST_INVALID" in found

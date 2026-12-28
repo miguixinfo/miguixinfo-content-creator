@@ -134,9 +134,44 @@ BOTH = {f"{RENDERS}v001.mp4": ONE, f"{RENDERS}v002.mp4": TWO}
 def test_a_video_edited_again(
     status: str, renders: tuple[Render, ...], reasons: tuple[Why, ...]
 ) -> None:
-    verdict = judged(sent(), status=status, renders=renders, files=BOTH)
+    files = {
+        f"{RENDERS}{r.path.rpartition('/')[2]}": BOTH[f"videos/{FOLDER}/{r.path}"] for r in renders
+    }
+    verdict = judged(sent(), status=status, renders=renders, files=files)
 
     assert verdict.reasons == reasons
+
+
+@pytest.mark.parametrize(
+    ("name", "reason"),
+    [
+        ("v002.mp4", Why.NEWER_RENDER),
+        ("v002-proxy.mp4", Why.NEWER_RENDER),
+        ("v000.mp4", Why.PENDING_SYNC),
+        ("v001-proxy.MP4", Why.PENDING_SYNC),
+        ("v001.mov", Why.PENDING_SYNC),
+        ("clip-original.mov", Why.PENDING_SYNC),
+    ],
+)
+def test_a_video_of_renders_that_the_manifest_does_not_know(name: str, reason: Why) -> None:
+    verdict = judged(sent(), files={f"{RENDERS}v001.mp4": ONE, f"{RENDERS}{name}": TWO})
+
+    assert (verdict.reasons, verdict.files) == ((reason,), ())
+
+
+def test_newer_than_any_of_the_published_not_only_than_the_last() -> None:
+    three = state("third final")
+    files = BOTH | {f"{RENDERS}v003.mp4": three}
+    renders = (final(1), final(2, TWO), final(3, three))
+
+    verdict = judged(sent("uno"), sent("dos", sha256=three.sha256), renders=renders, files=files)
+
+    assert verdict.reasons == (Why.NEWER_RENDER,)
+
+
+@pytest.mark.parametrize("post_id", ["", "   "])
+def test_an_empty_post_id_proves_nothing(post_id: str) -> None:
+    assert judged(sent(post_id=post_id)).reasons == (Why.NO_EVIDENCE,)
 
 
 def test_two_versions_that_were_both_published_are_recommended() -> None:
@@ -171,7 +206,10 @@ def test_the_published_render_has_to_be_final_and_among_the_files() -> None:
     preview = Render("preview", 1, "renders/v001.mp4", ONE.sha256)
 
     assert judged(sent(), renders=(preview,)).reasons == (Why.NO_EVIDENCE,)
-    assert judged(sent(), files={f"{RENDERS}v009.mp4": TWO}).reasons == (Why.NO_EVIDENCE,)
+    assert judged(sent(), files={f"{RENDERS}v009.mp4": TWO}).reasons == (
+        Why.NEWER_RENDER,
+        Why.NO_EVIDENCE,
+    )
 
 
 @pytest.mark.parametrize(
@@ -185,7 +223,7 @@ def test_the_published_render_has_to_be_final_and_among_the_files() -> None:
 def test_the_copy_of_every_render_is_checked(
     local: FileState | None, remote: FileState | None, reason: Why
 ) -> None:
-    path = f"{RENDERS}v000-proxy.mp4"
+    path = f"{RENDERS}v001-proxy.mp4"
     here = {f"{RENDERS}v001.mp4": ONE} | ({path: local} if local else {})
     there = {f"{RENDERS}v001.mp4": ONE} | ({path: remote} if remote else {})
     video = Video("vid", FOLDER, "Mar", "archived", (final(1),), (sent(),))
@@ -203,8 +241,8 @@ def test_only_the_videos_of_renders_are_freed() -> None:
         "videos/20261101-otro/renders/v001.mp4",
         "library/raw/clip.mp4",
     ]
-    files = {f"{RENDERS}v001.mp4": ONE, f"{RENDERS}v001-proxy.MP4": TWO}
+    files = {f"{RENDERS}v001.mp4": ONE, f"{RENDERS}v001-proxy.mp4": TWO}
 
     verdict = judged(sent(), files=files | dict.fromkeys(other, TWO))
 
-    assert [f.path for f in verdict.files] == [f"{RENDERS}v001-proxy.MP4", f"{RENDERS}v001.mp4"]
+    assert [f.path for f in verdict.files] == [f"{RENDERS}v001-proxy.mp4", f"{RENDERS}v001.mp4"]
