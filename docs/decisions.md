@@ -568,6 +568,7 @@ posteriores están en
     esperando además la prueba de la papelera en `mcc-spike-sp5`.
   - **Antes de la parte B:** probar la papelera en la carpeta `mcc-spike-sp5` con un archivo sintético: que rclone lleva a ella con
     `drive.file` y si lo que contiene ocupa espacio. SP-5 no lo probó y la historia 6.1 hoy prohíbe `delete`; hay que ampliarla.
+    **Hecho el 2026-12-28:** [papelera de Drive](#papelera-de-drive-ampliación-de-sp-5-2026-12-28).
 
 - 2026-12-26 — Historia 9.2, segunda parte: `mcc doctor --integration` y `--online` (**pendiente de la PO**):
   - `--online` sin `--integration`, o `--profile` con `--integration`, es `USAGE_ERROR`. `--integration` no ejecuta las
@@ -1925,6 +1926,41 @@ con el token del 2026-12-25.
 
 **Pendiente.** La lectura del día 8, en una PR aparte. La carpeta `mcc-spike-sp5` se conserva de momento para la historia de
 recomendaciones de borrado; después la borra Miguel desde Drive.
+
+#### Papelera de Drive, ampliación de SP-5 (2026-12-28)
+
+Para la parte B de la historia 6.6 (`mcc sync cleanup`). Drive real, desde la nube, rclone 1.76.1 y ámbito `drive.file`, solo con
+archivos sintéticos creados para la prueba en `mcc-spike-sp5/papelera`: uno de 200 MB y varios de 1 MB. Amplía a `deletefile` lo
+permitido en el spike 6.1. Sin `delete`, `purge` ni `cleanup`, y sin vaciar la papelera.
+
+La orden, con un archivo por llamada:
+
+```
+rclone deletefile --retries=1 --drive-skip-gdocs --drive-skip-shortcuts --drive-use-trash=true <remoto>:<ruta>
+```
+
+| Pregunta | Resultado |
+|---|---|
+| ¿Va a la papelera con `drive.file`? | sí: código 0; sale con `--drive-trashed-only`, con el mismo `ID`, tamaño y SHA-256 |
+| ¿Es lo normal sin la opción? | sí según la documentación (`true` por defecto); medido solo con la opción escrita, que es como debe ir |
+| ¿Sigue ocupando espacio? | **sí**: `about` da el mismo `used` y `free`; solo sube `trashed` en 200 MB. Igual 20 s después |
+| ¿Deja de salir en el listado? | sí, en la primera consulta tras la orden |
+| Repetir la orden sobre el mismo archivo | código 4, `object not found` |
+| Dos con el mismo nombre | código 0 y se va **uno solo**, sin decir cuál; el otro sigue visible. Una segunda orden se lleva el otro |
+| ¿Se restaura con `drive.file`? | sí: `rclone backend untrash <remoto>:<carpeta>`, código 0, con el mismo `ID` y SHA-256 |
+| Restaurar un solo archivo por su ruta | no: código 3, `directory not found`. `untrash` recorre la carpeta entera y sus subcarpetas |
+| Restaurar cuando ya se ha vuelto a subir otro con ese nombre | **quedan dos con el mismo nombre**, lo que detiene `push` y `pull` |
+
+Consecuencias para la parte B:
+
+- La papelera sirve como estaba previsto. `mcc` debe escribir siempre `--drive-use-trash=true` y no dar el espacio por liberado:
+  se libera cuando Miguel vacía la papelera o Drive borra lo que contiene.
+- `deletefile` va por nombre y no mira huellas: volver a listar y comprobar justo antes (11.4 y 11.13) es imprescindible.
+- `restore` debe subir la copia local, como ya dice la historia. `untrash` por carpeta podría devolver archivos que nadie pidió. Si
+  Miguel restaura desde la web un vídeo que ya se volvió a subir, quedará repetido y tendrá que quitar uno.
+
+**Sin medir:** restaurar desde la web, el plazo de 30 días de la papelera y si la opción manda sobre una configuración con
+`use_trash = false`. En la papelera no queda nada de esta prueba; en `mcc-spike-sp5/papelera` siguen los archivos restaurados.
 
 - 2026-12-27 — Historia 9.6, segunda parte: hook `paid_guard.py` y `allow-mcp` (**pendiente de la PO y del
   arquitecto**). Miguel dio el sí para tocar `.claude/hooks/`, `.claude/settings.json` y `CLAUDE.md`.
