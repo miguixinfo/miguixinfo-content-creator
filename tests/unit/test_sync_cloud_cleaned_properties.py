@@ -1,4 +1,4 @@
-"""INV-12: no order that copies takes a file away, also with marks of a cleanup.
+"""INV-12: no order that copies takes a file away, also with marks of a cleanup, nor `restore`.
 
 And what a mark that stands holds back stays out of the cloud after a `push`.
 """
@@ -15,7 +15,9 @@ from mcc.shared.api import CommandError
 from mcc.storage.adapters.outbound.local_tree import LocalTree
 from mcc.storage.application.pull import Hooks, PullOrder, pull
 from mcc.storage.application.push import Order, push
+from mcc.storage.application.restore import RestoreOrder, Video, restore
 from mcc.storage.application.status import project_parts
+from mcc.storage.domain.restore import Item
 from tests.unit.test_sync_pull_properties import REMOTE, UNIT, FolderCloud
 
 RENDERS = tuple(f"videos/v{n}/renders/v001.mp4" for n in range(3))
@@ -58,6 +60,76 @@ def settle(here: Path, there: Path, paths: list[str]) -> None:
             put(here, path, (there / path).read_bytes())
     base = here.parents[1] / ".mcc" / "sync" / f"{UNIT}.json"
     base.unlink(missing_ok=True)
+
+
+def test_restore_never_takes_a_file_away(tmp_path: Path) -> None:
+    rng = random.Random(20261229)
+    cloud_root, store = tmp_path / "cloud", tmp_path / "one"
+    here, there = store / "projects" / UNIT, cloud_root / "projects" / UNIT
+    here.mkdir(parents=True)
+    there.mkdir(parents=True)
+    cloud = FolderCloud(cloud_root)
+    videos = tuple(Video(f"vid_{n}", f"v{n}") for n in range(3))
+    events, restored, refused = 0, 0, 0
+
+    def note(path: str, kind: str, sha256: str) -> None:
+        nonlocal events
+        events += 1
+        line = {
+            "type": f"sync.cloud_{kind}",
+            "at": f"2026-12-20T12:{events // 60:02d}:{events % 60:02d}+00:00",
+            "event_id": f"evt_{events:026d}",
+            "subject_id": path,
+            "from": "vid_01",
+            "to": sha256,
+            "remote": REMOTE,
+        }
+        log = here / "events" / "20261220-host.jsonl"
+        log.parent.mkdir(exist_ok=True)
+        with log.open("a") as handle:
+            handle.write(json.dumps(line) + "\n")
+
+    def record(item: Item) -> tuple[()]:
+        note(item.path, "restored", item.mark.sha256)
+        return ()
+
+    for number in range(STEPS):
+        path, change = rng.choice(RENDERS), rng.randrange(6)
+        if change == 0:
+            put(here, path, rng.choice(CONTENTS))
+        elif change in (1, 2) and (here / path).is_file():
+            note(path, "cleaned", digest(here / path))
+            (there / path).unlink(missing_ok=True)
+        elif change == 3:
+            (here / path).unlink(missing_ok=True)
+        elif change == 4:
+            put(there, path, rng.choice(CONTENTS))
+
+        before = files(there), files(here)
+        contents = {p: digest(there / p) for p in before[0]}
+        wanted = tuple(rng.sample([v.video_id for v in videos], rng.randrange(1, 4)))
+        order = Order(
+            UNIT, project_parts(UNIT), REMOTE, False, True, False, f"20261220T000000Z-{number}"
+        )
+        try:
+            result = restore(
+                RestoreOrder(order, wanted, "msg"),
+                videos,
+                cloud,
+                LocalTree(str(store)),
+                nullcontext,
+                record,
+            )
+            assert result.data is not None
+            restored += len(result.data["restored"])
+        except CommandError:
+            refused += 1
+        assert before[0] <= files(there)
+        assert before[1] <= files(here)
+        # Nothing that the cloud had is replaced either.
+        assert contents == {p: digest(there / p) for p in before[0]}
+    assert restored >= 50, restored
+    assert refused >= 30, refused
 
 
 def test_no_copy_order_takes_a_file_away(tmp_path: Path) -> None:

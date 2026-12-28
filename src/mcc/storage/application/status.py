@@ -34,7 +34,7 @@ from mcc.storage.domain.exclusions import (
     scans_content,
     shown_path,
 )
-from mcc.storage.domain.marks import apply_marks, marks_in
+from mcc.storage.domain.marks import Mark, apply_marks, marks_in
 
 # Far more than what one machine writes in a day. A larger log is a failure, never cut.
 _LOG_BYTES = 64 * 1024 * 1024
@@ -144,6 +144,8 @@ class Looked:
     remote_secrets: tuple[str, ...] = ()
     # What a cleanup took out of the cloud, by path, with the hash that its mark says.
     cleaned: Mapping[str, str] = field(default_factory=dict)
+    # Every mark that stands, by the key of its path, also of a file that the cloud has.
+    marks: Mapping[str, Mark] = field(default_factory=dict)
 
 
 def look(
@@ -215,7 +217,14 @@ def look(
         if d.change is Change.CLOUD_CLEANED
     }
     return Looked(
-        comparison, tuple(absent), ignored, here.files, dict(listed), tuple(secrets), cleaned
+        comparison,
+        tuple(absent),
+        ignored,
+        here.files,
+        dict(listed),
+        tuple(secrets),
+        cleaned,
+        marks,
     )
 
 

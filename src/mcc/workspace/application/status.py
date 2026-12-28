@@ -7,6 +7,7 @@ never a reason to undo (E02-REQ-06.2).
 from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 from mcc.shared.api import (
     INVALID_TRANSITION,
@@ -40,6 +41,16 @@ class SendStatus:
         return self.block is None
 
 
+def _later(now: str, after: datetime | None) -> str:
+    """`now`, or just after `after` if the clock says no later than it."""
+    if after is None or datetime.fromisoformat(now) > after:
+        return now
+    try:
+        return (after + timedelta(microseconds=1)).isoformat()
+    except OverflowError:
+        return after.isoformat()
+
+
 @dataclass(frozen=True)
 class ProjectChange:
     """A change made by another module in a project, for its history."""
@@ -53,6 +64,10 @@ class ProjectChange:
     reason: str | None = None
     # Where the decision came from, for a change of permissions.
     source: str | None = None
+    # The cloud that the change was made in, for what only counts there.
+    remote: str | None = None
+    # The event has to say a later moment than this, also if the clock of this machine is behind.
+    after: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -70,7 +85,7 @@ class ProjectStatus:
         assert host_id is not None  # the store was opened to write
         event = Event(
             event_id=self.new_event_id(),
-            at=self.now(),
+            at=_later(self.now(), change.after),
             host_id=host_id,
             actor=change.actor,
             type=change.type,
@@ -80,6 +95,7 @@ class ProjectStatus:
             request_id=change.request_id,
             reason=change.reason,
             source=change.source,
+            remote=change.remote,
         )
         return record(self.events(manifests.project(project_id).path("")), event)
 

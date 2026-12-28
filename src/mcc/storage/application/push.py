@@ -56,7 +56,7 @@ from mcc.storage.domain.exclusions import VOICE_CACHE, path_key, shown_path
 
 _CONFLICTS = (Change.CONFLICT, Change.REMOTE_DUPLICATE)
 # Why a file of the plan did not arrive, and what the order says about it, the worst first.
-_FAILURES = (
+FAILURES = (
     (
         ("verify_failed", "version_not_kept"),
         ErrorInfo(
@@ -163,10 +163,12 @@ def push(
         remote=order.remote,
         include_raw=order.include_raw,
     )
-    return _Run(order, looked, cloud, local, turn).run()
+    return Run(order, looked, cloud, local, turn).run()
 
 
-class _Run:
+class Run:
+    """One `push`. `restore` uploads each of its files through `upload`, as `push` does."""
+
     def __init__(
         self,
         order: Order,
@@ -239,7 +241,7 @@ class _Run:
             stopped = ErrorInfo(error.code, error.message, hint, error.retryable)
             raise self._failed(stopped) from cause
         self.book.save()
-        for reasons, failure in _FAILURES:
+        for reasons, failure in FAILURES:
             # With conflicts the code is theirs (E06-REQ-04.1): the key is told as a warning.
             if self.conflicts and failure.code == SYNC_SECRET_FOUND:
                 continue
@@ -299,7 +301,7 @@ class _Run:
             if held(path, self.pending, self.withheld):
                 self.pending[path] = "held"
                 continue
-            reason = self._upload(difference)
+            reason = self.upload(difference)
             if reason:
                 self.pending[path] = reason
             # A replacement whose old version cannot be found: nothing else is replaced.
@@ -309,7 +311,7 @@ class _Run:
                         self.pending.setdefault(other.path, "not_attempted")
                 return
 
-    def _upload(self, difference: Difference) -> str | None:
+    def upload(self, difference: Difference) -> str | None:
         """Why that file did not arrive; None if the cloud has it, verified."""
         path, expected = difference.path, difference.remote
         parts = self._parts(path)

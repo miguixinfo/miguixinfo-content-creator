@@ -10,8 +10,8 @@ import json
 import re
 import unicodedata
 from collections.abc import Iterable
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any, Final
 
 from mcc.storage.domain.cleanup import is_video_file
@@ -30,6 +30,8 @@ class Mark:
     path: str
     # What was taken out.
     sha256: str
+    # When the event that set it says it was: what cancels it has to say later.
+    at: datetime = field(default=datetime.min.replace(tzinfo=UTC), compare=False)
 
 
 def marks_in(logs: Iterable[bytes], remote: str) -> dict[str, Mark]:
@@ -64,7 +66,7 @@ def _event(line: bytes, remote: str) -> tuple[str, tuple[datetime, str], Mark | 
             return path_key(path), when, None
         if not _SHA256.fullmatch(event["to"]):
             return None
-        return path_key(path), when, Mark(path, event["to"])
+        return path_key(path), when, Mark(path, event["to"], at)
     except (ValueError, TypeError, KeyError, RecursionError):
         return None
 

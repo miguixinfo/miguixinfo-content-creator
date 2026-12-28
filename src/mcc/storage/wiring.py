@@ -26,7 +26,7 @@ from mcc.storage.adapters.inbound.sync_commands import sync_app
 from mcc.storage.adapters.outbound.base_models import sync_base_schema
 from mcc.storage.adapters.outbound.local_tree import LocalTree, ScratchTree
 from mcc.storage.adapters.outbound.rclone import RcloneCloud, RcloneTool
-from mcc.storage.application import cleanup, report
+from mcc.storage.application import cleanup, report, restore
 from mcc.storage.application.health import RcloneConfigCheck, RcloneVersionCheck, RemotesCheck
 from mcc.storage.application.pull import Hooks, PullOrder, cloud_manifest, pull
 from mcc.storage.application.push import Order, push
@@ -43,6 +43,7 @@ from mcc.storage.application.status import (
 )
 from mcc.storage.domain.cleanup import Render
 from mcc.storage.domain.compare import Change
+from mcc.storage.domain.restore import Item
 from mcc.workspace.api import (
     ProjectChange,
     SyncSettings,
@@ -360,7 +361,62 @@ def sync_commands(
             result = resolve(order, cloud, local, scratch, hooks)
         return replace(result, warnings=(*result.warnings, *_variable_notes(tool, remote)))
 
-    return sync_app(status, push_command, pull_command, resolve_command, cleanup_command)
+    def restore_command(
+        project_id: str,
+        videos: list[str],
+        execute: bool,
+        source: str | None,
+        request_id: str,
+    ) -> CommandResult:
+        settings, remote = configured(project_id)
+        order = restore.RestoreOrder(
+            Order(
+                project_id,
+                project_parts(project_id),
+                remote,
+                settings.include_raw,
+                execute,
+                False,
+                _run_id(request_id),
+            ),
+            tuple(videos),
+            source,
+        )
+        restore.check_request(order)
+        tool = RcloneTool(env)
+        cloud = RcloneCloud(tool, remote)
+        local = LocalTree(settings.store)
+        cloud.check_type()
+
+        def record(item: Item) -> tuple[WarningInfo, ...]:
+            change = ProjectChange(
+                "sync.cloud_restored",
+                item.path,
+                item.video_id,
+                item.mark.sha256,
+                Actor.OWNER,
+                request_id,
+                source=source,
+                remote=remote,
+                after=item.mark.at,
+            )
+            return note_change(project_id, change)
+
+        with locked(project_id, project_id, execute) as handle:
+            if handle is not None:
+                tool.inherit(handle)
+            records = video_records(project_id)
+            known = tuple(restore.Video(v.video_id, v.folder) for v in records.videos)
+            result = restore.restore(
+                order, known, cloud, local, lambda: project_hold(project_id), record
+            )
+        unread = [WarningInfo(e.code, e.message) for e in records.failures]
+        notes = [*unread, *_variable_notes(tool, remote)]
+        return replace(result, warnings=(*result.warnings, *notes))
+
+    return sync_app(
+        status, push_command, pull_command, resolve_command, cleanup_command, restore_command
+    )
 
 
 def _variable_notes(tool: RcloneTool, remote: str) -> list[WarningInfo]:
