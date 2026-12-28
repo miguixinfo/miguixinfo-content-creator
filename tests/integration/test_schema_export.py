@@ -1,16 +1,19 @@
-"""`mcc schema export`, in a real process (E01-REQ-04.11 and 04.12)."""
+"""`mcc schema export` (E01-REQ-04.11 and 04.12).
+
+The human text and the group without a command launch the installed `mcc`; the rest uses `invoke`.
+"""
 
 import json
+import os
 import subprocess
-import sysconfig
 from pathlib import Path
 from typing import Any
 
 import jsonschema
 
+from tests.support.cli import MCC, invoke
 from tests.support.contracts import assert_contract
 
-MCC = str(Path(sysconfig.get_path("scripts")) / "mcc")
 FILES = [
     "account.schema.json",
     "cli-envelope.schema.json",
@@ -38,14 +41,7 @@ FILES = [
 
 
 def export(cwd: Path, *args: str) -> tuple[int, dict[str, Any]]:
-    result = subprocess.run(
-        [MCC, "schema", "export", *args],
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=30,
-    )
+    result = invoke("schema", "export", *args, env=os.environ, cwd=cwd)
     document: dict[str, Any] = json.loads(result.stdout)
     assert_contract(document, result.returncode)
     return result.returncode, document

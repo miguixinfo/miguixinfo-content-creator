@@ -1,4 +1,4 @@
-"""E01-REQ-12: `mcc doctor` as a real process.
+"""E01-REQ-12: `mcc doctor` end to end.
 
 The tools are stubs in a PATH of their own, so no result depends on what the machine has.
 Only the hooks cases use the real git of the checkout and the locked lefthook.
@@ -9,17 +9,16 @@ import os
 import shutil
 import socket
 import subprocess
-import sysconfig
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from mcc.cli.api import create_app, execute
+from tests.support.cli import invoke
 from tests.support.contracts import assert_contract
 
 ROOT = Path(__file__).resolve().parents[2]
-MCC = str(Path(sysconfig.get_path("scripts")) / "mcc")
 TOOLS = ("uv", "git", "lefthook", "gitleaks")
 
 
@@ -35,15 +34,7 @@ def stub_path(tmp_path: Path, *tools: str) -> str:
 def doctor(cwd: Path, path: str, *args: str) -> subprocess.CompletedProcess[str]:
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
     env |= {"PATH": path, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
-    return subprocess.run(
-        [MCC, "doctor", *args],
-        cwd=cwd,
-        env=env,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=60,
-    )
+    return invoke("doctor", *args, env=env, cwd=cwd)
 
 
 def envelope(result: subprocess.CompletedProcess[str]) -> dict[str, Any]:

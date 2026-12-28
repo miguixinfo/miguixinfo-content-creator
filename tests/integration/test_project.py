@@ -7,7 +7,6 @@ import hashlib
 import json
 import os
 import subprocess
-import sysconfig
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -16,9 +15,9 @@ import jsonschema
 import pytest
 import yaml
 
+from tests.support.cli import invoke
 from tests.support.contracts import assert_contract, load
 
-MCC = str(Path(sysconfig.get_path("scripts")) / "mcc")
 CREATE = ("project", "create", "viajes", "--kind", "footage", "--niche", "travel")
 
 
@@ -36,15 +35,7 @@ def mcc(store: Path, *args: str) -> subprocess.CompletedProcess[str]:
         name: value for name, value in os.environ.items() if not name.startswith(("MCC_", "XDG_"))
     }
     env |= {"HOME": str(home), "TMPDIR": str(home), "MCC_CONTENT_ROOT": str(store)}
-    return subprocess.run(
-        [MCC, *args],
-        cwd=home,
-        env=env,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=60,
-    )
+    return invoke(*args, env=env, cwd=home)
 
 
 def run(store: Path, *args: str) -> tuple[int, dict[str, Any]]:
