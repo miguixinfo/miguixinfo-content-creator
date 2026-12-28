@@ -1794,6 +1794,24 @@ con vídeo dentro, y cómo se ve el blanco a 203 nits en la pantalla del Mac.
     externos.
   - **Regla para la PO:** no fusiona sin Miguel una PR de un fork ni una que toque rutas protegidas.
 
+### Spike 10.8 — Diseño del panel (2026-12-28)
+
+- **Decisión:** el panel sigue el diseño de `docs/design/dashboard/`. Miguel vio el prototipo y lo aprobó el 2026-12-28 a las 23:40
+  (hora de Madrid) con «Me parece bien». No contestó una a una a las ocho preguntas ni pidió cambios.
+- **Quién lo hizo:** Claude, en Claude Design, a petición de Miguel. El PRD decía que lo diseñaba él.
+- **Cuatro pantallas:** Por decidir (la primera que se ve), Biblioteca, Vídeo y Conversación. Liberar espacio en Drive se abre desde Por
+  decidir.
+- **Cuentas:** cada una tiene un color fijo en la franja y en el botón de aprobar, siempre junto a su nombre.
+- **Gasto:** se aprueba en Por decidir, nunca como permiso de la conversación (E10-REQ-08.4).
+- **Pendiente de confirmar al construir:** la correspondencia entre los estados del panel y los de `mcc`, y los códigos
+  `AGENT_LIMIT_REACHED`, `JOB_INTERRUPTED`, `CONNECTION_LOST` y `SESSION_EXPIRED`.
+- **Cambios después de la aprobación**, por la revisión independiente de la PR. Miguel aprobó el dibujo anterior; estos cambios se le
+  cuentan aparte y no constan como aprobados por él:
+  - Al borrar de Drive, ningún vídeo viene marcado, la confirmación los nombra y ya no se dice que el espacio quede libre al borrar.
+  - El ejemplo de gasto es uno que pasa del tope del día, porque dentro del tope no se pregunta.
+  - El foco se ve también en la barra de aviso y en las filas.
+- **Sin probar:** el prototipo se comprobó en Chromium a 390 y a 1.280 px, no en un teléfono de verdad.
+
 ### SP-5 — rclone con cliente propio y Google Drive (2026-12-25)
 
 **Falta solo la lectura del día 8.** Medido contra el Drive real, con archivos sintéticos en `mcc-spike-sp5`, desde una sesión
