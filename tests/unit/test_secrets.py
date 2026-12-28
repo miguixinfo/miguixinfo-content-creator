@@ -64,6 +64,10 @@ def test_each_shape_of_credential(sample: str) -> None:
         "| token | caduca a los 60 días |",
         "sha256: " + "0f" * 32,
         "0f" * 32,
+        # The hexadecimal identifiers of `mcc`, which may begin with «eaa».
+        "eaa" + "0f" * 14 + "0",
+        "gen:eaa" + "0f" * 30 + "0",
+        "remote_sha256:eaa" + "0f" * 30 + "0",
         "npm_config_registry y SG. García",
     ],
 )
