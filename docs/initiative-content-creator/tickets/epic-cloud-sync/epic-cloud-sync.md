@@ -117,6 +117,6 @@ Sobre la historia 6. La primera parte, recomendar sin borrar, no espera a ningun
 
 1. ¿«Subido» es publicado en su red o subido a Drive? Valor de trabajo: publicado en su red, y dos semanas desde la última cuenta en la que salió.
 2. ¿Acepta cambiar la regla para que la herramienta pueda quitar archivos de Drive, solo con la lista exacta que él confirme cada vez? Hoy AD-12 dice «Nunca se borra». Debe saber que el mensaje suyo que se anota con cada limpieza (`--source`) es solo un rastro: la herramienta no comprueba que exista y un agente podría inventarlo. Lo que protege es la papelera, la copia local comprobada y poder volver a subirlo. Valor de trabajo: no se quita nada.
-3. ¿Le basta la papelera de Drive, de donde se puede recuperar durante 30 días, o quiere borrado definitivo? Lo que está en la papelera seguiría ocupando espacio hasta vaciarla; falta comprobarlo, porque SP-5 no probó la papelera. Valor de trabajo: papelera.
+3. ¿Le basta la papelera de Drive, de donde se puede recuperar durante 30 días, o quiere borrado definitivo? Lo que está en la papelera sigue ocupando espacio hasta vaciarla: [comprobado con Drive real](../../../decisions.md#papelera-de-drive-ampliación-de-sp-5-2026-12-28). Valor de trabajo: papelera.
 4. ¿Se debe recomendar alguna vez quitar de Drive los originales de sus grabaciones? Valor de trabajo: nunca.
 5. ¿Le parece bien que solo se pueda limpiar desde uno de sus ordenadores, para que la copia que queda sea la suya? Cada ordenador tendría que declararse suyo con `MCC_HOST_ROLE=local`. Valor de trabajo: sí.
