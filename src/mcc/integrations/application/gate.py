@@ -138,6 +138,8 @@ class Gate:
         for field, name in (("provider", provider), ("unit", unit)):
             if not is_service_name(name):
                 raise _invalid(field)
+        # What enters the ledger passes the detector `sync` reads it with: one it took for a
+        # key would keep the whole month on this machine (INV-5).
         for field, text in (("subject_id", subject_id), ("request_id", request_id)):
             if not spend.is_reference(text):
                 raise _invalid(field)

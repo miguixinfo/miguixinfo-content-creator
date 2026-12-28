@@ -56,9 +56,6 @@ def read_job(content: bytes) -> Job:
     job = Job(**fields)
     if job.request().fingerprint() != job.request_sha256:
         raise ValueError("the fingerprint is not that of the request")
-    # It goes back to the provider in a query: an edited one is not sent.
-    if job.remote_id is not None and not jobs.is_remote_id(job.remote_id):
-        raise ValueError("not a number of a provider")
     return job
 
 

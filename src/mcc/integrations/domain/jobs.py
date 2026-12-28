@@ -8,7 +8,7 @@ from enum import StrEnum
 from typing import Final
 
 from mcc.integrations.domain.generation import GenerationRequest
-from mcc.shared.domain.secrets import has_secret_prefix, looks_secret
+from mcc.shared.domain.secrets import shown
 
 SCHEMA_VERSION: Final = 1
 JOB_ID_PATTERN: Final = r"^gen_[0-9A-HJKMNP-TV-Z]{26}$"
@@ -85,9 +85,10 @@ def is_job_id(value: str) -> bool:
 
 
 def is_remote_id(value: object) -> bool:
-    return (
-        isinstance(value, str)
-        and re.fullmatch(REMOTE_ID_PATTERN, value) is not None
-        and not has_secret_prefix(value)
-        and not looks_secret(value)
-    )
+    """Only its form: a number that looks like a key is kept all the same, or what was paid
+    could not be followed. `hides_number` says whether it may be said."""
+    return isinstance(value, str) and re.fullmatch(REMOTE_ID_PATTERN, value) is not None
+
+
+def hides_number(remote_id: str | None) -> bool:
+    return remote_id is not None and shown(remote_id) != remote_id

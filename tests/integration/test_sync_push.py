@@ -878,3 +878,21 @@ def test_what_is_left_of_a_killed_push_keeps_the_next_one_out(cloud: Cloud, tmp_
     assert gone(pids[1])
     assert pushed(cloud)["uploaded"] == ["notes.md"]
     assert list((cloud.store / ".mcc" / "outgoing").iterdir()) == []
+
+
+def test_a_paid_job_whose_number_looks_like_a_key_stays_without_stopping_the_rest(
+    cloud: Cloud,
+) -> None:
+    """Bug 9: it keeps the number of its provider, and only it stays on this machine."""
+    cloud.connect()
+    number = "EA" + "A0F3B9C1D7E5A2B4C6D8"
+    job = "library/generated/gen_" + "0" * 26 + "/job.json"
+    cloud.local(job, json.dumps({"remote_id": number}))
+
+    exit_code, document = push(cloud, "--new-folder")
+
+    assert exit_code == 0, document
+    assert "SYNC_FILE_WITHHELD" in codes(document)
+    assert document["data"]["withheld"] == [job] and pending(document["data"]) == {}
+    assert number not in json.dumps(document)
+    assert not there(cloud, job).exists() and there(cloud, "project.yaml").is_file()

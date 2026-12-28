@@ -963,6 +963,12 @@ cuerpo y sin concesión.
   `JOB_UNREADABLE` y los demás se listan; una línea del libro ilegible, `LEDGER_UNREADABLE`.
 - Eventos: `generation.succeeded` y `generation.failed`. Código nuevo: `JOB_NOT_FOUND` (4). Avisos: `JOB_RUNNING` y
   `SPEND_NOT_SETTLED`.
+- El número del proveedor se guarda por su forma (ASCII visible, hasta 512), aunque parezca una clave; entonces toda
+  salida lo da como `[oculto]`, con el aviso `REMOTE_ID_HIDDEN`, y solo se envía en la consulta si coincide con la
+  huella de `generation.submitted` (si no, `MANIFEST_INVALID`, 3, y ninguna salida ofrece `resume`); al recién
+  recibido en la propia orden no se le exige. Su `job.json` puede quedar fuera de la sincronización
+  (`SYNC_FILE_WITHHELD`). Una aceptación cuyo número contiene la credencial enviada es `GENERATION_UNKNOWN` (9). La
+  excepción es E09-REQ-08.10: si el trabajo no se puede escribir, el error da el número entero.
 
 Resultado común de generación: `path`, `sha256`, `provider`, `model`, `prompt`, `seed`, `cost`, `license`,
 `created_at`.
