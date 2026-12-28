@@ -2071,4 +2071,9 @@ Consecuencias para la parte B:
 - **Gasto:** se aprueba en Por decidir, nunca como permiso de la conversación (E10-REQ-08.4).
 - **Pendiente de confirmar al construir:** la correspondencia entre los estados del panel y los de `mcc`, y los códigos
   `AGENT_LIMIT_REACHED`, `JOB_INTERRUPTED`, `CONNECTION_LOST` y `SESSION_EXPIRED`.
+- **Cambios después de la aprobación**, por la revisión independiente de la PR. Miguel aprobó el dibujo anterior; estos cambios se le
+  cuentan aparte y no constan como aprobados por él:
+  - Al borrar de Drive, ningún vídeo viene marcado, la confirmación los nombra y ya no se dice que el espacio quede libre al borrar.
+  - El ejemplo de gasto es uno que pasa del tope del día, porque dentro del tope no se pregunta.
+  - El foco se ve también en la barra de aviso y en las filas.
 - **Sin probar:** el prototipo se comprobó en Chromium a 390 y a 1.280 px, no en un teléfono de verdad.

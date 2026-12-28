@@ -32,7 +32,9 @@ Con menos de 900 px el menú va abajo y no sale en Vídeo, donde ese sitio es de
 - «Recortar» está apagado mientras el tramo sea el vídeo entero o esté mal puesto. Con un tramo válido dice cuánto durará:
   «Recortar a 0:22».
 - Recortar crea una versión nueva y conserva la anterior.
-- El gasto se aprueba en Por decidir. Nunca es un permiso de la conversación (E10-REQ-08.4).
+- Para borrar de Drive, ningún vídeo viene marcado y la confirmación los nombra. Nunca dice que el espacio ya está libre: lo borrado
+  sigue ocupando en la papelera.
+- En Por decidir solo sale el gasto que pasa de un tope. Se aprueba ahí y nunca es un permiso de la conversación (E10-REQ-08.4).
 - Los avisos cortos de abajo duran 4 segundos y desaparecen al cambiar de pantalla. No tapan los botones.
 
 ## Proyecto y cuenta
@@ -66,7 +68,8 @@ Esta correspondencia es una propuesta del diseño. La confirma la historia de la
 ## Accesibilidad
 
 - Todo lo que se pulsa mide 44 px o más (`--toque`); los botones de decidir, 50 px (`--decidir`).
-- El foco es un contorno de 3 px separado 2 px, visible en claro y en oscuro.
+- El foco es un contorno de 3 px separado 2 px, visible en claro y en oscuro. En las filas de una lista va por dentro, y en la barra «El agente espera tu permiso»
+  cambia de color para que se vea sobre su fondo.
 - Los botones son botones y cada campo tiene su etiqueta. Los iconos del menú llevan texto.
 - Un diálogo recibe el foco al abrirse y se cierra con Escape. Cerrar así el de aprobar no aprueba nada.
 - El estado se lee en palabras; el color solo lo acompaña.
@@ -100,5 +103,6 @@ Contraste de cada texto con su fondo. El mínimo es 4,5:1.
 
 ## Letra
 
-El panel usa Atkinson Hyperlegible Next, y la variante Mono para huellas y códigos. La historia que la use tiene que incluir los archivos en
-el panel, porque la página no pide nada a la red. `index.html` no los trae: si no están instalados, se ve con la letra del sistema.
+El panel usa Atkinson Hyperlegible Next, y la variante Mono para huellas y códigos. El panel tiene que llevar los archivos
+consigo, porque la página no pide nada a la red. El control de medios rechaza hoy `.woff2` en git y es una ruta protegida: la historia que
+la use decide de dónde salen. `index.html` no los trae: si no están instalados, se ve con la letra del sistema.

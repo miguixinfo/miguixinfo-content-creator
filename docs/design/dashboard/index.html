@@ -29,6 +29,7 @@ body:has(#t-oscuro:checked) .marco{color-scheme:dark;--fondo: #101412;--sup: #1A
 .mono{display:grid;place-items:center;width:32px;height:32px;border-radius:6px;font-weight:700;background:var(--pi);color:var(--pc);flex:none}
 .tag{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:5px;font-weight:700;font-size:14px;background:var(--pc);color:var(--pi);flex:none}
 .alert{grid-area:alert;display:flex;align-items:center;gap:12px;padding:6px 8px 6px 16px;background:var(--tx);color:var(--fondo)}
+.p .alert :focus-visible{outline-color:var(--fondo)}
 .alert .b{background:var(--fondo);color:var(--tx);border-color:var(--fondo)}
 .main{grid-area:main;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column}
 .pad{padding:16px;display:flex;flex-direction:column;gap:16px;width:100%;max-width:1120px}
@@ -42,6 +43,7 @@ body:has(#t-oscuro:checked) .marco{color-scheme:dark;--fondo: #101412;--sup: #1A
 .b.c{background:var(--pc);color:var(--pi);border-color:var(--pc)}.b.c:hover{opacity:.92}.b.r{color:var(--mal);border-color:var(--mal)}
 .b:disabled{background:var(--sup2);color:var(--tx2);border-color:var(--linea);cursor:not-allowed;opacity:1}.b[aria-pressed=true]{background:var(--tx);color:var(--fondo);border-color:var(--tx)}
 .caja{background:var(--sup);border:1px solid var(--linea);border-radius:12px}
+.p .fila:focus-visible,.p .fila:has(:focus-visible){outline:3px solid var(--tx);outline-offset:-3px}.p .fila .chk:focus-visible{outline:none}
 .fila{display:flex;gap:12px;align-items:center;width:100%;text-align:left;padding:12px;border:0;background:none;cursor:pointer;min-height:44px}.fila:hover{background:var(--sup2)}
 .clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere}
 .est{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600}.est i{width:10px;height:10px;border-radius:50%;border:2px solid currentColor}.est.lleno i{background:currentColor}.est.rev{background:var(--tx);color:var(--fondo);border-radius:6px;padding:2px 8px}.est.bien{color:var(--bien)}.est.mal{color:var(--mal)}.est.gris{color:var(--tx2)}
@@ -118,8 +120,8 @@ body:has(#t-oscuro:checked) .marco{color-scheme:dark;--fondo: #101412;--sup: #1A
 <svg width="54" height="96" viewBox="0 0 54 96" aria-hidden="true" style="border-radius: 6px;"><rect width="54" height="96" fill="#3A1C12"></rect><circle cx="30" cy="36" r="17" fill="#F0A85B"></circle><ellipse cx="30" cy="36" rx="0" ry="4" fill="none" stroke="#F0A85B" stroke-width="2"></ellipse><path d="M0 78 Q14 70 27 78 T54 78 V96 H0Z" fill="#7A3B1E"></path></svg><span style="flex: 1 1 0%; min-width: 0; display: flex; flex-direction: column; gap: 4px;"><span class="clamp" style="font-weight: 600; font-size: 17px; line-height: 1.3;">En Venus, un día dura más que un año</span><span class="s">Versión 1 · 0:31</span></span><span class="b t" aria-hidden="true" style="flex: 0 0 auto;">Ver</span></button></li>
 <li style="border-bottom: 1px solid var(--linea); padding: 14px 12px; display: flex; flex-direction: column; gap: 10px;">
 <div>
-<h3>Gastar 1.200 créditos de voz</h3>
-<p class="s">Para la voz de 3 vídeos. Este mes van 8.400 de los 30.000 que pusiste de tope.</p></div>
+<h3>Gastar 600 créditos de voz</h3>
+<p class="s">Para la voz de un vídeo. Hoy van 700 de los 1.000 que pusiste de tope, y con esto te pasas. Tu sí vale 24 horas y solo para este gasto.</p></div>
 <div style="display: flex; flex-wrap: wrap; gap: 8px;">
 <button class="b">Aprobar el gasto</button>
 <button class="b" style="border-color: transparent; background: none;">Ahora no</button></div></li>
@@ -131,8 +133,8 @@ body:has(#t-oscuro:checked) .marco{color-scheme:dark;--fondo: #101412;--sup: #1A
 <button class="b">Ver las ideas</button></div></li>
 <li style="border-bottom: 1px solid var(--linea); padding: 14px 12px; display: flex; flex-direction: column; gap: 10px;">
 <div>
-<h3>Liberar 176,3 MB en Drive</h3>
-<p class="s">4 vídeos con más de dos semanas publicados. Es solo una recomendación.</p></div>
+<h3>4 vídeos que puedes quitar de Drive</h3>
+<p class="s">Ocupan 176,3 MB y se publicaron hace más de dos semanas. Es solo una recomendación.</p></div>
 <div style="display: flex; flex-wrap: wrap; gap: 8px;">
 <button class="b">Elegir cuáles</button></div></li></ul></section>
 <section class="caja pb" aria-label="proyecto-b" style="overflow: hidden;">
@@ -185,8 +187,8 @@ body:has(#t-oscuro:checked) .marco{color-scheme:dark;--fondo: #101412;--sup: #1A
 <svg width="54" height="96" viewBox="0 0 54 96" aria-hidden="true" style="border-radius: 6px;"><rect width="54" height="96" fill="#3A1C12"></rect><circle cx="30" cy="36" r="17" fill="#F0A85B"></circle><ellipse cx="30" cy="36" rx="0" ry="4" fill="none" stroke="#F0A85B" stroke-width="2"></ellipse><path d="M0 78 Q14 70 27 78 T54 78 V96 H0Z" fill="#7A3B1E"></path></svg><span style="flex: 1 1 0%; min-width: 0; display: flex; flex-direction: column; gap: 4px;"><span class="clamp" style="font-weight: 600; font-size: 17px; line-height: 1.3;">En Venus, un día dura más que un año</span><span class="s">Versión 1 · 0:31</span></span><span class="b t" aria-hidden="true" style="flex: 0 0 auto;">Ver</span></button></li>
 <li style="border-bottom: 1px solid var(--linea); padding: 14px 12px; display: flex; flex-direction: column; gap: 10px;">
 <div>
-<h3>Gastar 1.200 créditos de voz</h3>
-<p class="s">Para la voz de 3 vídeos. Este mes van 8.400 de los 30.000 que pusiste de tope.</p></div>
+<h3>Gastar 600 créditos de voz</h3>
+<p class="s">Para la voz de un vídeo. Hoy van 700 de los 1.000 que pusiste de tope, y con esto te pasas. Tu sí vale 24 horas y solo para este gasto.</p></div>
 <div style="display: flex; flex-wrap: wrap; gap: 8px;">
 <button class="b">Aprobar el gasto</button>
 <button class="b" style="border-color: transparent; background: none;">Ahora no</button></div></li>
@@ -198,8 +200,8 @@ body:has(#t-oscuro:checked) .marco{color-scheme:dark;--fondo: #101412;--sup: #1A
 <button class="b">Ver las ideas</button></div></li>
 <li style="border-bottom: 1px solid var(--linea); padding: 14px 12px; display: flex; flex-direction: column; gap: 10px;">
 <div>
-<h3>Liberar 176,3 MB en Drive</h3>
-<p class="s">4 vídeos con más de dos semanas publicados. Es solo una recomendación.</p></div>
+<h3>4 vídeos que puedes quitar de Drive</h3>
+<p class="s">Ocupan 176,3 MB y se publicaron hace más de dos semanas. Es solo una recomendación.</p></div>
 <div style="display: flex; flex-wrap: wrap; gap: 8px;">
 <button class="b">Elegir cuáles</button></div></li></ul></section>
 <section class="caja pb" aria-label="proyecto-b" style="overflow: hidden;">
@@ -1463,8 +1465,8 @@ body:has(#t-oscuro:checked) .marco{color-scheme:dark;--fondo: #101412;--sup: #1A
 <svg width="54" height="96" viewBox="0 0 54 96" aria-hidden="true" style="border-radius: 6px;"><rect width="54" height="96" fill="#3A1C12"></rect><circle cx="30" cy="36" r="17" fill="#F0A85B"></circle><ellipse cx="30" cy="36" rx="0" ry="4" fill="none" stroke="#F0A85B" stroke-width="2"></ellipse><path d="M0 78 Q14 70 27 78 T54 78 V96 H0Z" fill="#7A3B1E"></path></svg><span style="flex: 1 1 0%; min-width: 0; display: flex; flex-direction: column; gap: 4px;"><span class="clamp" style="font-weight: 600; font-size: 17px; line-height: 1.3;">En Venus, un día dura más que un año</span><span class="s">Versión 1 · 0:31</span></span><span class="b t" aria-hidden="true" style="flex: 0 0 auto;">Ver</span></button></li>
 <li style="border-bottom: 1px solid var(--linea); padding: 14px 12px; display: flex; flex-direction: column; gap: 10px;">
 <div>
-<h3>Gastar 1.200 créditos de voz</h3>
-<p class="s">Para la voz de 3 vídeos. Este mes van 8.400 de los 30.000 que pusiste de tope.</p></div>
+<h3>Gastar 600 créditos de voz</h3>
+<p class="s">Para la voz de un vídeo. Hoy van 700 de los 1.000 que pusiste de tope, y con esto te pasas. Tu sí vale 24 horas y solo para este gasto.</p></div>
 <div style="display: flex; flex-wrap: wrap; gap: 8px;">
 <button class="b">Aprobar el gasto</button>
 <button class="b" style="border-color: transparent; background: none;">Ahora no</button></div></li>
@@ -1476,8 +1478,8 @@ body:has(#t-oscuro:checked) .marco{color-scheme:dark;--fondo: #101412;--sup: #1A
 <button class="b">Ver las ideas</button></div></li>
 <li style="border-bottom: 1px solid var(--linea); padding: 14px 12px; display: flex; flex-direction: column; gap: 10px;">
 <div>
-<h3>Liberar 176,3 MB en Drive</h3>
-<p class="s">4 vídeos con más de dos semanas publicados. Es solo una recomendación.</p></div>
+<h3>4 vídeos que puedes quitar de Drive</h3>
+<p class="s">Ocupan 176,3 MB y se publicaron hace más de dos semanas. Es solo una recomendación.</p></div>
 <div style="display: flex; flex-wrap: wrap; gap: 8px;">
 <button class="b">Elegir cuáles</button></div></li></ul></section>
 <section class="caja pb" aria-label="proyecto-b" style="overflow: hidden;">
@@ -1780,19 +1782,19 @@ body:has(#t-oscuro:checked) .marco{color-scheme:dark;--fondo: #101412;--sup: #1A
 <button class="b" aria-label="Volver" style="width: 44px; padding: 0px; border: 0px; background: none; margin-left: -10px;">
 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-atr"></use></svg></button>
 <h1>Liberar espacio en Drive</h1></div>
-<p>Estos vídeos llevan más de dos semanas publicados. Marca los que quieras quitar de Drive. La copia de este ordenador no se toca.</p>
+<p>Estos vídeos llevan más de dos semanas publicados. Marca los que quieras quitar de Drive. La copia de este ordenador no se toca. Drive no gana espacio hasta que vacíes su papelera.</p>
 <ul class="caja">
 <li style="border-bottom: 1px solid var(--linea);">
-<label class="fila"><input class="chk" type="checkbox" checked=""><span style="flex: 1 1 0%; min-width: 0;"><strong style="font-weight: 600;">Por qué los gatos caen de pie</strong><br><span class="s">Publicado el 2 de diciembre</span></span><span class="n">48,2 MB</span></label></li>
+<label class="fila"><input class="chk" type="checkbox"><span style="flex: 1 1 0%; min-width: 0;"><strong style="font-weight: 600;">Por qué los gatos caen de pie</strong><br><span class="s">Publicado el 2 de diciembre</span></span><span class="n">48,2 MB</span></label></li>
 <li style="border-bottom: 1px solid var(--linea);">
-<label class="fila"><input class="chk" type="checkbox" checked=""><span style="flex: 1 1 0%; min-width: 0;"><strong style="font-weight: 600;">La montaña más alta no es la que crees</strong><br><span class="s">Publicado el 5 de diciembre</span></span><span class="n">36,9 MB</span></label></li>
+<label class="fila"><input class="chk" type="checkbox"><span style="flex: 1 1 0%; min-width: 0;"><strong style="font-weight: 600;">La montaña más alta no es la que crees</strong><br><span class="s">Publicado el 5 de diciembre</span></span><span class="n">36,9 MB</span></label></li>
 <li style="border-bottom: 1px solid var(--linea);">
-<label class="fila"><input class="chk" type="checkbox" checked=""><span style="flex: 1 1 0%; min-width: 0;"><strong style="font-weight: 600;">Cuánto tarda en llegar la luz del Sol</strong><br><span class="s">Publicado el 9 de diciembre</span></span><span class="n">61,4 MB</span></label></li>
+<label class="fila"><input class="chk" type="checkbox"><span style="flex: 1 1 0%; min-width: 0;"><strong style="font-weight: 600;">Cuánto tarda en llegar la luz del Sol</strong><br><span class="s">Publicado el 9 de diciembre</span></span><span class="n">61,4 MB</span></label></li>
 <li style="border-bottom: 1px solid var(--linea);">
-<label class="fila"><input class="chk" type="checkbox" checked=""><span style="flex: 1 1 0%; min-width: 0;"><strong style="font-weight: 600;">El lago que cambia de color</strong><br><span class="s">Publicado el 12 de diciembre</span></span><span class="n">29,8 MB</span></label></li></ul></div>
+<label class="fila"><input class="chk" type="checkbox"><span style="flex: 1 1 0%; min-width: 0;"><strong style="font-weight: 600;">El lago que cambia de color</strong><br><span class="s">Publicado el 12 de diciembre</span></span><span class="n">29,8 MB</span></label></li></ul></div>
 <div class="pie">
-<p style="flex: 1 1 0%;"><strong>4 marcados</strong><br><span class="n">176,3 MB</span></p>
-<button class="b t">Borrar de Drive</button></div></main>
+<p style="flex: 1 1 0%;"><strong>0 marcados</strong><br><span class="n">0,0 MB</span></p>
+<button class="b t" disabled="">Borrar de Drive</button></div></main>
 <nav class="nav " aria-label="Secciones">
 <div class="brand">Panel</div>
 <button>
@@ -1818,18 +1820,18 @@ body:has(#t-oscuro:checked) .marco{color-scheme:dark;--fondo: #101412;--sup: #1A
 <button class="b" aria-label="Volver" style="width: 44px; padding: 0px; border: 0px; background: none; margin-left: -10px;">
 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-atr"></use></svg></button>
 <h1>Liberar espacio en Drive</h1></div>
-<p>Estos vídeos llevan más de dos semanas publicados. Marca los que quieras quitar de Drive. La copia de este ordenador no se toca.</p>
+<p>Estos vídeos llevan más de dos semanas publicados. Marca los que quieras quitar de Drive. La copia de este ordenador no se toca. Drive no gana espacio hasta que vacíes su papelera.</p>
 <ul class="caja">
 <li style="border-bottom: 1px solid var(--linea);">
 <label class="fila"><input class="chk" type="checkbox" checked=""><span style="flex: 1 1 0%; min-width: 0;"><strong style="font-weight: 600;">Por qué los gatos caen de pie</strong><br><span class="s">Publicado el 2 de diciembre</span></span><span class="n">48,2 MB</span></label></li>
 <li style="border-bottom: 1px solid var(--linea);">
 <label class="fila"><input class="chk" type="checkbox" checked=""><span style="flex: 1 1 0%; min-width: 0;"><strong style="font-weight: 600;">La montaña más alta no es la que crees</strong><br><span class="s">Publicado el 5 de diciembre</span></span><span class="n">36,9 MB</span></label></li>
 <li style="border-bottom: 1px solid var(--linea);">
-<label class="fila"><input class="chk" type="checkbox" checked=""><span style="flex: 1 1 0%; min-width: 0;"><strong style="font-weight: 600;">Cuánto tarda en llegar la luz del Sol</strong><br><span class="s">Publicado el 9 de diciembre</span></span><span class="n">61,4 MB</span></label></li>
+<label class="fila"><input class="chk" type="checkbox"><span style="flex: 1 1 0%; min-width: 0;"><strong style="font-weight: 600;">Cuánto tarda en llegar la luz del Sol</strong><br><span class="s">Publicado el 9 de diciembre</span></span><span class="n">61,4 MB</span></label></li>
 <li style="border-bottom: 1px solid var(--linea);">
-<label class="fila"><input class="chk" type="checkbox" checked=""><span style="flex: 1 1 0%; min-width: 0;"><strong style="font-weight: 600;">El lago que cambia de color</strong><br><span class="s">Publicado el 12 de diciembre</span></span><span class="n">29,8 MB</span></label></li></ul></div>
+<label class="fila"><input class="chk" type="checkbox"><span style="flex: 1 1 0%; min-width: 0;"><strong style="font-weight: 600;">El lago que cambia de color</strong><br><span class="s">Publicado el 12 de diciembre</span></span><span class="n">29,8 MB</span></label></li></ul></div>
 <div class="pie">
-<p style="flex: 1 1 0%;"><strong>4 marcados</strong><br><span class="n">176,3 MB</span></p>
+<p style="flex: 1 1 0%;"><strong>2 marcados</strong><br><span class="n">85,1 MB</span></p>
 <button class="b t">Borrar de Drive</button></div></main>
 <nav class="nav " aria-label="Secciones">
 <div class="brand">Panel</div>
@@ -1845,8 +1847,12 @@ body:has(#t-oscuro:checked) .marco{color-scheme:dark;--fondo: #101412;--sup: #1A
 <div style="line-height: 1.25;">
 <div style="font-weight: 700;">proyecto-a</div>
 <div>@ejemplo.uno</div></div></div>
-<h1>¿Borro 4 vídeos de Drive?</h1>
-<p>Se liberan <strong class="n">176,3 MB</strong> de proyecto-a, la cuenta @ejemplo.uno. Van a la papelera de Drive.</p>
+<h1>¿Borro 2 vídeos de Drive?</h1>
+<p>De proyecto-a, la cuenta @ejemplo.uno:</p>
+<ul class="caja" style="max-height: 230px; overflow-y: auto;">
+<li style="display: flex; gap: 12px; padding: 10px 12px; border-bottom: 1px solid var(--linea);"><strong style="flex: 1 1 0%; min-width: 0; font-weight: 600; overflow-wrap: anywhere;">Por qué los gatos caen de pie</strong><span class="n">48,2 MB</span></li>
+<li style="display: flex; gap: 12px; padding: 10px 12px; border-bottom: 1px solid var(--linea);"><strong style="flex: 1 1 0%; min-width: 0; font-weight: 600; overflow-wrap: anywhere;">La montaña más alta no es la que crees</strong><span class="n">36,9 MB</span></li></ul>
+<p>Van a la papelera de Drive y ocupan <strong class="n">85,1 MB</strong>. Ese espacio queda libre cuando la vacíes.</p>
 <p>La copia de este ordenador no se toca, y lo publicado sigue publicado.</p>
 <div class="acc">
 <button class="b">Cancelar</button>
@@ -2041,8 +2047,8 @@ body:has(#t-oscuro:checked) .marco{color-scheme:dark;--fondo: #101412;--sup: #1A
 <svg width="54" height="96" viewBox="0 0 54 96" aria-hidden="true" style="border-radius: 6px;"><rect width="54" height="96" fill="#3A1C12"></rect><circle cx="30" cy="36" r="17" fill="#F0A85B"></circle><ellipse cx="30" cy="36" rx="0" ry="4" fill="none" stroke="#F0A85B" stroke-width="2"></ellipse><path d="M0 78 Q14 70 27 78 T54 78 V96 H0Z" fill="#7A3B1E"></path></svg><span style="flex: 1 1 0%; min-width: 0; display: flex; flex-direction: column; gap: 4px;"><span class="clamp" style="font-weight: 600; font-size: 17px; line-height: 1.3;">En Venus, un día dura más que un año</span><span class="s">Versión 1 · 0:31</span></span><span class="b t" aria-hidden="true" style="flex: 0 0 auto;">Ver</span></button></li>
 <li style="border-bottom: 1px solid var(--linea); padding: 14px 12px; display: flex; flex-direction: column; gap: 10px;">
 <div>
-<h3>Gastar 1.200 créditos de voz</h3>
-<p class="s">Para la voz de 3 vídeos. Este mes van 8.400 de los 30.000 que pusiste de tope.</p></div>
+<h3>Gastar 600 créditos de voz</h3>
+<p class="s">Para la voz de un vídeo. Hoy van 700 de los 1.000 que pusiste de tope, y con esto te pasas. Tu sí vale 24 horas y solo para este gasto.</p></div>
 <div style="display: flex; flex-wrap: wrap; gap: 8px;">
 <button class="b">Aprobar el gasto</button>
 <button class="b" style="border-color: transparent; background: none;">Ahora no</button></div></li>
@@ -2054,8 +2060,8 @@ body:has(#t-oscuro:checked) .marco{color-scheme:dark;--fondo: #101412;--sup: #1A
 <button class="b">Ver las ideas</button></div></li>
 <li style="border-bottom: 1px solid var(--linea); padding: 14px 12px; display: flex; flex-direction: column; gap: 10px;">
 <div>
-<h3>Liberar 176,3 MB en Drive</h3>
-<p class="s">4 vídeos con más de dos semanas publicados. Es solo una recomendación.</p></div>
+<h3>4 vídeos que puedes quitar de Drive</h3>
+<p class="s">Ocupan 176,3 MB y se publicaron hace más de dos semanas. Es solo una recomendación.</p></div>
 <div style="display: flex; flex-wrap: wrap; gap: 8px;">
 <button class="b">Elegir cuáles</button></div></li></ul></section>
 <section class="caja pb" aria-label="proyecto-b" style="overflow: hidden;">

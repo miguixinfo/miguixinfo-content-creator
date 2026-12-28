@@ -7,7 +7,7 @@ Los textos cambian solo en lo que es dato: proyecto, cuenta, versión, duración
 «Código para el agente:».
 
 `WRITE_LOCKED` ya existe en `schemas/error-codes.json`. `AGENT_LIMIT_REACHED`, `JOB_INTERRUPTED`, `CONNECTION_LOST` y `SESSION_EXPIRED` son
-propuestas de este diseño para fallos del propio panel; los confirma la historia que los construya.
+propuestas de este diseño para fallos del propio panel; los confirma la historia que los construya. Son del panel: no entran en `schemas/`.
 
 ## Comunes a todas las pantallas
 
@@ -26,7 +26,7 @@ propuestas de este diseño para fallos del propio panel; los confirma la histori
 | Vacío | «No hay nada por decidir». «Cuando el agente termine un vídeo o necesite una respuesta tuya, aparecerá aquí.» | Ver la biblioteca | [vacio](index.html#e-vacio) |
 | Solo avisos | «Ningún vídeo por decidir». «Y 4 avisos más, debajo de los vídeos.» | Los de cada aviso | Igual que Normal |
 | Cargando | «Cargando lo que tienes por decidir…» | Ninguno | [cargando](index.html#e-cargando) |
-| Gasto pendiente | «Gastar 1.200 créditos de voz». «Para la voz de 3 vídeos. Este mes van 8.400 de los 30.000 que pusiste de tope.» | Aprobar el gasto; Ahora no | [decidir](index.html#decidir) |
+| Gasto pendiente | «Gastar 600 créditos de voz». «Para la voz de un vídeo. Hoy van 700 de los 1.000 que pusiste de tope, y con esto te pasas. Tu sí vale 24 horas y solo para este gasto.» Dentro del tope no se pregunta | Aprobar el gasto; Ahora no | [decidir](index.html#decidir) |
 | Ideas de la semana | «Ideas para la semana». «Quita las que no te convenzan. El agente solo hará las marcadas.» | Cancelar; Aprobar 5 ideas | [semana](index.html#e-semana) |
 | Vídeos sin traer | «3 vídeos en Drive sin traer». «Ocupan 412 MB. Hasta que los traigas no se pueden ver aquí.» | Traer a este ordenador | [decidir](index.html#decidir) |
 | Trabajo en curso | «Trayendo 3 vídeos de Drive». «52 % de 412 MB. Puedes seguir con otra cosa.» | Ninguno | Igual que Trabajo en curso de Vídeo |
@@ -89,7 +89,9 @@ Un vídeo que no está en revisión cambia los botones de decidir por una nota:
 
 | Estado | Texto | Botón | Dibujo |
 | --- | --- | --- | --- |
-| Normal | «Estos vídeos llevan más de dos semanas publicados. Marca los que quieras quitar de Drive. La copia de este ordenador no se toca.» «4 marcados», «176,3 MB» | Borrar de Drive | [limpieza](index.html#e-limpieza) |
-| Confirmación | «¿Borro 4 vídeos de Drive?». «Se liberan 176,3 MB de proyecto-a, la cuenta @ejemplo.uno. Van a la papelera de Drive.» «La copia de este ordenador no se toca, y lo publicado sigue publicado.» | Cancelar; Borrar de Drive | [limpiezaConf](index.html#e-limpiezaConf) |
-| Hecho | «Hecho: 176,3 MB en la papelera de Drive.» | Ninguno | Igual que Aprobación cancelada |
+| Normal | «Estos vídeos llevan más de dos semanas publicados. Marca los que quieras quitar de Drive. La copia de este ordenador no se toca. Drive no gana espacio hasta que vacíes su papelera.» Ninguno viene marcado: «0 marcados», «0,0 MB» | Borrar de Drive, apagado hasta marcar uno | [limpieza](index.html#e-limpieza) |
+| Confirmación | «¿Borro 2 vídeos de Drive?». «De proyecto-a, la cuenta @ejemplo.uno:» y la lista de los marcados, con título y tamaño. «Van a la papelera de Drive y ocupan 85,1 MB. Ese espacio queda libre cuando la vacíes.» «La copia de este ordenador no se toca, y lo publicado sigue publicado.» | Cancelar; Borrar de Drive | [limpiezaConf](index.html#e-limpiezaConf) |
+| Hecho | «Hecho: 85,1 MB en la papelera de Drive. Vacíala para liberar el espacio.» | Ninguno | Igual que Aprobación cancelada |
+| Un vídeo ya no se puede quitar (`CLEANUP_NOT_ALLOWED`) | «No se ha borrado nada». «Al menos uno de los vídeos marcados ya no se puede quitar de Drive. Mira la lista otra vez: solo salen los que sí se pueden.» | Volver a la lista | Igual que Error de una orden |
+| La lista ha cambiado (`REVISION_CONFLICT`) | «No se ha borrado nada». «Los vídeos han cambiado desde que los marcaste. Mira la lista otra vez antes de confirmar.» | Volver a la lista | Igual que Error de una orden |
 | Vacío | «No hay nada que borrar». «Un vídeo aparece aquí cuando lleva dos semanas publicado y su copia sigue en Drive.» | Volver a Por decidir | [limpiezaNada](index.html#e-limpiezaNada) |
