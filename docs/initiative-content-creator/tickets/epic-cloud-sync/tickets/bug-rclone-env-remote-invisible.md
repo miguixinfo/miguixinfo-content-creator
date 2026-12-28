@@ -1,5 +1,5 @@
 ---
-id: 6
+id: 7
 type: bug
 title: "`mcc` no ve el remoto definido solo con variables de entorno"
 parent: epic-cloud-sync

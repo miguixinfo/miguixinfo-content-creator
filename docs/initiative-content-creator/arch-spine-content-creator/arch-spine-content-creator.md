@@ -338,8 +338,9 @@ del sistema actual.
   en `.mcc/sync/` de cada réplica). `push` y `pull` transfieren solo ficheros nuevos o cambiados en un único
   lado. Un fichero cambiado en ambos es un conflicto: no se transfiere, se lista y la orden sale con código 5.
   `mcc sync resolve <ruta> --keep local|remote` lo cierra. Sin base, un contenido distinto es conflicto. Todo
-  fichero reemplazado se guarda antes en `_versions/<fecha>/` del destino. Nunca se borra. `library/raw/` usa
-  `--immutable`. No se sincroniza con un render en curso en ese proyecto.
+  fichero reemplazado se guarda antes en `_versions/<fecha>/` del destino. `push` y `pull` nunca borran.
+  `mcc sync cleanup` puede llevar a la papelera de la nube renders ya publicados, solo con la lista exacta
+  confirmada por Miguel en esa ejecución y con la copia local comprobada. `library/raw/` usa `--immutable`. No se sincroniza con un render en curso en ese proyecto.
 - **Why:** `rclone copy` no borra, pero sí sobrescribe. Descartado: `bisync` por defecto ("úsese con cuidado").
 
 ### AD-13 — Un solo ejecutor por cuenta

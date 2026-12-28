@@ -36,6 +36,7 @@ Ningún OKR directo, según el PRD.
 - **INV-4 — Originales intactos:** `mcc` nunca debe modificar, mover ni borrar un original.
 - **INV-11 — Todo por la CLI:** `mcc` debe ofrecer cada operación del sistema con salida JSON y código de salida.
 - **INV-12 — Sincronizar no borra:** `push` y `pull` nunca deben borrar un archivo en ningún extremo.
+  SI Miguel no ha confirmado la lista exacta en esa ejecución, ENTONCES `mcc` debe rechazar quitar un archivo de la nube.
 - **INV-13 — Proyectos aislados:** `mcc` nunca debe escribir en un proyecto distinto del indicado en la orden.
 
 ## Requirements
@@ -60,7 +61,7 @@ Los requisitos son literales del PRD.
   listar lo pendiente.
 - **E06-REQ-10 — Recomendar limpieza:** CUANDO se consulta la limpieza de la nube, `mcc` debe listar los vídeos
   publicados hace 14 días o más cuya copia en la nube es idéntica a la local.
-- **E06-REQ-11 — Limpiar con confirmación (pendiente de que Miguel apruebe el cambio de AD-12):** CUANDO Miguel confirma
+- **E06-REQ-11 — Limpiar con confirmación:** CUANDO Miguel confirma
   una lista de vídeos recomendados, `mcc` debe llevar su copia de la nube a la papelera sin tocar la local.
 
 ## Story Coverage Matrix
