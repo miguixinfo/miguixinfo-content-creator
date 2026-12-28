@@ -11,12 +11,23 @@ from typing import Any
 import pytest
 
 from mcc.shared.api import Actor, Event
+from mcc.storage.application import status as looking
 from mcc.workspace.adapters.outbound.events import FileEventLog
 from tests.integration.test_project import store
 from tests.integration.test_sync_pull import pull, pulled, second_machine
-from tests.integration.test_sync_push import VIDEO, here, pending, push, pushed, sha, there, uploads
+from tests.integration.test_sync_push import (
+    VIDEO,
+    base,
+    here,
+    pending,
+    push,
+    pushed,
+    sha,
+    there,
+    uploads,
+)
 from tests.integration.test_sync_resolve import applied, plan
-from tests.integration.test_sync_status import REMOTE, Cloud, cloud, codes, paths, write
+from tests.integration.test_sync_status import KEY, REMOTE, Cloud, cloud, codes, paths, write
 
 __all__ = ["cloud", "store"]
 
@@ -34,6 +45,7 @@ def mark(
     host: str = "mac-a",
     minutes: int = 0,
     project_id: str = "viajes",
+    remote: str = REMOTE,
 ) -> None:
     """The event of a mark, added to the history of that machine."""
     at = datetime(2026, 12, 20, 12, tzinfo=UTC) + timedelta(minutes=minutes)
@@ -48,6 +60,7 @@ def mark(
             from_state="vid_01",
             to_state=sha(content),
             request_id="req-1",
+            remote=remote,
         )
     )
 
@@ -286,3 +299,131 @@ def test_no_copy_on_a_machine_that_never_had_it(cloud: Cloud) -> None:
 
     assert_no_copy_here(other)
     assert pulled(other)["downloaded"] == []
+
+
+def warned(document: dict[str, Any], code: str) -> list[str]:
+    return [w["message"] for w in document["warnings"] if w["code"] == code]
+
+
+def test_a_log_that_only_grew_here_is_not_read_from_the_cloud(cloud: Cloud) -> None:
+    cloud.connect()
+    cloud.local("notes.md", "one")
+    pushed(cloud, "--new-folder")
+    [log, *_] = (cloud.store / "projects" / "viajes" / "events").glob("*.jsonl")
+    assert there(cloud, f"events/{log.name}").is_file()
+    with log.open("ab") as handle:
+        handle.write(b"{}\n")
+    cloud.fake.configure(fail={"cat": {"match": "events/", "code": 1}})
+    before = len(cloud.fake.calls())
+
+    for order in (("status",), ("push",), ("pull",), ("cleanup",)):
+        exit_code, document = cloud.run("sync", *order, "--project", "viajes")
+        assert exit_code == 0, (order, document)
+
+    assert [call for call in cloud.fake.calls()[before:] if call[0] == "cat"] == []
+
+
+def test_a_mark_of_another_remote_does_not_count(cloud: Cloud) -> None:
+    uploaded_and_cleaned(cloud)
+    exit_code, document = cloud.run("project", "set-sync", "viajes", "--remote", "mccdrive:otra")
+    assert exit_code == 0, document
+
+    data = pushed(cloud, "--new-folder")
+
+    assert RENDER in data["uploaded"]
+    assert (cloud.fake.root / "otra" / "projects" / "viajes" / RENDER).read_bytes() == CONTENT
+    assert "cloud_cleaned" not in cloud.data()
+
+
+@pytest.mark.parametrize("execute", [False, True])
+def test_push_always_says_that_it_does_not_upload_it(cloud: Cloud, execute: bool) -> None:
+    uploaded_and_cleaned(cloud)
+
+    exit_code, document = push(cloud, execute=execute)
+
+    assert exit_code == 0, document
+    assert f"{VIDEO}/{MANIFEST}" not in [f["path"] for f in document["data"]["plan"]["files"]]
+    [message] = warned(document, "CLOUD_CLEANED_NOT_PUSHED")
+    assert RENDER in message
+
+
+def test_without_a_copy_here_there_is_nothing_that_push_leaves(cloud: Cloud) -> None:
+    uploaded_and_cleaned(cloud)
+    here(cloud, RENDER).unlink()
+
+    exit_code, document = push(cloud)
+
+    assert exit_code == 0, document
+    assert warned(document, "CLOUD_CLEANED_NOT_PUSHED") == []
+
+
+def test_a_manifest_that_waits_is_not_said_to_travel(cloud: Cloud) -> None:
+    uploaded_and_cleaned(cloud)
+    retitle(here(cloud, f"{VIDEO}/{MANIFEST}"), "despues")
+    exit_code, document = push(cloud, execute=False)
+    [travels] = warned(document, "RENDER_NOT_IN_CLOUD")
+    assert "viaja" in travels
+    cloud.local(f"{VIDEO}/script.md", KEY)
+
+    exit_code, document = push(cloud, execute=False)
+
+    assert exit_code == 0, document
+    assert pending(document["data"])[f"{VIDEO}/{MANIFEST}"]
+    [waits] = warned(document, "RENDER_NOT_IN_CLOUD")
+    assert RENDER in waits and "viaja" not in waits
+
+
+def test_many_renders_are_told_in_one_warning(cloud: Cloud) -> None:
+    names = tuple(f"v{n:03}.mp4" for n in range(1, 8))
+    cloud.connect()
+    video(cloud, renders=names)
+    pushed(cloud, "--new-folder")
+    for number, name in enumerate(names):
+        mark(cloud, f"{VIDEO}/renders/{name}", CONTENT, minutes=number)
+        there(cloud, f"{VIDEO}/renders/{name}").unlink()
+
+    exit_code, document = push(cloud)
+    assert exit_code == 0, document
+    [kept] = warned(document, "CLOUD_CLEANED_NOT_PUSHED")
+    for name in names:
+        here(cloud, f"{VIDEO}/renders/{name}").unlink()
+    exit_code, document = cloud.status()
+    assert exit_code == 0, document
+    [gone] = warned(document, "NO_LOCAL_COPY")
+
+    for message in (kept, gone):
+        assert "7" in message
+        assert f"{VIDEO}/renders/v001.mp4" in message and "v005.mp4" in message
+        assert "v006.mp4" not in message
+
+
+@pytest.mark.parametrize("side", ["local", "remote"])
+def test_a_log_too_big_to_be_read_whole_fails(
+    cloud: Cloud, monkeypatch: pytest.MonkeyPatch, side: str
+) -> None:
+    uploaded_and_cleaned(cloud)
+    if side == "remote":
+        other = brought(cloud)
+        for log in (other.store / "projects" / "viajes" / "events").glob("*.jsonl"):
+            log.unlink()
+        cloud = other
+    monkeypatch.setattr(looking, "_LOG_BYTES", 10)
+
+    exit_code, document = cloud.status()
+
+    assert (exit_code, document["error"]["code"]) == (3, "SYNC_FILE_UNREADABLE")
+    assert document["error"]["retryable"] is False
+
+
+def test_what_a_cleanup_took_out_does_not_keep_a_resolution_half_done(cloud: Cloud) -> None:
+    uploaded_and_cleaned(cloud)
+    entry = base(cloud)["files"].get(RENDER)
+    # A resolution of that render was cut, and its file still has the base that it had.
+    write(
+        cloud.store / ".mcc" / "sync" / "viajes.resolving.json",
+        json.dumps({RENDER: {"keep": "local", "files": {RENDER: entry and entry["sha256"]}}}),
+    )
+    retitle(there(cloud, f"{VIDEO}/{MANIFEST}"), "nube")
+    retitle(here(cloud, f"{VIDEO}/{MANIFEST}"), "aquí")
+
+    applied(cloud, VIDEO, "remote")

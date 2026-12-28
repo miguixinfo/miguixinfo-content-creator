@@ -36,7 +36,7 @@ from mcc.storage.domain.exclusions import (
 )
 from mcc.storage.domain.marks import apply_marks, marks_in
 
-# Far more than what one machine writes in a day.
+# Far more than what one machine writes in a day. A larger log is a failure, never cut.
 _LOG_BYTES = 64 * 1024 * 1024
 # The unit of `accounts/` and `shared/`, which no project can be called.
 COMMON = "_common"
@@ -204,7 +204,9 @@ def look(
         excluded=excluded,
         extends=extends,
     )
-    marks = marks_in(_history(parts, here.files, dict(listed), cloud, local))
+    # A log that only grew here holds all that the cloud has: that one is not read.
+    ahead = {d.path for d in compared.differences if d.change is Change.PUSH}
+    marks = marks_in(_history(parts, here.files, dict(listed), ahead, cloud, local), remote)
     differences = apply_marks(compared.differences, marks, here.files, dict(listed), excluded)
     comparison = Comparison(differences, compared.excluded)
     cleaned = {
@@ -221,35 +223,42 @@ def _history(
     parts: tuple[Part, ...],
     here: Mapping[str, FileState],
     there: Mapping[str, FileState],
+    ahead: set[str],
     cloud: CloudBackend,
     local: LocalFiles,
 ) -> Iterator[bytes]:
     """The logs of `events/` of both sides of a project, for its marks. A machine whose history
-    is not up to date learns them from the cloud; the same content is read once."""
+    is not up to date learns them from the cloud; what is already here is not read again."""
     project = next((part for part in parts if not part.prefix), None)
     if project is None:
         return
     for path in here:
         if _is_log(path):
             try:
-                yield _whole(local.read((*project.local, *path.split("/"))))
+                yield _whole(path, local.read((*project.local, *path.split("/"))))
             except OSError as error:
                 raise _changed([path]) from error
     for path, state in there.items():
-        if _is_log(path) and here.get(path) != state:
-            yield _whole(cloud.read(project.folder, path))
+        if _is_log(path) and here.get(path) != state and path not in ahead:
+            yield _whole(path, cloud.read(project.folder, path))
 
 
 def _is_log(path: str) -> bool:
     return path.startswith("events/") and path.endswith(".jsonl")
 
 
-def _whole(chunks: Iterable[bytes]) -> bytes:
+def _whole(path: str, chunks: Iterable[bytes]) -> bytes:
     content = bytearray()
     for chunk in chunks:
         content += chunk
         if len(content) > _LOG_BYTES:
-            break
+            raise CommandError(
+                SYNC_FILE_UNREADABLE,
+                f"Un registro de `events/` pasa de {_LOG_BYTES} bytes y no se puede leer entero; "
+                "no se compara nada.",
+                "Míralo a mano: es mucho más de lo que `mcc` escribe.",
+                details=_paths([path]),
+            )
     return bytes(content)
 
 

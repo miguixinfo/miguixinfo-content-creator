@@ -813,6 +813,7 @@ def removed(machine: Machine, slug: str, name: str, text: str) -> str:
             "vid",
             digest(text),
             "req",
+            remote=REMOTE,
         )
     )
     (machine.cloud.fake.root / "contenido" / "projects" / "viajes" / path).unlink()

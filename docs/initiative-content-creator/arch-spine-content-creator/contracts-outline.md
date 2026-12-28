@@ -700,8 +700,12 @@ Errores (historia 5.3, pendientes de confirmar por el arquitecto): `PUBLICATION_
 class StorageBackend(Protocol):
     def capabilities(self) -> frozenset[str]: ...
     def snapshot(self, project_id: str) -> Snapshot: ...
-    def upload(self, project_id: str, files: Sequence[FileRef], versions_dir: str) -> TransferReport: ...
-    def download(self, project_id: str, files: Sequence[FileRef], versions_dir: str) -> TransferReport: ...
+    def upload(
+        self, project_id: str, files: Sequence[FileRef], versions_dir: str
+    ) -> TransferReport: ...
+    def download(
+        self, project_id: str, files: Sequence[FileRef], versions_dir: str
+    ) -> TransferReport: ...
 ```
 
 `mcc project set-sync <proyecto> --remote <nombre>:<carpeta> [--include-raw --source <mensaje>] | --off` escribe `sync` en
@@ -727,12 +731,16 @@ corta toma la larga, diga lo que diga la base; una voz de `shared/voice-cache/` 
 
 **Marca de limpieza (E06-REQ-11).** Un render quitado de la nube se anota con una línea de `events/`
 (`schemas/event.schema.json`) por archivo: `type` `sync.cloud_cleaned`, `subject_id` la ruta relativa al proyecto
-(`videos/<vídeo>/renders/<archivo>`), `from` el `video_id` y `to` el SHA-256 que tenía. `sync.cloud_restored`, con los
-mismos campos, la anula. De cada ruta vale el último evento (`at` y, a igualdad, `event_id`), de los `events/*.jsonl`
-de los dos lados. Solo se marcan vídeos de `renders/`. La marca cuenta si la nube no tiene el archivo y aquí está la
-huella marcada o no está: sale como `cloud_cleaned`, no como borrado, pendiente ni conflicto, y ni `push` ni `resolve`
-lo suben. Con otra huella aquí, o con el archivo en la nube, vale la tabla. Si aquí no hay copia, `status`, `push`,
-`pull` y `cleanup` avisan con `NO_LOCAL_COPY` y la ruta.
+(`videos/<vídeo>/renders/<archivo>`), `from` el `video_id`, `to` el SHA-256 que tenía y `remote` el valor de
+`sync.remote` del proyecto en ese momento (el mismo que decide si vale la base). `sync.cloud_restored`, con los mismos
+campos, la anula. Solo cuentan los eventos cuyo `remote` es el que se está mirando: los de otro, o sin `remote`, ni
+marcan ni anulan. De cada ruta vale el último (`at` y, a igualdad, `event_id`), de los `events/*.jsonl` de los dos
+lados. Solo se marcan vídeos de `renders/`, con la ruta escrita como la del archivo (mayúsculas incluidas). La marca
+cuenta si la nube no tiene el archivo y aquí está la huella marcada o no está: sale como `cloud_cleaned`, no como
+borrado, pendiente ni conflicto, y ni `push` ni `resolve` lo suben. Con otra huella aquí, o con el archivo en la nube,
+vale la tabla. Si aquí no hay copia, `status`, `push`, `pull` y `cleanup` avisan con `NO_LOCAL_COPY`; si la hay,
+`push` (plan y ejecución) avisa con `CLOUD_CLEANED_NOT_PUSHED`. Los dos avisos dan cuántos son y las primeras cinco
+rutas. Un registro de `events/` de más de 64 MiB que haya que leer es `SYNC_FILE_UNREADABLE` (3): no se lee a medias.
 
 Un `.jsonl` solo cambia en un lado si la versión larga continúa a la corta; si no, es conflicto, diga lo que diga la base.
 Los nombres que un Mac toma por el mismo (mayúsculas, acentos NFC o NFD), o un archivo donde el otro lado tiene una carpeta,
@@ -769,8 +777,8 @@ en lugar de `not_pushed`, `kept` (por archivo reemplazado, dónde quedó la vers
 remoto o cuentas, con el aviso `SYNC_PERMISSIONS_CHANGE`. Fallos: los de `push` más `MANIFEST_INVALID` y
 `SCHEMA_TOO_NEW` (3) y `WRITE_LOCKED` (5). Un registro sin fin de línea es `REVISION_CONFLICT` (5), también en `push`.
 `push` admite también `--common`. Un `cloud_cleaned` sale en `not_pushed` o `not_pulled`. Si el `video.json` de su
-vídeo va en el plan, se copia y `push` y `pull` avisan con `RENDER_NOT_IN_CLOUD` y la ruta; `resolve` de la carpeta del
-vídeo avisa igual.
+vídeo va en el plan, `push` y `pull` avisan con `RENDER_NOT_IN_CLOUD` y la ruta, y solo dicen que el manifiesto viaja
+si no queda retenido ni pendiente; `resolve` de la carpeta del vídeo avisa igual.
 
 Con conflictos, `push` y `pull` salen con `SYNC_CONFLICT` (5) y `data.conflicts`, con y sin `--execute`; con
 `--execute` copian lo demás salvo los vídeos afectados (`data.set_aside`). Un conflicto en `project.yaml`, `events/` o

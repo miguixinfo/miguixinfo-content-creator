@@ -413,9 +413,10 @@ class _Run:
                 if both[0] is not None and both[1] is not None:
                     self.fields[path] = differing_fields(both[0], both[1])
 
-    def _travelling(self) -> list[str]:
-        """The `video.json` of the video that is being resolved."""
-        return [f"{self.path}/video.json"] if self.folder else []
+    def _render_notes(self) -> list[WarningInfo]:
+        """Of the video that is being resolved; its `video.json` travels only if written."""
+        manifests = [f"{self.path}/video.json"] if self.folder else []
+        return render_notes(self.looked, manifests, (d.path for d in self.writes))
 
     def _view(self, state: FileState | None) -> Any:
         return None if state is None else {"sha256": state.sha256, "size_bytes": state.size_bytes}
@@ -743,7 +744,7 @@ class _Run:
         }
 
     def _result(self) -> CommandResult:
-        warnings = [*self.history, *render_notes(self.looked, self._travelling())]
+        warnings = [*self.history, *self._render_notes()]
         if not (self.synced and self.book.synced):
             warnings.append(
                 WarningInfo(

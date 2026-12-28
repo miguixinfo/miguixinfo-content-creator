@@ -78,6 +78,18 @@
       ],
       "default": null,
       "title": "Source"
+    },
+    "remote": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Remote"
     }
   },
   "required": [

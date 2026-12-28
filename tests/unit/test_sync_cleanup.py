@@ -246,3 +246,15 @@ def test_only_the_videos_of_renders_are_freed() -> None:
     verdict = judged(sent(), files=files | dict.fromkeys(other, TWO))
 
     assert [f.path for f in verdict.files] == [f"{RENDERS}v001-proxy.mp4", f"{RENDERS}v001.mp4"]
+
+
+@pytest.mark.parametrize(("marked", "reasons"), [(ONE, ()), (TWO, (Why.NO_EVIDENCE,))])
+def test_what_was_taken_out_proves_only_with_the_marked_hash(
+    marked: FileState, reasons: tuple[Why, ...]
+) -> None:
+    path = f"{RENDERS}v001.mp4"
+    video = Video("vid", FOLDER, "Mar", "archived", (final(1),), (sent(),))
+    both = {f"{RENDERS}v001-proxy.mp4": TWO}
+    sides = Sides(both | {path: ONE}, both, frozenset(), {path: marked.sha256})
+
+    assert judge(video, sides, now=NOW, after_days=14).reasons == reasons

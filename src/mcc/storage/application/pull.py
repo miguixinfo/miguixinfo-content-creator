@@ -531,7 +531,9 @@ class _Run:
 
     def _warnings(self) -> tuple[WarningInfo, ...]:
         found = warnings(self.looked)
-        found += render_notes(self.looked, (d.path for d in self.plan))
+        planned = [d.path for d in self.plan]
+        travelling = [p for p in planned if p not in self.pending]
+        found += render_notes(self.looked, planned, [*travelling, *self.downloaded])
         if self.waiting and self.pending.get(MANIFEST) == "held":
             found.append(MANIFEST_WAITS)
         if self.conflicts and "secret_content" in self.pending.values():

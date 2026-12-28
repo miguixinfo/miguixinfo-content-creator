@@ -2,11 +2,13 @@
 
 A `sync.cloud_cleaned` event of the history marks one file, and a later `sync.cloud_restored`
 cancels it. The events are data: a line that does not say all of it marks nothing, and only a
-render can be marked, so that no line holds back a manifest, a log or an original.
+render can be marked, so that no line holds back a manifest, a log or an original. A mark is of
+the remote where the file was taken out: the events of another one, or of none, do not count.
 """
 
 import json
 import re
+import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
@@ -30,27 +32,28 @@ class Mark:
     sha256: str
 
 
-def marks_in(logs: Iterable[bytes]) -> dict[str, Mark]:
-    """The marks that stand after every event of those logs, by the key of their path. Between
-    the events of one file, the last one wins: by its moment, then by its identifier."""
+def marks_in(logs: Iterable[bytes], remote: str) -> dict[str, Mark]:
+    """The marks of that remote that stand after every event of those logs, by the key of their
+    path. Between the events of one file, the last one wins: by its moment, then by its
+    identifier."""
     last: dict[str, tuple[tuple[datetime, str], Mark | None]] = {}
     for content in logs:
         # What does not end its line is not an event yet.
         for line in content.split(b"\n")[:-1]:
-            if found := _event(line):
+            if found := _event(line, remote):
                 key, when, mark = found
                 if key not in last or when > last[key][0]:
                     last[key] = when, mark
     return {key: mark for key, (_, mark) in last.items() if mark is not None}
 
 
-def _event(line: bytes) -> tuple[str, tuple[datetime, str], Mark | None] | None:
+def _event(line: bytes, remote: str) -> tuple[str, tuple[datetime, str], Mark | None] | None:
     try:
         event: Any = json.loads(line)
         kind, path = event["type"], event["subject_id"]
         at = datetime.fromisoformat(event["at"])
         when = at, str(event["event_id"])
-        if kind not in (CLEANED, RESTORED) or at.tzinfo is None:
+        if kind not in (CLEANED, RESTORED) or at.tzinfo is None or event["remote"] != remote:
             return None
         # A name that never travels, such as one with a key, is not repeated either.
         if not (_RENDER.fullmatch(path) and is_video_file(path)) or path_exclusion(
@@ -74,9 +77,11 @@ def apply_marks(
     excluded: Iterable[str],
 ) -> tuple[Difference, ...]:
     """The differences, with what a mark explains told as `cloud_cleaned`. A mark counts only
-    if the cloud lacks the file, and here there is the marked content or nothing."""
+    if the cloud lacks the file, and here there is the marked content or nothing. Its path has
+    to be the one of the file: with other capitals, it holds nothing back."""
     found = {path_key(d.path): d for d in differences}
     here = {path_key(path): state for path, state in local.items()}
+    named = {path_key(path): path for path in local}
     there = {path_key(path) for path in remote}
     left_out = {path_key(path) for path in excluded}
     for key, mark in marks.items():
@@ -88,7 +93,14 @@ def apply_marks(
             continue
         if state is not None and state.sha256 != mark.sha256:
             continue
-        path = difference.path if difference else mark.path
+        path = difference.path if difference else named.get(key, mark.path)
+        if _composed(path) != _composed(mark.path):
+            continue
         base = difference.base if difference else BaseRelation.NONE
         found[key] = Difference(path, Change.CLOUD_CLEANED, state, None, base)
     return tuple(sorted(found.values(), key=lambda d: d.path))
+
+
+def _composed(path: str) -> str:
+    """A Mac may write the same accent in another form: that is the same name."""
+    return unicodedata.normalize("NFC", path)

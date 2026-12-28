@@ -73,15 +73,15 @@ def warnings(looked: Looked) -> list[WarningInfo]:
                 "Si ya se había subido algo, revisa la cuenta y la carpeta antes de seguir.",
             )
         )
-    found += [
-        WarningInfo(
-            "NO_LOCAL_COPY",
-            f"Esta máquina no tiene copia de «{printable(shown_path(d.path))}», quitado de la "
-            "nube.",
+    gone = [d.path for d in _cleaned(looked) if d.local is None]
+    if gone:
+        found.append(
+            WarningInfo(
+                "NO_LOCAL_COPY",
+                f"Esta máquina no tiene copia de {len(gone)} archivos quitados de la nube "
+                f"({_first(gone)}).",
+            )
         )
-        for d in looked.comparison.differences
-        if d.change is Change.CLOUD_CLEANED and d.local is None
-    ]
     if looked.base_ignored:
         found.append(
             WarningInfo(
@@ -93,23 +93,49 @@ def warnings(looked: Looked) -> list[WarningInfo]:
     return found
 
 
-def render_notes(looked: Looked, travelling: Iterable[str]) -> list[WarningInfo]:
-    """E06-REQ-11.10: a `video.json` travels, and its render is not in the cloud."""
-    manifests = set(travelling)
+def left_behind(looked: Looked) -> list[WarningInfo]:
+    """What `push` has here and does not upload, whatever else it does (E06-REQ-11.8)."""
+    kept = [d.path for d in _cleaned(looked) if d.local is not None]
+    if not kept:
+        return []
     return [
-        _render_note(d.path)
-        for d in looked.comparison.differences
-        if d.change is Change.CLOUD_CLEANED
-        and "/".join((*d.path.split("/")[:2], "video.json")) in manifests
+        WarningInfo(
+            "CLOUD_CLEANED_NOT_PUSHED",
+            f"Hay {len(kept)} archivos que no se suben porque constan quitados de la nube con una "
+            f"limpieza ({_first(kept)}): se quedan aquí.",
+        )
     ]
 
 
-def _render_note(path: str) -> WarningInfo:
-    return WarningInfo(
-        "RENDER_NOT_IN_CLOUD",
-        f"«{printable(shown_path(path))}» no está en la nube: se quitó con una limpieza. "
-        "El `video.json` que lo nombra viaja igual.",
-    )
+def render_notes(
+    looked: Looked, planned: Iterable[str], travelling: Iterable[str]
+) -> list[WarningInfo]:
+    """E06-REQ-11.10: a `video.json` is in the order, and its render is not in the cloud.
+    Only of one that does travel is it said that it travels."""
+    manifests, moving = set(planned), set(travelling)
+    notes = []
+    for difference in _cleaned(looked):
+        manifest = "/".join((*difference.path.split("/")[:2], "video.json"))
+        if manifest not in manifests:
+            continue
+        text = (
+            f"«{printable(shown_path(difference.path))}» no está en la nube: se quitó con una "
+            "limpieza."
+        )
+        if manifest in moving:
+            text += " El `video.json` que lo nombra viaja igual."
+        notes.append(WarningInfo("RENDER_NOT_IN_CLOUD", text))
+    return notes
+
+
+def _cleaned(looked: Looked) -> list[Difference]:
+    return [d for d in looked.comparison.differences if d.change is Change.CLOUD_CLEANED]
+
+
+def _first(paths: list[str]) -> str:
+    """The first of them, as they can be said back; the count is told apart."""
+    names = ", ".join(printable(shown_path(path)) for path in sorted(paths)[:5])
+    return names + (", …" if len(paths) > 5 else "")
 
 
 def _totals(differences: tuple[Difference, ...]) -> dict[str, dict[str, int]]:

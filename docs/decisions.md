@@ -2003,15 +2003,31 @@ Consecuencias para la parte B:
 
 - 2026-12-28 — Historia 6.6, parte B, paso 2: entender las marcas sin quitar nada (**pendiente de que el arquitecto
   confirme** lo añadido a contracts-outline.md). Lo que la historia no decía:
-  - La marca no añade campos al evento: `subject_id` es la ruta, `from` el vídeo y `to` la huella. `event.schema.json`
-    no cambia. Ninguna orden la escribe todavía.
+  - `subject_id` es la ruta, `from` el vídeo y `to` la huella. El evento tiene además `remote`, opcional (ver abajo).
+    Ninguna orden escribe la marca todavía.
   - Solo se marcan vídeos de `videos/<vídeo>/renders/`: una línea de `events/` no puede retener un manifiesto, un
     registro ni un original. Una línea incompleta o mal formada no marca nada.
   - «El último» es el de `at` más reciente y, a igualdad, el `event_id` mayor. Con relojes desajustados entre máquinas
     puede ganar el que no era.
   - `status`, `push`, `pull`, `resolve` y `cleanup` leen los `events/` de los dos lados. De la nube solo se lee el
-    registro que aquí falta o es distinto; si no se puede leer, la orden falla. Un registro excluido (con forma de
-    clave o copia de conflicto) no se lee.
+    registro que aquí falta o es distinto y del que la copia de aquí no es una continuación; si no se puede leer, la
+    orden falla. Un registro excluido (con forma de clave o copia de conflicto) no se lee. Uno de más de 64 MiB hace
+    fallar la orden: cortarlo podría perder la marca o su anulación.
   - `cleanup` da `cloud_cleaned` al vídeo del que ya no queda nada en la nube. Si quedan archivos (una limpieza
     cortada), lo recomienda con esos; el publicado que ya se quitó sigue valiendo como prueba.
   - El aviso de E06-REQ-11.10 es `RENDER_NOT_IN_CLOUD`, y sale cuando el `video.json` del vídeo va en el plan.
+- 2026-12-28 — Historia 6.6, parte B, paso 2, tras la revisión independiente.
+  - **Decisión de la PO:** la marca vale solo para el remoto donde se limpió. El evento lleva `remote`, el valor de
+    `sync.remote` del proyecto, que es el que AD-12 usa para ignorar la base al cambiar de remoto. Una marca de otro
+    remoto, o sin él, no cuenta. `event.schema.json` gana el campo opcional `remote`; `schema_version` no sube (AD-8).
+    El texto se compara tal cual: escribir el mismo sitio de otra forma deja de contar la marca y el archivo se vuelve
+    a subir, que no pierde nada.
+  - `push` avisa con `CLOUD_CLEANED_NOT_PUSHED` siempre que deja aquí un archivo marcado.
+  - **Límite aceptado:** quien pueda escribir en la carpeta de Drive y conozca la huella exacta de un render que nunca
+    se subió (y la ruta y el remoto) puede poner en `events/` de la nube una línea falsa que haga que no se suba. El
+    render se queda en local, sale en `not_pushed` y con aviso. Es el mismo riesgo ya aceptado con
+    `SYNC_PERMISSIONS_CHANGE`.
+  - **Pendiente, sin construir:** una máquina atrasada hace un `rclone cat` por cada registro que le falta en cada
+    orden que mira, hasta que lo baja.
+  - **Pendiente para los pasos siguientes:** cada evento nuevo de una ruta debe llevar un `at` posterior al último de
+    esa ruta, también si el reloj de la máquina va atrasado; si no, puede no ganar.

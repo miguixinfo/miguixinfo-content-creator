@@ -1,10 +1,15 @@
-"""INV-12: no order that copies takes a file away, also with marks of a cleanup."""
+"""INV-12: no order that copies takes a file away, also with marks of a cleanup.
+
+And what a mark that stands holds back stays out of the cloud after a `push`.
+"""
 
 import hashlib
 import json
 import random
+from collections.abc import Mapping
 from contextlib import nullcontext
 from pathlib import Path
+from typing import Any
 
 from mcc.shared.api import CommandError
 from mcc.storage.adapters.outbound.local_tree import LocalTree
@@ -28,6 +33,33 @@ def digest(file: Path) -> str:
     return hashlib.sha256(file.read_bytes() if file.is_file() else b"").hexdigest()
 
 
+def put(root: Path, path: str, content: bytes) -> None:
+    (root / path).parent.mkdir(parents=True, exist_ok=True)
+    (root / path).write_bytes(content)
+
+
+def standing(*roots: Path) -> dict[str, str]:
+    """The hash of each path whose last event, of the logs that are seen, is a cleanup."""
+    last: dict[str, dict[str, Any]] = {}
+    for root in roots:
+        for log in root.glob("events/*.jsonl"):
+            for line in log.read_text("utf-8").splitlines():
+                event = json.loads(line)
+                if event["at"] > last.get(event["subject_id"], {"at": ""})["at"]:
+                    last[event["subject_id"]] = event
+    return {p: e["to"] for p, e in last.items() if e["type"] == "sync.cloud_cleaned"}
+
+
+def settle(here: Path, there: Path, paths: list[str]) -> None:
+    """What a person does with a conflict: this side takes the version of the cloud, and what
+    the cloud lacks is forgotten by the base, as something new."""
+    for path in paths:
+        if (there / path).is_file():
+            put(here, path, (there / path).read_bytes())
+    base = here.parents[1] / ".mcc" / "sync" / f"{UNIT}.json"
+    base.unlink(missing_ok=True)
+
+
 def test_no_copy_order_takes_a_file_away(tmp_path: Path) -> None:
     rng = random.Random(20261228)
     cloud_root, stores = tmp_path / "cloud", [tmp_path / "one", tmp_path / "two"]
@@ -36,21 +68,17 @@ def test_no_copy_order_takes_a_file_away(tmp_path: Path) -> None:
         folder.mkdir(parents=True)
     cloud = FolderCloud(cloud_root)
     there = cloud_root / "projects" / UNIT
-    orders, seen_cleaned, events = 0, 0, 0
+    orders, copied_with_marks, held, events = 0, 0, 0, 0
     hooks = Hooks(lambda path: nullcontext(), lambda p, c: c, lambda: None, lambda placed: ())
-
-    def put(root: Path, path: str, content: bytes) -> None:
-        (root / path).parent.mkdir(parents=True, exist_ok=True)
-        (root / path).write_bytes(content)
 
     while orders < STEPS:
         number = rng.randrange(2)
         here, store = projects[number], stores[number]
-        change = rng.randrange(6)
+        change = rng.randrange(5)
         path = rng.choice(PATHS)
         if change == 0:
             put(here, path, rng.choice(CONTENTS))
-        elif change == 1:
+        elif change in (1, 2):
             # The cleanup that no order does yet: a mark, and the file leaves the cloud.
             events += 1
             line = {
@@ -60,20 +88,32 @@ def test_no_copy_order_takes_a_file_away(tmp_path: Path) -> None:
                 "subject_id": path,
                 "from": "vid_01",
                 "to": digest(here / path),
+                "remote": REMOTE,
             }
             log = here / "events" / f"20261220-host{number}.jsonl"
             log.parent.mkdir(exist_ok=True)
             with log.open("a") as handle:
                 handle.write(json.dumps(line) + "\n")
             (there / path).unlink(missing_ok=True)
-        elif change == 2:
+        elif change == 3:
             (here / path).unlink(missing_ok=True)
 
         before = files(there), files(here)
         parts = project_parts(UNIT)
         run_id = f"20261220T000000Z-{orders}"
+        pushing = rng.random() < 0.5
+        marks = standing(here, there)
+        # Out of the cloud, and here with what was taken out: `push` leaves it there.
+        out = [
+            p
+            for p, sha256 in marks.items()
+            if p in RENDERS and not (there / p).exists() and digest(here / p) == sha256
+        ]
+        out = [p for p in out if (here / p).is_file()]
+        conflicts: list[str] = []
+        data: Mapping[str, Any] | None
         try:
-            if rng.random() < 0.5:
+            if pushing:
                 result = push(
                     Order(UNIT, parts, REMOTE, False, True, True, run_id),
                     cloud,
@@ -88,16 +128,26 @@ def test_no_copy_order_takes_a_file_away(tmp_path: Path) -> None:
                     hooks,
                 )
             data = result.data
-            assert data is not None
-            seen_cleaned += any(
+        except CommandError as error:
+            # A conflict is an answer too; nothing may be gone after it either.
+            data = error.data
+            if error.code == "SYNC_CONFLICT":
+                assert data is not None
+                conflicts = [item["path"] for item in data["conflicts"]]
+        orders += 1
+        assert before[0] <= files(there)
+        assert before[1] <= files(here)
+        if pushing:
+            held += len(out)
+            assert not [p for p in out if (there / p).exists()]
+        if data is not None:
+            marked = any(
                 item["change"] == "cloud_cleaned"
                 for key in ("not_pushed", "not_pulled")
                 for item in data.get(key, ())
             )
-        except CommandError:
-            # A conflict is an answer too; nothing may be gone after it either.
-            pass
-        orders += 1
-        assert before[0] <= files(there)
-        assert before[1] <= files(here)
-    assert seen_cleaned > 20
+            copied_with_marks += marked and bool(data.get("uploaded") or data.get("downloaded"))
+        if conflicts:
+            settle(here, there, conflicts)
+    assert copied_with_marks >= 150, copied_with_marks
+    assert held >= 100, held

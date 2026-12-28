@@ -28,3 +28,5 @@ class Event:
     reason: str | None = None
     # Where the decision came from, for a change of permissions.
     source: str | None = None
+    # The cloud folder that the event speaks of, for the marks of a cleanup.
+    remote: str | None = None

@@ -49,10 +49,12 @@ def _line(event: Event) -> bytes:
             "request_id": event.request_id,
             "reason": event.reason,
             "source": event.source,
+            "remote": event.remote,
         }
     )
-    # Only the lines about permissions carry a source.
-    document = model.model_dump(by_alias=True, exclude={"source"} if event.source is None else None)
+    # Only the lines about permissions carry a source, and only the marks a remote.
+    absent = {name for name in ("source", "remote") if getattr(event, name) is None}
+    document = model.model_dump(by_alias=True, exclude=absent)
     return (json.dumps(document, ensure_ascii=False) + "\n").encode("utf-8")
 
 
