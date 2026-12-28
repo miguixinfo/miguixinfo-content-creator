@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import uuid
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -127,6 +128,15 @@ def test_an_approved_quote_permits_it_once(machine: Machine, repo: Path) -> None
     failed(machine, 6, "BUDGET_REQUIRED", *allow("--execute"))
 
     assert len(permits(machine)) == 1
+
+
+def test_an_order_whose_id_begins_like_a_meta_token_is_answered_as_any_other(
+    machine: Machine, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The id of each order is random hexadecimal: one in 4096 begins with «eaa».
+    monkeypatch.setattr(uuid, "uuid4", lambda: uuid.UUID("eaa" + "0" * 9 + "4000" + "8" + "0" * 15))
+
+    failed(machine, 6, "BUDGET_REQUIRED", *allow("--execute"))
 
 
 def test_a_paused_project_is_not_permitted(machine: Machine, repo: Path) -> None:

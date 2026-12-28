@@ -31,7 +31,9 @@ _SECRET: Final = re.compile(
     r"|(?-i:\bGOCSPX-)[A-Za-z0-9_-]{16,}|(?-i:\bya29\.)[A-Za-z0-9_-]{16,}"
     r"|(?-i:\bSG\.)[A-Za-z0-9_-]{16,}"
     r"|(?-i:\bAKIA[0-9A-Z]{16}\b)|\bAIza[A-Za-z0-9_-]{16,}"
-    r"|\bEAA[A-Za-z0-9]{16,}|(?-i:\bIG)[A-Za-z0-9_-]{32,}"
+    # Meta writes `EAA` in capitals: in lowercase it is how one in 4096 of the hexadecimal
+    # identifiers of `mcc` begins.
+    r"|(?-i:\bEAA)[A-Za-z0-9]{16,}|(?-i:\bIG)[A-Za-z0-9_-]{32,}"
     # An application token is written `id|secret`.
     r"|\b\d{5,}\|[A-Za-z0-9_-]{16,}"
     r"|\beyJ[A-Za-z0-9_-]{8,300}\.eyJ"
