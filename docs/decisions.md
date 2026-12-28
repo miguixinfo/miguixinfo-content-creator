@@ -742,6 +742,26 @@ posteriores están en
   - **Límite conocido, para el arquitecto:** quien pueda editar a la vez `job.json` y los eventos (o el libro) del
     proyecto todavía puede hacer cerrar con el coste de otro trabajo de la cuenta del proveedor.
 
+- 2026-12-28 — Bug 9: un número de trabajo que parece una clave (**pendiente de confirmar por la PO y el
+  arquitecto**).
+  - Tras un 2xx, del número solo se valida la forma y se guarda entero en `job.json`: es un identificador del proveedor,
+    no una credencial, y sin él no se puede retomar lo pagado. Antes se perdía (unas 3 a 5 de cada 10.000 veces, según
+    su formato).
+  - Toda salida lo oculta (`[oculto]`, aviso `REMOTE_ID_HIDDEN`). `httpx` deja de registrar direcciones en INFO, que
+    llevaban el número de cada consulta.
+  - **INV-2 y `sync`.** `job.json` queda en el almacén con un valor que el detector toma por clave. `sync` no cambia:
+    ese archivo no viaja (`SYNC_FILE_WITHHELD`) y lo demás sí. En otra máquina no se puede retomar ese trabajo; el
+    libro viaja y repetir la orden da `ALREADY_EXISTS`, sin pagar. Descartado: eximirlo del detector (relaja un
+    control) y guardar el número en `MCC_STATE_DIR` (parte el trabajo en dos sitios).
+  - `job.json` se puede editar: un número así solo se envía si su huella es la de `generation.submitted`. Si ese evento
+    no se pudo escribir, no se envía (`MANIFEST_INVALID`); el número sigue en `job.json`.
+  - **Para la PO:** si `job.json` no se puede escribir (E09-REQ-08.10), el error da el número entero aunque parezca una
+    clave: es la única copia.
+  - Un número que contiene la credencial enviada no se guarda (`GENERATION_UNKNOWN`). Con la credencial puesta por el
+    proxy no se puede comprobar.
+  - El libro admite sin detector el `request_id` que genera el propio programa (`job_id`, o el identificador de 32
+    cifras hexadecimales de la orden); cualquier otro, y todo `subject_id`, lo siguen pasando.
+
 ## Resultados de spikes
 
 Cada spike añade aquí su fecha, lo que se probó, el resultado y la decisión que sale de él.

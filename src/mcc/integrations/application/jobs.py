@@ -41,7 +41,7 @@ from mcc.integrations.application.generation import (
     require_wait,
 )
 from mcc.integrations.domain import spend
-from mcc.integrations.domain.credentials import Credential
+from mcc.integrations.domain.credentials import Credential, Secret
 from mcc.integrations.domain.generation import Answer, OutboundRequest, Progress
 from mcc.integrations.domain.jobs import (
     FINAL,
@@ -50,6 +50,7 @@ from mcc.integrations.domain.jobs import (
     REFUSED,
     Job,
     JobStatus,
+    hides_number,
     is_job_id,
     is_remote_id,
     number_mark,
@@ -77,6 +78,7 @@ from mcc.workspace.api import ProjectChange, TextStore
 
 JOB_RUNNING: Final = "JOB_RUNNING"
 JOB_UNREADABLE: Final = "JOB_UNREADABLE"
+REMOTE_ID_HIDDEN: Final = "REMOTE_ID_HIDDEN"
 SPEND_NOT_SETTLED: Final = "SPEND_NOT_SETTLED"
 JOB_FILE: Final = "job.json"
 # Longer than a whole exchange with the provider.
@@ -176,7 +178,7 @@ class Jobs:
         except Exception:
             hold = None
             money = (
-                f"El proveedor la ha aceptado (número {job.remote_id}) y puede estar cobrada; "
+                f"El proveedor la ha aceptado (número {_said_number(job)}) y puede estar cobrada; "
                 "el gasto queda sin confirmar porque el libro no se puede leer."
             )
             unread = WarningInfo(
@@ -239,6 +241,7 @@ class Jobs:
             age = _age(job.created_at, self.now())
             order = _resume_order(project_id, job) if _pending(job, hold) else None
             view = _view(job, hold)
+            warnings += [_hidden(job)] if hides_number(job.remote_id) else []
             items.append(view | {"age_s": age, "resume": order})
             line = f"{job.job_id}: {view['status']}"
             line += "" if age is None else f", hace {_ago(age)}"
@@ -295,7 +298,7 @@ class Jobs:
                 "El coste estimado pasa del `--max-cost` dado: no se pide.",
                 "Sube el tope o cambia la petición.",
             )
-        message = self._build(prepared)
+        message, credential = self._build(prepared)
         job, stored = self._prepare(store, project, prepared, same, holds)
         amount = prepared.amount
         assert amount is not None
@@ -324,9 +327,11 @@ class Jobs:
         except CommandError as error:
             # The gate did not let it go: nothing was sent.
             self._rejected(order, grant, store, job, stored, error, None)
-        return self._answered(order, prepared.generator, grant, store, job, stored, answer)
+        return self._answered(
+            order, prepared.generator, credential, grant, store, job, stored, answer
+        )
 
-    def _build(self, prepared: Prepared) -> OutboundRequest:
+    def _build(self, prepared: Prepared) -> tuple[OutboundRequest, Credential]:
         """Before anything is written: without a credential or a request nothing is held."""
         declared = prepared.declaration.declared["credentials"]
         if not declared:
@@ -340,7 +345,7 @@ class Jobs:
             assert isinstance(message, OutboundRequest)
         except Exception:
             raise not_runnable("su adaptador no sabe armar la petición") from None
-        return message
+        return message, credential
 
     def _prepare(
         self,
@@ -396,6 +401,7 @@ class Jobs:
         self,
         order: PlanOrder,
         generator: MediaGenerator,
+        credential: Credential,
         grant: BudgetGrant,
         store: TextStore,
         job: Job,
@@ -419,7 +425,7 @@ class Jobs:
                 remote_id = generator.submitted(answer)
             except Exception:
                 remote_id = None
-        if remote_id is None or not is_remote_id(remote_id):
+        if remote_id is None or not is_remote_id(remote_id) or _echoes(credential, remote_id):
             self._lost(order, store, job, stored, status=status)
         accepted = replace(job, status=JobStatus.SUBMITTED, remote_id=remote_id)
         try:
@@ -512,6 +518,7 @@ class Jobs:
         changed: bool,
     ) -> CommandResult:
         """Free queries until the job ends or the wait runs out (E09-REQ-08.9)."""
+        self._require_noted(project, job)
         declaration = self.planner.declaration(job.integration)
         generator = self.planner.load(declaration)
         declared = declaration.declared
@@ -545,6 +552,22 @@ class Jobs:
         hold = self._hold(project, job)
         text = f"El trabajo {job.job_id} {said}. {_money(job, hold)} Retómalo con `{order}`."
         return _result(job, hold, changed, text, warnings, executed=True, resume=order)
+
+    def _require_noted(self, project: str, job: Job) -> None:
+        """One that looks like a key is only sent back if it is the one noted at acceptance:
+        `job.json` can be edited, and a key put in its place would travel in the query."""
+        assert job.remote_id is not None
+        if not hides_number(job.remote_id):
+            return
+        noted = set(self.sources(project, "generation.submitted", job.job_id))
+        if noted != {number_mark(job.remote_id)}:
+            raise CommandError(
+                MANIFEST_INVALID,
+                f"El número del trabajo «{job.job_id}» parece una clave y el historial no "
+                "confirma que sea el que dio el proveedor: no se envía.",
+                "Revísalo a mano; lo gastado está en el libro de gasto.",
+                details={"job_id": job.job_id},
+            )
 
     def _poll(
         self,
@@ -615,6 +638,7 @@ class Jobs:
         hold = self._hold(project, done)
         changed = changed or closed
         if done.status == JobStatus.FAILED:
+            warnings += [_hidden(done)] if hides_number(done.remote_id) else []
             said = [_money(done, hold), *(w.message for w in warnings), "No se repite sola."]
             raise CommandError(
                 GENERATION_FAILED,
@@ -798,9 +822,32 @@ def _result(
     resume: str | None = None,
 ) -> CommandResult:
     data: dict[str, Any] = {"changed": changed, "job": _view(job, hold)}
+    if hides_number(job.remote_id) and _hidden(job) not in warnings:
+        warnings = [*warnings, _hidden(job)]
     if resume is not None:
         data["resume"] = resume
     return CommandResult(data=data, text=text, warnings=tuple(warnings), executed=executed)
+
+
+def _said_number(job: Job) -> str | None:
+    return None if job.remote_id is None else shown(job.remote_id)
+
+
+def _hidden(job: Job) -> WarningInfo:
+    return WarningInfo(
+        REMOTE_ID_HIDDEN,
+        f"El número del proveedor del trabajo {job.job_id} parece una clave y no se muestra. "
+        "Está entero en su `job.json`, que por eso no se sincroniza: consérvalo y sigue el "
+        "trabajo en esta máquina.",
+    )
+
+
+def _echoes(credential: Credential, remote_id: str) -> bool:
+    """A provider that gives back the key it was sent gives no number to keep (INV-2)."""
+    if not isinstance(credential, Secret):
+        return False
+    value = credential.reveal()
+    return bool(value) and value in remote_id
 
 
 def _path(job_id: str) -> str:
@@ -855,7 +902,7 @@ def _view(job: Job, hold: Hold | None) -> dict[str, Any]:
     # An edited file never makes a key be printed.
     for name in ("integration", "capability", "model", "unit", "host_id"):
         document[name] = shown_found(document[name])
-    for name in ("reservation_id", "created_at", "updated_at"):
+    for name in ("reservation_id", "remote_id", "created_at", "updated_at"):
         document[name] = None if document[name] is None else shown(document[name])
     document["spend"] = {
         "state": "none" if job.status == JobStatus.PREPARED else "unconfirmed",
