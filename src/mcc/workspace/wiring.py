@@ -158,6 +158,19 @@ def cache_folder() -> str:
     return check_work_dirs(workspace.settings({}), workspace.inspector)["cache_dir"]
 
 
+def state_folder() -> str:
+    """`MCC_STATE_DIR`, checked, for what a program of another folder reads there: so it
+    must be an absolute path."""
+    workspace = _workspace()
+    settings = workspace.settings({})
+    folder = check_work_dirs(settings, workspace.inspector)["state_dir"]
+    value = settings["state_dir"].value
+    assert value is not None  # it has a default
+    if not Path(value).expanduser().is_absolute():
+        raise work_dir_not_usable(settings["state_dir"])
+    return folder
+
+
 def video_sheet(project_id: str, video_id: str) -> VideoSheet:
     return _videos().sheet(project_id, video_id)
 

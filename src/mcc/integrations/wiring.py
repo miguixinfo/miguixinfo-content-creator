@@ -17,8 +17,9 @@ from mcc.integrations.adapters.outbound.generators import load_generator, read_p
 from mcc.integrations.adapters.outbound.job_file import job_bytes, job_schema, read_job
 from mcc.integrations.adapters.outbound.keychain import read_keychain
 from mcc.integrations.adapters.outbound.ledger import project_ledger, spend_schema
-from mcc.integrations.adapters.outbound.mcp_review import McpReview, guard_schema
+from mcc.integrations.adapters.outbound.mcp_review import McpReview, guard_schema, paid_guard
 from mcc.integrations.adapters.outbound.paid_http import SendFailed, query, send
+from mcc.integrations.adapters.outbound.permit_files import PermitFiles
 from mcc.integrations.adapters.outbound.prober import HttpProber
 from mcc.integrations.adapters.outbound.review import IntegrationReview
 from mcc.integrations.application.credentials import CredentialResolver
@@ -26,10 +27,18 @@ from mcc.integrations.application.diagnosis import HostProber, diagnose_integrat
 from mcc.integrations.application.gate import BudgetGrant, Gate
 from mcc.integrations.application.generation import Planner, PlanOrder
 from mcc.integrations.application.jobs import JobCodec, Jobs, Refused
+from mcc.integrations.application.permits import (
+    McpPermits,
+    PaidMcp,
+    PermitOrder,
+    invalid,
+    not_found,
+)
 from mcc.integrations.application.registry import list_integrations
 from mcc.integrations.application.validation import validate_integrations
 from mcc.integrations.domain import spend
 from mcc.integrations.domain.credentials import Credential
+from mcc.integrations.domain.declaration import Declaration
 from mcc.integrations.domain.generation import Answer, OutboundRequest
 from mcc.shared.api import Actor, CommandResult, SchemaDocument, WarningInfo
 from mcc.workspace.api import (
@@ -39,6 +48,7 @@ from mcc.workspace.api import (
     generated_folder,
     host_role,
     note_change,
+    state_folder,
     store_lock,
 )
 
@@ -201,7 +211,29 @@ def integration_commands(repository: Callable[[], Path]) -> typer.Typer:
     def list_jobs(project_id: str) -> CommandResult:
         return jobs().jobs(project_id)
 
-    return integrations_app(list_all, validate, generate, resume, list_jobs)
+    def allow_mcp(order: PermitOrder) -> CommandResult:
+        root = repository()
+        folders = IntegrationFolders(root, configured_store)
+
+        def declaration(integration_id: str) -> Declaration:
+            found = folders.find(integration_id)
+            if found is None:
+                raise not_found(integration_id)
+            if not isinstance(found, Declaration):
+                raise invalid(integration_id, found.reason)
+            return found
+
+        def paid_mcp(found: Declaration) -> PaidMcp:
+            guard = paid_guard(root, found.declared)
+            if isinstance(guard, str):
+                raise invalid(str(found.declared["id"]), guard)
+            assert guard.unit is not None  # a paid one that agrees with its declaration
+            return PaidMcp(guard.unit, tuple(guard.free_tools))
+
+        permits = McpPermits(declaration, paid_mcp, _gate(), PermitFiles(state_folder), _now)
+        return permits.allow(order)
+
+    return integrations_app(list_all, validate, generate, resume, list_jobs, allow_mcp)
 
 
 def _prober() -> HostProber:

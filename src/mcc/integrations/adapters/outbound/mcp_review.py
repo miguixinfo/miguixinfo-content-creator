@@ -220,6 +220,21 @@ def _disagreements(guard: GuardModel, declared: Any) -> Iterator[tuple[str, str]
         yield "mcp_url", "su sitio no está en `domains` de integration.yaml"
 
 
+def paid_guard(repository: Path, declared: Any) -> GuardModel | str:
+    """The `guard.json` of a paid service, or why it cannot serve to permit a call."""
+    if declared["cost"]["kind"] != "metered":
+        return "es gratuito y no necesita permiso"
+    file = repository / FOLDER / str(declared["id"]) / GUARD_FILE
+    if not file.is_symlink() and not file.exists():
+        return "le falta `guard.json`"
+    guard, _ = _guard(file)
+    if guard is None or list(_disagreements(guard, declared)):
+        return "su `guard.json` no es válido"
+    if not guard.mcp_servers:
+        return "su `guard.json` no dice con qué nombre se conoce su MCP"
+    return guard
+
+
 def guard_schema() -> SchemaDocument:
     schema = {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
