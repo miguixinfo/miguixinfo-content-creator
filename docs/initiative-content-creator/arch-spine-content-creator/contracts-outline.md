@@ -79,12 +79,12 @@ Progreso en stderr: `{"type":"progress","stage":"render","pct":42,"request_id":"
 | Grupo | Órdenes | Épica |
 |---|---|---|
 | Sistema | `doctor`, `status`, `config show`, `schema export`, `index rebuild` | E01, E02 |
-| Proyecto | `project create, list, show, validate, add-account, authorize [--revoke], set-budget, set-sync, pause, resume, archive`; `account create, show` | E02, E05 |
+| Proyecto | `project create, list, show, validate, add-account, authorize [--revoke], set-budget, set-sync, set-cleanup, pause, resume, archive`; `account create, show` | E02, E05 |
 | Vídeo | `video create, list, show, transition, set-hypothesis, add-fact, approve, reject, archive`; `asset resolve` | E02 |
 | Cerebro | `brain context, index, compare, grade, new` | E03 |
 | Estudio | `script validate`; `voice take, review`; `video compose, frames, render, trim`; `budget status, approve` | E04 |
 | Publicación | `publish draft, schedule, unschedule, preflight, reconcile`; `queue list, tick`; `metrics collect` | E05 |
-| Nube | `sync status, push, pull, resolve` | E06 |
+| Nube | `sync status, push, pull, resolve, cleanup` | E06 |
 | Material real | `media ingest, probe, telemetry, proxies, analyze, sheets`; `edl validate, render, frames, export` | E07 |
 | Tendencias | `trends collect, list` | E08 |
 | Extensión | `integrations list, validate`; `skills lint` | E01 (lint), E09 |
@@ -775,6 +775,23 @@ lado quedó a medias. `AUTHORIZATION_REQUIRED` si permite más o acerca una publ
 `USAGE_ERROR` (2), `PATH_OUTSIDE_PROJECT` y `SYNC_SECRET_FOUND` (3), `RESOLVE_REFUSED`, `REVISION_CONFLICT`,
 `SYNC_REMOTE_ABSENT` y `WRITE_LOCKED` (5), `AUTHORIZATION_REQUIRED` (6) y los de la nube (8). Evento:
 `sync.conflict_resolved`.
+
+`mcc project set-cleanup <proyecto> --after-days <n>` (1 o más; otra cosa es `MANIFEST_INVALID`, 3) escribe
+`sync.cleanup_after_days` en `project.yaml`, opcional y 14 si falta; `set-sync` lo conserva. Evento:
+`project.cleanup_changed`.
+
+`mcc sync cleanup --project <proyecto> [--limit <n>] [--cursor <c>]` recomienda qué vídeos publicados quitar de la
+nube y no escribe nada. `data`: `configured`, `after_days`, `summary` (`videos` y `bytes`, de todos los
+recomendados), `recommended[]` (`video_id`, `title`, `accounts`, `published_at`, `files[]` con `path` y `size_bytes`,
+`bytes`, `reason`), `not_recommended[]` (`video_id`, `title`, `accounts`, `published_at`, `reasons[]`) y
+`next_cursor`. La página (`--limit`, 200 por defecto) recorre primero los recomendados y después el resto. Los
+`reasons` son `not_published`, `too_recent`, `no_date`, `not_identical`, `cloud_only`, `pending_sync`, `conflict`,
+`project_conflict`, `newer_render`, `not_approved`, `no_evidence` y `cloud_duplicate`. Sin remoto,
+`configured: false` y listas vacías. Los fallos son los de `status`. `next_cursor` es una posición en la lista de esa
+ejecución: si algo cambia entre dos páginas, se desplaza, así que un plan de limpieza no se arma juntando páginas.
+`files[]` solo lleva renders registrados en `video.json` y su `vNNN-proxy.mp4`. Un `video.json` que no se puede leer
+sale solo en `warnings`; una publicación que no se puede leer, además, deja su vídeo en `not_recommended` con
+`no_evidence`. Una carpeta de vídeo que solo está en la nube avisa con `VIDEO_ONLY_IN_CLOUD`.
 
 El remoto por proyecto es `<remote>/projects/<project_id>`. Las carpetas `accounts/` y `shared/` se sincronizan como
 una unidad propia con el identificador reservado `_common`. Las versiones reemplazadas van a

@@ -1715,6 +1715,34 @@ con vídeo dentro, y cómo se ve el blanco a 203 nits en la pantalla del Mac.
   - No hay transacción entre archivos: un fallo a medias sale distinto de 0 con `data.resolved` y queda anotado. Sin
     comprobar contra un rclone real, como el resto de la historia 6.3.
 
+- 2026-12-27 — Historia 6.6, parte A: `mcc sync cleanup` (**pendiente de que el arquitecto confirme** lo añadido a
+  contracts-outline.md). Lo que la historia no decía:
+  - Se listan los vídeos con alguna publicación `published` o `measured`, o con un archivo en `publications/` que no es
+    válido o es de otro vídeo o cuenta: ese vídeo da `no_evidence`. Uno solo con borradores no aparece.
+  - Los archivos de vídeo de `renders/` son los `.mp4`, `.mov`, `.m4v`, `.webm` y `.mkv` directamente en esa carpeta.
+    Solo entran en `files[]` los renders registrados en `video.json` y el `vNNN-proxy.mp4` de una versión registrada.
+    Cualquier otro, en cualquiera de los dos lados, deja el vídeo sin recomendar: `newer_render` si se llama `vNNN` con
+    un número mayor que el de todos los registrados, y `pending_sync` en los demás casos.
+  - Lo que se juzga es lo que se comparó: la huella de `project.yaml`, `video.json` y cada publicación leídos ha de ser
+    la de los dos lados (`project_conflict` el primero, `pending_sync` los otros). En `publications/` no puede haber
+    ningún archivo que no se haya leído (`no_evidence`). Un archivo excluido dentro de la carpeta del vídeo (también un
+    oculto como `.DS_Store`) es `pending_sync`; si su ruta sale oculta por tener forma de clave, lo es en todos.
+  - Una publicación que no se puede leer, un `post_id` vacío y un `id` repetido en dos carpetas son `no_evidence`. Una
+    carpeta de vídeo que solo está en la nube avisa con `VIDEO_ONLY_IN_CLOUD`. Un título o una cuenta con forma de clave
+    salen como `[oculto]`.
+  - **PO, más estricto que la historia (E06-REQ-10.9):** si `project.yaml` difiere de cualquier forma entre los dos
+    lados (por subir, por bajar o en conflicto), no se recomienda ningún vídeo (`project_conflict`): el plazo o los
+    permisos de la nube podrían ser otros.
+  - **PO (E06-REQ-10.12):** un final registrado y sin publicar con `version` mayor que la de algún final publicado, no
+    solo la del último, es `newer_render`.
+  - `next_cursor` es una posición en la lista calculada en esa ejecución, no una foto: **la parte B no debe armar su
+    plan juntando páginas**, sino a partir de una sola comprobación de los vídeos que confirme Miguel.
+  - Un render que solo está aquí, o una nota borrada en un lado, es `pending_sync`. `project_conflict` incluye lo que
+    `pull` rechazaría en `events/` y `spend/` (copia de conflicto, registro propio o mal nombrado).
+  - Con `time_unknown`, el día acaba en la zona escrita en `published_at`.
+  - Un `video.json` que no se puede leer no detiene la orden: queda fuera de las dos listas y sale en `warnings`.
+  - `set-cleanup` se rechaza en un proyecto archivado, como `set-sync` al conectar; admite `--dry-run` y `--actor`.
+
 ### SP-5 — rclone con cliente propio y Google Drive (2026-12-25)
 
 **Falta solo la lectura del día 8.** Medido contra el Drive real, con archivos sintéticos en `mcc-spike-sp5`, desde una sesión

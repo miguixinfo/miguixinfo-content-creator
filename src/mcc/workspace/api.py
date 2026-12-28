@@ -19,6 +19,12 @@ from mcc.workspace.application.projects import Written, sync_warnings
 from mcc.workspace.application.send_permission import RenderControl
 from mcc.workspace.application.status import ProjectChange, SendStatus
 from mcc.workspace.application.turns import LineFile, ProjectTurn
+from mcc.workspace.application.video_records import (
+    RecordedPublication,
+    RecordedRender,
+    VideoRecord,
+    VideoRecords,
+)
 from mcc.workspace.application.videos import StoredPublication, StoredPublications
 from mcc.workspace.domain.approval import (
     ApprovalRefusal,
@@ -84,6 +90,7 @@ from mcc.workspace.wiring import (
     transition_video,
     video_approval,
     video_folder,
+    video_records,
     video_sheet,
     write_yaml,
 )
@@ -109,6 +116,8 @@ __all__ = [
     "ProjectVideos",
     "Proofs",
     "PublishingApproval",
+    "RecordedPublication",
+    "RecordedRender",
     "Refusal",
     "RenderControl",
     "RenderKind",
@@ -121,6 +130,8 @@ __all__ = [
     "SyncSettings",
     "TextStore",
     "VideoApproval",
+    "VideoRecord",
+    "VideoRecords",
     "VideoSheet",
     "VideoStatus",
     "Written",
@@ -170,6 +181,7 @@ __all__ = [
     "transition_video",
     "video_approval",
     "video_folder",
+    "video_records",
     "video_sheet",
     "write_yaml",
 ]
