@@ -16,6 +16,7 @@ import pytest
 from mcc.workspace.adapters.outbound.index import SqliteIndex
 from mcc.workspace.adapters.outbound.locks import FileLocks
 from mcc.workspace.adapters.outbound.manifests import ManifestFolder
+from mcc.workspace.domain.index import INDEX_VERSION
 from tests.integration import test_video as videos
 
 Machine = videos.Machine
@@ -71,6 +72,70 @@ def two(machine: Machine) -> Machine:
     publish(machine, "d", "cuenta-uno", "dos")
     age(machine.store)
     return machine
+
+
+def render(version: int, kind: str = "final", duration_s: float = 12.5) -> dict[str, Any]:
+    return {
+        "render_id": f"rnd_{version:026d}",
+        "kind": kind,
+        "version": version,
+        "path": f"renders/v{version:03d}.mp4",
+        "sha256": str(version) * 64,
+        "duration_s": duration_s,
+    }
+
+
+def summary_of(entry: dict[str, Any]) -> dict[str, Any]:
+    return {key: entry[key] for key in ("render_id", "kind", "version", "duration_s")}
+
+
+# E10-REQ-01.4: the last version of each video.
+
+
+@pytest.mark.parametrize(
+    ("renders", "latest"),
+    [
+        ([], None),
+        ([render(1)], 0),
+        ([render(1), render(2, "preview", 20), render(3, "preview", 28.4)], 2),
+        # The highest version, wherever it is in the list.
+        ([render(3), render(1), render(2)], 0),
+    ],
+    ids=["none", "one", "three", "out-of-order"],
+)
+def test_it_says_the_last_render_of_each_video(
+    two: Machine, renders: list[dict[str, Any]], latest: int | None
+) -> None:
+    listed(two)  # already in the index, without renders
+    edit(manifest(two, "a"), renders=renders)
+    expected = None if latest is None else summary_of(renders[latest])
+
+    for _ in range(2):  # read from the manifest and then from the index
+        item = listed(two, "--project", "uno")["data"]["items"][0]
+        assert item["latest_render"] == expected
+        age(two.store)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {},
+        {"render_id": "rnd_1", "kind": "other", "version": 1, "duration_s": 1.0},
+        {"render_id": "rnd_1", "kind": "final", "version": True, "duration_s": 1.0},
+        {"render_id": "rnd_1", "kind": "final", "version": 1, "duration_s": "1"},
+        {"render_id": 1, "kind": "final", "version": 1, "duration_s": 1.0},
+        "rnd_1",
+    ],
+)
+def test_a_row_with_a_senseless_last_render_is_rebuilt(two: Machine, value: object) -> None:
+    before = listed(two)["data"]
+    with sqlite3.connect(index_file(two)) as db:
+        for rowid, item in db.execute("SELECT rowid, item FROM videos").fetchall():
+            changed = json.loads(item) | {"latest_render": value}
+            db.execute("UPDATE videos SET item = ? WHERE rowid = ?", (json.dumps(changed), rowid))
+    db.close()
+
+    assert listed(two)["data"] == before
 
 
 # The answer and its filters.
@@ -246,7 +311,7 @@ def test_a_missing_or_damaged_index_is_rebuilt_before_answering(two: Machine, da
     assert tree(two.store) == store
     assert not index_file(two).is_symlink()
     with sqlite3.connect(index_file(two)) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert db.execute("PRAGMA user_version").fetchone()[0] == INDEX_VERSION
 
 
 def test_unchanged_manifests_are_not_read_again(

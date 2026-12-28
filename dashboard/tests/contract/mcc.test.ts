@@ -1,0 +1,142 @@
+// The fields that the panel reads of each order, against the real `mcc` (`data` has no
+// schema). The example store is made here with `mcc`: nothing of it is in git.
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import type { Envelope, Page, ProjectItem, VideoItem } from '../../src/shared/api.js';
+import { startPanel, type Panel } from '../support/panel.js';
+
+const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
+const MCC: [string, ...string[]] = ['uv', 'run', '--no-sync', '--project', ROOT, 'mcc'];
+
+const folder = mkdtempSync(join(tmpdir(), 'panel-store-'));
+const env = {
+  PATH: process.env.PATH,
+  HOME: join(folder, 'home'),
+  MCC_CONTENT_ROOT: join(folder, 'store'),
+  MCC_STATE_DIR: join(folder, 'state'),
+};
+let panel: Panel;
+let session: Record<string, string>;
+
+function mcc(...args: string[]): { data: Record<string, unknown> } {
+  const [program, ...first] = MCC;
+  const output = execFileSync(program, [...first, ...args], { env, encoding: 'utf8' });
+  return JSON.parse(output) as { data: Record<string, unknown> };
+}
+
+async function get<Data>(path: string) {
+  const reply = await panel.send(path, { headers: session });
+  const body = JSON.parse(reply.body) as Envelope;
+  return {
+    status: reply.status,
+    exit: reply.headers['x-mcc-exit-code'],
+    body,
+    data: body.data as Data,
+  };
+}
+
+beforeAll(async () => {
+  mkdirSync(env.HOME);
+  mkdirSync(env.MCC_CONTENT_ROOT);
+  for (const project of ['uno', 'dos', 'vacio']) {
+    mcc('project', 'create', project, '--kind', 'generated');
+  }
+  for (const [slug, project] of [
+    ['a', 'uno'],
+    ['b', 'uno'],
+    ['c', 'dos'],
+  ] as const) {
+    mcc('video', 'create', slug, '--project', project, '--date', '20261224');
+  }
+  // Renders come from `video render`, which needs a browser: the entry is written here.
+  const manifest = join(env.MCC_CONTENT_ROOT, 'projects/uno/videos/20261224-a/video.json');
+  const video = JSON.parse(readFileSync(manifest, 'utf8')) as Record<string, unknown>;
+  video.renders = [
+    {
+      render_id: `rnd_${'1'.repeat(26)}`,
+      kind: 'preview',
+      version: 1,
+      path: 'renders/v001.mp4',
+      sha256: '0'.repeat(64),
+      duration_s: 12.5,
+    },
+  ];
+  writeFileSync(manifest, JSON.stringify(video));
+  panel = await startPanel({ env, mccCommand: MCC });
+  session = await panel.enter();
+}, 120_000);
+
+afterAll(async () => {
+  await panel?.close();
+  rmSync(folder, { recursive: true, force: true });
+});
+
+describe('what the panel reads', () => {
+  it('of project list', async () => {
+    const { status, exit, data } = await get<Page<ProjectItem>>('/api/projects');
+
+    expect([status, exit]).toEqual([200, '0']);
+    expect(data.next_cursor).toBeNull();
+    expect(data.items.map((item) => item.project_id)).toEqual(['dos', 'uno', 'vacio']);
+    expect(data.items[0]).toMatchObject({ name: 'dos', kind: 'generated', status: 'active' });
+  });
+
+  it('of video list, of one project and page by page', async () => {
+    const first = await get<Page<VideoItem>>('/api/videos?project=uno&limit=1');
+
+    expect(first.status).toBe(200);
+    expect(first.data.items).toHaveLength(1);
+    expect(first.data.items[0]).toMatchObject({
+      video_id: expect.stringMatching(/^vid_/),
+      project_id: 'uno',
+      title: 'a',
+      kind: 'generated',
+      status: 'idea',
+      accounts: [],
+      latest_render: {
+        render_id: `rnd_${'1'.repeat(26)}`,
+        kind: 'preview',
+        version: 1,
+        duration_s: 12.5,
+      },
+    });
+    const cursor = first.data.next_cursor;
+    expect(cursor).toEqual(expect.any(String));
+
+    const next = await get<Page<VideoItem>>(`/api/videos?project=uno&limit=1&cursor=${cursor}`);
+
+    expect(next.data.items.map((item) => [item.title, item.latest_render])).toEqual([['b', null]]);
+    expect(next.data.next_cursor).toBeNull();
+  });
+
+  it('of a project without videos', async () => {
+    expect((await get('/api/videos?project=vacio')).data).toEqual({ items: [], next_cursor: null });
+  });
+
+  it('of a warning about a video that cannot be read', async () => {
+    const broken = join(env.MCC_CONTENT_ROOT, 'projects/dos/videos/20261224-c/video.json');
+    writeFileSync(broken, '{');
+
+    const { status, body } = await get('/api/videos?project=dos');
+
+    expect(status).toBe(200);
+    expect(body.warnings).toMatchObject([{ code: 'MANIFEST_INVALID' }]);
+  });
+
+  it('of an order that fails', async () => {
+    const { status, exit, body } = await get('/api/videos?project=no-existe');
+
+    expect([status, exit]).toEqual([404, '4']);
+    expect(body.error).toMatchObject({
+      code: 'PROJECT_NOT_FOUND',
+      message: expect.any(String),
+      hint: expect.any(String),
+    });
+  });
+});

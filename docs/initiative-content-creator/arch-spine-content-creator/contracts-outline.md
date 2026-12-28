@@ -175,11 +175,13 @@ Progreso en stderr: `{"type":"progress","stage":"render","pct":42,"request_id":"
 Consulta e índice (historia 2.8):
 
 - `video list [--project] [--account] [--status] [--limit] [--cursor]`: `data.items[]` (`video_id`, `project_id`,
-  `slug`, `title`, `kind`, `status`, `length_class`, `aspect`, `reserve`, `revision`, `accounts[]` y `path`, la
-  carpeta del vídeo), en orden de proyecto y carpeta, y `data.next_cursor` (texto opaco o `null`). Los filtros se
+  `slug`, `title`, `kind`, `status`, `length_class`, `aspect`, `reserve`, `revision`, `latest_render`, `accounts[]` y
+  `path`, la carpeta del vídeo), en orden de proyecto y carpeta, y `data.next_cursor` (texto opaco o `null`). Los filtros se
   cumplen todos. `--limit` va de 1 a 500 (50); fuera de ese margen, código 2. El cursor solo vale con
   los mismos `--project`, `--account` y `--status`; uno de otra consulta, o que no vale, da
   `INVALID_IDENTIFIER`; un `--project` que no existe, `PROJECT_NOT_FOUND`; una cuenta sin vídeos, una lista vacía.
+- `latest_render` (historia 10.2, E10-REQ-01.4): la entrada de `renders[]` con la `version` más alta, final o de prueba,
+  con `render_id`, `kind`, `version` y `duration_s`; `null` si no tiene ningún render.
 - Lo que no se puede leer no sale en la lista y va en `warnings` con su código (`MANIFEST_INVALID`,
   `SCHEMA_TOO_NEW` o `PATH_OUTSIDE_PROJECT`) y la ruta en `message`; la orden sale con 0. Con `--project`, un
   `project.yaml` que no se puede leer es un error.
@@ -1088,6 +1090,12 @@ clave" de "clave inyectada": en modo proxy informa `unknown` hasta usar `--onlin
 
 - **Rutas:** `GET /api/projects`, `/videos`, `/videos/:id`; `POST /api/videos/:id/{trim,approve,reject}`;
   `GET /media/:render_id` con respuestas 206; `POST /api/agent/sessions/:id/messages`; `GET /api/events` por SSE.
+- **Sesión** (historia 10.2): `POST /api/session` con `{"token"}`, el del enlace `http://localhost:<puerto>/#t=…`
+  (un uso, 60 s), devuelve `{"secret"}`. Las demás peticiones de `/api` lo llevan en `X-MCC-Session` (12 horas como
+  mucho).
+- **Respuestas** (historia 10.2): el sobre de `mcc` sin cambios, con su código de salida en `X-MCC-Exit-Code`. Estado
+  HTTP: 0, 200; 2, 400; 3, 422; 4, 404; 5, 409; 6, 403; 7, 503; 8 y 9, 502; 1, 500. `GET /api/videos` exige `project`
+  y admite `limit` y `cursor`.
 - **Vídeo:** el servidor pide la ruta a `mcc asset resolve <id>` y sirve el proxy H.264. HEVC puede no
   reproducirse en el navegador.
 - **Recorte:** la interfaz envía `in_s` y `out_s`. En material real, `mcc` cambia el EDL; en vídeo generado,

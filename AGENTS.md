@@ -60,7 +60,7 @@ documentación. En cada PR, `gate` falla si algún trabajo falla, se cancela o n
 - `docs/`: planificación BMAD y [decisiones](docs/decisions.md).
 - `brain/`: fichas generales y plantillas. Tiene su [AGENTS.md](brain/AGENTS.md).
 - `integrations/`: una carpeta por servicio externo. Tiene su [AGENTS.md](integrations/AGENTS.md).
-- `dashboard/` llega con sus historias, con su `AGENTS.md`.
+- `dashboard/`: panel local (Node); se comprueba con `make dashboard`. Tiene su [AGENTS.md](dashboard/AGENTS.md).
 
 Las reglas de diseño están en la
 [arquitectura](docs/initiative-content-creator/arch-spine-content-creator/arch-spine-content-creator.md) y los
