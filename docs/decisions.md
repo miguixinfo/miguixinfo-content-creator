@@ -1968,9 +1968,10 @@ rechaza ese nombre con `SYNC_REMOTE_INVALID` (no probado con un `project.yaml` e
 En la papelera quedan `cfg.bin` y `env.bin`, de 1 MB, de la última medida; en `mcc-spike-sp5/papelera` siguen los archivos
 restaurados.
 
-**Pendiente antes del primer uso real de `mcc sync cleanup`:** medir con un archivo sintético que
-`--drive-use-trash=true` manda sobre `use_trash = false` de la configuración de rclone. Se comprueba con `lsjson --drive-trashed-only`: el
-archivo tiene que salir ahí.
+**Antes del primer uso real de `mcc sync cleanup`:** ya medido (fila de la tabla): la opción manda sobre `use_trash = false`.
+Un nombre de remoto con parámetros (`mccdrive,use_trash=false:`) escrito a mano en `project.yaml` no llega a rclone: la orden
+comprueba el remoto con `check_type`, que solo acepta un nombre que rclone liste como `drive`. Falta la primera limpieza real,
+que decide Miguel.
 
 - 2026-12-27 — Historia 9.6, segunda parte: hook `paid_guard.py` y `allow-mcp` (**pendiente de la PO y del
   arquitecto**). Miguel dio el sí para tocar `.claude/hooks/`, `.claude/settings.json` y `CLAUDE.md`.
