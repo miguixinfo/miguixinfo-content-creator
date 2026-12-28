@@ -1,17 +1,16 @@
 import json
 import subprocess
 import sys
-import sysconfig
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from tests.support.cli import MCC
 from tests.support.contracts import assert_contract
 
 ROOT = Path(__file__).resolve().parents[2]
-MCC = str(Path(sysconfig.get_path("scripts")) / "mcc")
 PROBE = [sys.executable, str(ROOT / "tests" / "support" / "probe_cli.py")]
 VERSION = version("miguixinfo-content-creator")
 

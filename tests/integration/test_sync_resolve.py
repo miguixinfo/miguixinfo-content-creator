@@ -22,6 +22,7 @@ from tests.integration.test_sync_push import (
     versions,
 )
 from tests.integration.test_sync_status import KEY, Cloud, cloud, codes
+from tests.support.clock import skip_lock_waits
 
 __all__ = ["cloud", "store"]
 
@@ -607,6 +608,7 @@ def test_a_video_that_is_being_worked_on_is_left(
     monkeypatch.setenv("HOME", str(cloud.home))
     before = snapshot(cloud.store / "projects"), snapshot(cloud.fake.root)
 
+    skip_lock_waits(monkeypatch)
     with store_lock("viajes", f"video/{identifier}", timeout=1):
         exit_code, document = resolve(cloud, folder, "--keep", keep, "--plan", plan_id, "--execute")
 

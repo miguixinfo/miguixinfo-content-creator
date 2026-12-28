@@ -21,6 +21,7 @@ from tests.integration.test_project import store
 from tests.integration.test_sync_pull import failed, pull, pulled, second_machine, synced
 from tests.integration.test_sync_push import VIDEO, here, pending, pushed, sha, there
 from tests.integration.test_sync_status import KEY, REMOTE, Cloud, cloud, write
+from tests.support.clock import skip_lock_waits
 from tests.unit.test_sync_pull_properties import FolderCloud, Machine, in_cloud
 
 __all__ = ["cloud", "store"]
@@ -222,6 +223,7 @@ def test_a_video_that_is_being_worked_on_is_skipped(
         identifier = json.loads(manifest.read_text("utf-8"))["id"]
         held_lock = store_lock("viajes", f"video/{identifier}", timeout=1)
 
+    skip_lock_waits(monkeypatch)
     with held_lock:
         if what == "video":
             data = failed(cloud, "WRITE_LOCKED")

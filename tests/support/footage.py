@@ -3,6 +3,7 @@
 Shared by the stories of E07: no real clip is ever in git.
 """
 
+import errno
 import hashlib
 import os
 import stat
@@ -44,6 +45,29 @@ def clip(
     return target
 
 
+def _digest(path: Path, status: os.stat_result) -> str:
+    """The content of a file. Of a huge sparse one only what it holds is read, with where it
+    is: the holes are zeros, so no change of content goes unseen."""
+    if status.st_size < 1 << 26 or status.st_blocks * 512 >= status.st_size:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    digest = hashlib.sha256(f"sparse {status.st_size}".encode())
+    with path.open("rb") as handle:
+        end = 0
+        while end < status.st_size:
+            try:
+                start = os.lseek(handle.fileno(), end, os.SEEK_DATA)
+            except OSError as error:
+                if error.errno != errno.ENXIO:
+                    raise
+                break  # Only a hole is left.
+            end = os.lseek(handle.fileno(), start, os.SEEK_HOLE)
+            handle.seek(start)
+            digest.update(f" {start}:{end} ".encode())
+            while chunk := handle.read(min(1 << 20, end - handle.tell())):
+                digest.update(chunk)
+    return digest.hexdigest()
+
+
 def fingerprint(folder: Path) -> dict[str, tuple[Any, ...]]:
     """Listing, content, mode, dates and file number of everything; links are not followed.
 
@@ -54,7 +78,7 @@ def fingerprint(folder: Path) -> dict[str, tuple[Any, ...]]:
         status = path.lstat()
         content = ""
         if stat.S_ISREG(status.st_mode):
-            content = hashlib.sha256(path.read_bytes()).hexdigest()
+            content = _digest(path, status)
         elif stat.S_ISLNK(status.st_mode):
             content = str(path.readlink())
         found[path.relative_to(folder).as_posix()] = (

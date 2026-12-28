@@ -9,7 +9,8 @@ from typing import Any
 
 import pytest
 
-from tests.integration.test_project import MCC, create, manifest, snapshot, store
+from tests.integration.test_project import create, manifest, snapshot, store
+from tests.support.cli import invoke
 from tests.support.contracts import assert_contract
 from tests.support.rclone import FakeRclone
 
@@ -49,15 +50,7 @@ class Cloud:
         } | self.extra
         if not store_variable:
             del env["MCC_CONTENT_ROOT"]
-        return subprocess.run(
-            [MCC, *args],
-            cwd=self.home,
-            env=env,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            timeout=60,
-        )
+        return invoke(*args, env=env, cwd=self.home)
 
     def run(self, *args: str) -> tuple[int, dict[str, Any]]:
         result = self.mcc(*args)
