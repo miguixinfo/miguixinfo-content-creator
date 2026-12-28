@@ -39,6 +39,11 @@ def ndjson_logging(request_id: str) -> Iterator[None]:
     handler.setFormatter(NdjsonFormatter(request_id))
     root = logging.getLogger()
     previous_handlers, previous_level = root.handlers, root.level
+    # `httpx` logs each address at INFO, and one may carry what is not to be said, as the
+    # number of a paid job.
+    requests = logging.getLogger("httpx")
+    previous_requests_level = requests.level
+    requests.setLevel(logging.WARNING)
     root.handlers = [handler]
     root.setLevel(logging.INFO)
     logging.captureWarnings(True)
@@ -48,3 +53,4 @@ def ndjson_logging(request_id: str) -> Iterator[None]:
         logging.captureWarnings(False)
         root.handlers = previous_handlers
         root.setLevel(previous_level)
+        requests.setLevel(previous_requests_level)

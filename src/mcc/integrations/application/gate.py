@@ -11,7 +11,6 @@ other's files, at most one keeps its grant. Machines that do not see each other'
 each have the whole cap to themselves (SP-13).
 """
 
-import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -48,8 +47,6 @@ BLOCK_REASONS = {
     "project_archived": "El proyecto está archivado",
     "clock": "El reloj de esta máquina no da la zona horaria",
 }
-# The `job_id` of a generation and the identifier of an order of `mcc`.
-_OWN_ID = re.compile(r"gen_[0-9A-HJKMNP-TV-Z]{26}|[0-9a-f]{32}")
 _NOT_AGAIN = "No la repitas; revisa el libro de gasto y la cuenta del proveedor."
 
 
@@ -141,11 +138,11 @@ class Gate:
         for field, name in (("provider", provider), ("unit", unit)):
             if not is_service_name(name):
                 raise _invalid(field)
-        if not spend.is_reference(subject_id):
-            raise _invalid("subject_id")
-        # One the program makes is known by its form: some look like a key by chance.
-        if not (_OWN_ID.fullmatch(request_id) or spend.is_reference(request_id)):
-            raise _invalid("request_id")
+        # What enters the ledger passes the detector `sync` reads it with: one it took for a
+        # key would keep the whole month on this machine (INV-5).
+        for field, text in (("subject_id", subject_id), ("request_id", request_id)):
+            if not spend.is_reference(text):
+                raise _invalid(field)
         with self.ledgers(project_id, True) as ledger:
             _require_open(ledger)
             now = self._now()

@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 
 from mcc.cli.wiring import create_app, execute
+from mcc.storage.api import holds_secret
 from tests.integration import test_budget as budgets
 from tests.support.elevenlabs import refuse_the_network
 
@@ -137,6 +138,23 @@ def test_an_order_whose_id_begins_like_a_meta_token_is_answered_as_any_other(
     monkeypatch.setattr(uuid, "uuid4", lambda: uuid.UUID("eaa" + "0" * 9 + "4000" + "8" + "0" * 15))
 
     failed(machine, 6, "BUDGET_REQUIRED", *allow("--execute"))
+
+
+def test_the_ledger_of_a_permit_with_such_an_id_is_not_held_back(
+    machine: Machine, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    budgets.budget(machine)
+    chosen = uuid.UUID("eaa" + "0" * 9 + "4000" + "8" + "0" * 15)
+    monkeypatch.setattr(uuid, "uuid4", lambda: chosen)
+
+    machine.ok(*allow("--execute"))
+
+    assert len(permits(machine)) == 1
+    folder = machine.folder("uno")
+    books = list(folder.glob("spend/*.jsonl"))
+    assert chosen.hex in "".join(book.read_text("utf-8") for book in books)
+    for book in books:
+        assert not holds_secret(book.read_bytes(), book.relative_to(folder).as_posix())
 
 
 def test_a_paused_project_is_not_permitted(machine: Machine, repo: Path) -> None:

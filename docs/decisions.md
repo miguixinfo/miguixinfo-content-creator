@@ -747,20 +747,26 @@ posteriores están en
   - Tras un 2xx, del número solo se valida la forma y se guarda entero en `job.json`: es un identificador del proveedor,
     no una credencial, y sin él no se puede retomar lo pagado. Antes se perdía (unas 3 a 5 de cada 10.000 veces, según
     su formato).
-  - Toda salida lo oculta (`[oculto]`, aviso `REMOTE_ID_HIDDEN`). `httpx` deja de registrar direcciones en INFO, que
-    llevaban el número de cada consulta.
-  - **INV-2 y `sync`.** `job.json` queda en el almacén con un valor que el detector toma por clave. `sync` no cambia:
-    ese archivo no viaja (`SYNC_FILE_WITHHELD`) y lo demás sí. En otra máquina no se puede retomar ese trabajo; el
+  - Toda salida lo oculta (`[oculto]`, aviso `REMOTE_ID_HIDDEN`). `httpx` deja de registrar direcciones en INFO (se
+    ajusta en `ndjson_logging`), que llevaban el número de cada consulta.
+  - **INV-2 y `sync`.** `job.json` queda en el almacén con un valor que el detector puede tomar por clave. `sync` no
+    cambia: entonces ese archivo no viaja (`SYNC_FILE_WITHHELD`) y lo demás sí. En otra máquina no se puede retomar ese trabajo; el
     libro viaja y repetir la orden da `ALREADY_EXISTS`, sin pagar. Descartado: eximirlo del detector (relaja un
     control) y guardar el número en `MCC_STATE_DIR` (parte el trabajo en dos sitios).
-  - `job.json` se puede editar: un número así solo se envía si su huella es la de `generation.submitted`. Si ese evento
-    no se pudo escribir, no se envía (`MANIFEST_INVALID`); el número sigue en `job.json`.
+  - `job.json` se puede editar: un número así, leído del disco, solo se envía si su huella es la de
+    `generation.submitted`. Al recién recibido del proveedor, `generate` (también con `--wait`) no se la exige. El evento
+    se intenta escribir aunque `job.json` falle. Sin evento, `resume` se niega (`MANIFEST_INVALID`) y ni `jobs` ni los
+    avisos lo ofrecen: dicen que se mire en la cuenta del proveedor con el número de `job.json`.
+  - **Límite, para la PO:** en ese caso no hay ninguna orden que cierre la reserva; sigue contando lo reservado.
   - **Para la PO:** si `job.json` no se puede escribir (E09-REQ-08.10), el error da el número entero aunque parezca una
     clave: es la única copia.
-  - Un número que contiene la credencial enviada no se guarda (`GENERATION_UNKNOWN`). Con la credencial puesta por el
-    proxy no se puede comprobar.
-  - El libro admite sin detector el `request_id` que genera el propio programa (`job_id`, o el identificador de 32
-    cifras hexadecimales de la orden); cualquier otro, y todo `subject_id`, lo siguen pasando.
+  - Un número que contiene la credencial enviada, o 12 caracteres seguidos de ella, sin mirar mayúsculas, no se guarda
+    (`GENERATION_UNKNOWN`). Con la credencial puesta por el proxy no se puede comprobar.
+  - El libro no tiene excepciones al detector: admitir sin él un identificador propio dejaría escribir un valor por el
+    que `sync` retiene el libro entero del mes (otra máquina no vería el gasto, INV-5). Desde que la forma de Meta exige
+    `EAA` en mayúsculas, lo que genera `mcc` no se toma por clave.
+  - **Pendiente:** el `request_id` de voz (`<hex>-<clave>`) y el `subject_id` `gen:<sha256>` pasan también por el
+    detector; solo fallaría con formas en mayúsculas que el programa no genera.
 
 ## Resultados de spikes
 

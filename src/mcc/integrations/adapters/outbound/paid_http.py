@@ -5,7 +5,6 @@ other site; and the answer has a size and a time limit. No message repeats an ad
 header or what the provider says.
 """
 
-import logging
 import time
 from collections.abc import Callable, Sequence
 from typing import Final
@@ -24,8 +23,6 @@ TIMEOUT: Final = httpx.Timeout(connect=10.0, read=60.0, write=30.0, pool=10.0)
 # The whole exchange, so that an answer that trickles in does not last for ever.
 DEADLINE_S: Final = 60.0
 MAX_RESPONSE_BYTES: Final = 5 * 1024 * 1024
-# `httpx` logs each address at INFO, and that of a query carries the number of the job.
-logging.getLogger("httpx").setLevel(logging.WARNING)
 # The request never left this machine.
 _NOT_SENT: Final = (
     httpx.ConnectError,
