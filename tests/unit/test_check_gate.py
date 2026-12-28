@@ -212,6 +212,21 @@ def test_gate_always_runs_and_reads_the_needs_results() -> None:
     assert "continue-on-error" not in yaml.safe_dump(load_workflow())
 
 
+def test_gate_runs_exactly_the_program() -> None:
+    gate = load_workflow()["jobs"]["gate"]
+    checkout, step = gate["steps"]
+
+    assert gate["if"] == "${{ always() }}"
+    assert "continue-on-error" not in gate
+    assert checkout == {"uses": "actions/checkout@v5"}
+    # The whole step: no `||`, `;`, `if:`, `continue-on-error` or another shell.
+    assert step == {
+        "run": "python3 scripts/check_gate.py"
+        " changes docs python studio contracts media-guard security pr-policy",
+        "env": {"NEEDS_JSON": "${{ toJSON(needs) }}"},
+    }
+
+
 def test_workflow_triggers_permissions_and_concurrency() -> None:
     workflow = load_workflow()
     # YAML 1.1 reads the `on` key as the boolean True.

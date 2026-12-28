@@ -1756,6 +1756,16 @@ con vídeo dentro, y cómo se ve el blanco a 203 nits en la pantalla del Mac.
     `media-guard`, `security` y `pr-policy` se ejecutan siempre.
   - **Lo que se pierde:** nada avisa en `main` si dos PR que no chocan en git se rompen entre sí. La PO trae `main` a la
     rama antes de la última subida y lanza `ci` a mano en `main` antes de cada versión.
+  - **Alcance.** Se decide sobre la fusión de prueba de la PR (lo que se fusionaría) y solo se recorta si la base es
+    `main`.
+  - **Rutas protegidas.** `scripts/ci_changes.py` y `scripts/check_gate.py` entran en `protected_paths`.
+  - **Pendiente de aprobación expresa de Miguel.** La constitución dice «Ningún gate se desactiva, se salta ni se marca
+    como opcional para conseguir verde». Aquí se salta por innecesario, no para lograr verde. Si Miguel quiere, se
+    aclara en la constitución en otra PR.
+  - **Recomendación para Miguel, ahora que el repositorio es público:** proteger `main` exigiendo `gate` con «Require
+    branches to be up to date before merging», y exigir aprobación para ejecutar los workflows de colaboradores
+    externos.
+  - **Regla para la PO:** no fusiona sin Miguel una PR de un fork ni una que toque rutas protegidas.
 
 ### SP-5 — rclone con cliente propio y Google Drive (2026-12-25)
 

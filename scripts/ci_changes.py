@@ -1,10 +1,12 @@
 """Decide which CI jobs a pull request needs (BUG-04 and BUG-05 of bug-ci-cost.md).
 
-Usage: ci_changes.py, with CI_EVENT, CI_BASE and CI_HEAD in the environment. It writes one
-`name=true|false` line per output to GITHUB_OUTPUT.
+Usage: ci_changes.py, with CI_EVENT and CI_BASE_REF in the environment, in the checkout of the
+test merge of a pull request. It writes one `name=true|false` line per output to GITHUB_OUTPUT.
 
-It fails towards running: a path no rule knows, a range that cannot be read, no changes at all
-or an event other than a pull request make every output true.
+What it compares is what would be merged: the test merge against its first parent, the base.
+It fails towards running: a path no rule knows, a base other than `main`, a commit that is not
+a merge of two parents, a git error, no changes at all or an event other than a pull request
+make every output true.
 It runs with the runner's Python and the standard library only.
 """
 
@@ -62,21 +64,29 @@ def decide(paths: Sequence[str]) -> dict[str, bool]:
     return {name: name in jobs for name in CODE} | {"docs": "python" not in jobs}
 
 
-def changed_paths(base: str, head: str) -> list[str]:
-    """What the head changes since it left the base. A rename lists both paths."""
-    options = ["--name-only", "--no-renames", "-z", "--end-of-options"]
-    done = subprocess.run(
-        ["git", "diff", *options, f"{base}...{head}", "--"], capture_output=True, check=True
-    )
-    return [path.decode("utf-8", "surrogateescape") for path in done.stdout.split(b"\x00") if path]
+def git(*args: str) -> bytes:
+    return subprocess.run(["git", *args], capture_output=True, check=True).stdout
+
+
+def changed_paths() -> list[str]:
+    """What merging changes in the base. A rename lists both paths.
+
+    Empty, so that everything runs, if HEAD is not a merge of exactly two parents.
+    """
+    # The commit and then its parents.
+    if len(git("rev-list", "--parents", "-n", "1", "HEAD").split()) != 3:
+        print("ci-changes: HEAD no es una fusión de dos padres, se ejecuta todo")
+        return []
+    diff = git("diff", "--name-only", "--no-renames", "-z", "HEAD^1", "HEAD", "--")
+    return [path.decode("utf-8", "surrogateescape") for path in diff.split(b"\x00") if path]
 
 
 def outputs() -> dict[str, bool]:
-    base, head = os.environ.get("CI_BASE", ""), os.environ.get("CI_HEAD", "")
-    if os.environ.get("CI_EVENT") != "pull_request" or not (base and head):
+    # The checks stay with the commit, but what they skip depends on the base.
+    if os.environ.get("CI_EVENT") != "pull_request" or os.environ.get("CI_BASE_REF") != "main":
         return everything()
     try:
-        return decide(changed_paths(base, head))
+        return decide(changed_paths())
     except (OSError, subprocess.SubprocessError) as error:
         print(f"ci-changes: no se pueden leer los cambios, se ejecuta todo: {error}")
         return everything()

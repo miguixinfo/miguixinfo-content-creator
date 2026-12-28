@@ -120,12 +120,16 @@ def commit(repo: Path, path: str, text: str = "x") -> str:
     return git(repo, "rev-parse", "HEAD")
 
 
-def run(repo: Path, event: str, base: str, head: str) -> dict[str, bool]:
+def run(
+    repo: Path, event: str = "pull_request", base_ref: str = "main", base: str = "", head: str = ""
+) -> dict[str, bool]:
     output = repo.parent / "output"
     output.unlink(missing_ok=True)
     env = {
         "PATH": os.environ["PATH"],
         "CI_EVENT": event,
+        "CI_BASE_REF": base_ref,
+        # The script reads neither: what it compares is the checked out commit.
         "CI_BASE": base,
         "CI_HEAD": head,
         "GITHUB_OUTPUT": str(output),
@@ -134,6 +138,12 @@ def run(repo: Path, event: str, base: str, head: str) -> dict[str, bool]:
     lines = output.read_text("utf-8").splitlines()
     assert all(line.partition("=")[2] in ("true", "false") for line in lines)
     return {line.partition("=")[0]: line.endswith("=true") for line in lines}
+
+
+def merge_for_test(repo: Path, branch: str = "work") -> None:
+    """Leave checked out what `actions/checkout` does for a pull request: base merged with head."""
+    git(repo, "switch", "-q", "--detach", "main")
+    git(repo, "merge", "-q", "--no-ff", "-m", "test merge", branch)
 
 
 @pytest.fixture
@@ -145,41 +155,99 @@ def repo(tmp_path: Path) -> Path:
     return folder
 
 
-def test_only_what_the_pull_request_changes_counts(repo: Path) -> None:
+def documentation_branch(repo: Path) -> str:
     git(repo, "switch", "-q", "-c", "work")
-    head = commit(repo, "docs/a.md")
+    return commit(repo, "docs/a.md")
+
+
+def test_only_what_the_pull_request_changes_counts(repo: Path) -> None:
+    documentation_branch(repo)
     git(repo, "switch", "-q", "main")
     # Main moved on: its changes are not the changes of the pull request.
-    base = commit(repo, "src/other.py")
+    commit(repo, "src/other.py")
+    merge_for_test(repo)
 
-    assert run(repo, "pull_request", base, head) == jobs(False, False, False)
+    assert run(repo) == jobs(False, False, False)
+
+
+def test_code_of_main_that_the_merge_would_drop_counts(repo: Path) -> None:
+    stale = git(repo, "rev-parse", "HEAD")
+    documentation_branch(repo)
+    git(repo, "switch", "-q", "main")
+    commit(repo, "src/m.py")
+    git(repo, "switch", "-q", "work")
+    # The branch brings main in and, resolving, loses the file.
+    git(repo, "merge", "-q", "--no-ff", "--no-commit", "main")
+    git(repo, "rm", "-q", "-f", "src/m.py")
+    git(repo, "commit", "-q", "-m", "merge main")
+    head = git(repo, "rev-parse", "HEAD")
+    merge_for_test(repo)
+
+    assert run(repo, base=stale, head=head) == jobs(True, True, True)
 
 
 def test_moving_code_into_the_documentation_counts_the_old_path(repo: Path) -> None:
-    base = git(repo, "rev-parse", "HEAD")
+    git(repo, "switch", "-q", "-c", "work")
     (repo / "docs").mkdir()
     git(repo, "mv", "src/code.py", "docs/code.md")
     git(repo, "commit", "-q", "-m", "move")
+    merge_for_test(repo)
 
-    assert run(repo, "pull_request", base, git(repo, "rev-parse", "HEAD")) == jobs(True, True, True)
+    assert run(repo) == jobs(True, True, True)
+
+
+@pytest.mark.parametrize("base_ref", ["", "develop", "Main", "main2", "refs/heads/main"])
+def test_a_base_that_is_not_main_runs_everything(repo: Path, base_ref: str) -> None:
+    # A green `gate` is kept by the commit: it would count later against main.
+    head = documentation_branch(repo)
+    base = git(repo, "rev-parse", "main")
+    merge_for_test(repo)
+
+    assert run(repo, base_ref=base_ref, base=base, head=head) == ALL
 
 
 @pytest.mark.parametrize("event", ["workflow_dispatch", "push", "", "pull_request_target"])
 def test_any_other_event_runs_everything(repo: Path, event: str) -> None:
-    head = git(repo, "rev-parse", "HEAD")
+    documentation_branch(repo)
+    merge_for_test(repo)
 
-    assert run(repo, event, head, commit(repo, "docs/a.md")) == ALL
-
-
-@pytest.mark.parametrize("base", ["", "0" * 40, "no-existe", "--output=/dev/null"])
-def test_a_range_that_cannot_be_read_runs_everything(repo: Path, base: str) -> None:
-    assert run(repo, "pull_request", base, git(repo, "rev-parse", "HEAD")) == ALL
+    assert run(repo, event) == ALL
 
 
-def test_a_pull_request_without_changes_runs_everything(repo: Path) -> None:
-    head = git(repo, "rev-parse", "HEAD")
+def test_a_commit_with_one_parent_runs_everything(repo: Path) -> None:
+    base = git(repo, "rev-parse", "HEAD")
+    head = documentation_branch(repo)
 
-    assert run(repo, "pull_request", head, head) == ALL
+    assert run(repo, base=base, head=head) == ALL
+
+
+def test_a_commit_without_parents_runs_everything(repo: Path) -> None:
+    assert run(repo) == ALL
+
+
+def test_a_commit_with_three_parents_runs_everything(repo: Path) -> None:
+    for branch in ("one", "two"):
+        git(repo, "switch", "-q", "-c", branch, "main")
+        commit(repo, f"docs/{branch}.md")
+    git(repo, "switch", "-q", "--detach", "main")
+    git(repo, "merge", "-q", "--no-ff", "-m", "octopus", "one", "two")
+
+    assert run(repo) == ALL
+
+
+def test_a_folder_that_is_not_a_repository_runs_everything(tmp_path: Path) -> None:
+    folder = tmp_path / "empty"
+    folder.mkdir()
+
+    assert run(folder) == ALL
+
+
+def test_a_merge_without_changes_runs_everything(repo: Path) -> None:
+    git(repo, "switch", "-q", "-c", "work")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "empty")
+    merge_for_test(repo)
+
+    assert run(repo) == ALL
 
 
 def test_without_an_output_file_the_job_fails(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -205,8 +273,7 @@ def test_the_changes_job_publishes_what_the_script_decides() -> None:
     assert step["run"] == "python3 scripts/ci_changes.py"
     assert step["env"] == {
         "CI_EVENT": "${{ github.event_name }}",
-        "CI_BASE": "${{ github.event.pull_request.base.sha }}",
-        "CI_HEAD": "${{ github.event.pull_request.head.sha }}",
+        "CI_BASE_REF": "${{ github.event.pull_request.base.ref }}",
     }
     assert job["outputs"] == {
         name: "${{ steps.changes.outputs." + name + " }}" for name in ci_changes.OUTPUTS
@@ -231,7 +298,8 @@ def test_the_guards_always_run(name: str) -> None:
 def test_the_documentation_job_runs_the_tests_that_read_the_documentation() -> None:
     commands = [step["run"] for step in ci()["jobs"]["docs"]["steps"] if "run" in step]
 
-    assert commands == ["uv run --locked pytest " + " ".join(DOC_TESTS)]
+    # The contracts cost little and also read documentation, such as the skills.
+    assert commands == ["uv run --locked pytest " + " ".join(DOC_TESTS), "make contracts"]
 
 
 def test_no_other_test_reads_the_documentation() -> None:

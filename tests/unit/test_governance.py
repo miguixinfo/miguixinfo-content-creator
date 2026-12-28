@@ -25,6 +25,8 @@ PROTECTED_PATHS = [
     ".claude/hooks/",
     ".claude/settings.json",
     "scripts/media_guard.py",
+    "scripts/ci_changes.py",
+    "scripts/check_gate.py",
     "studio/engine/v1/",
     "pyproject.toml",
 ]
@@ -199,6 +201,15 @@ def test_contract_names_missing_path_and_target(tmp_path: Path) -> None:
 
 def test_contract_declares_the_protected_paths() -> None:
     assert load_contract()["agents"]["protected_paths"] == PROTECTED_PATHS
+
+
+def test_the_fail_closed_requirement_says_when_a_job_may_be_skipped() -> None:
+    epic = INITIATIVE / "tickets" / "epic-repo-foundation" / "epic-repo-foundation.md"
+    pattern = re.compile(r"^- \*\*E01-REQ-05 .*(?:\n[ \t]+\S.*)*", re.MULTILINE)
+    texts = [pattern.findall(path.read_text("utf-8")) for path in (PRD, epic)]
+
+    assert texts[0] == texts[1] and len(texts[0]) == 1
+    assert "saltado" in texts[0][0] and "`changes`" in texts[0][0]
 
 
 def test_contract_declares_the_human_gates() -> None:
