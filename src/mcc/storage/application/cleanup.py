@@ -144,7 +144,9 @@ def recommend(
         if not is_published(video):
             continue
         found = project | by_video.get(path_key(f"videos/{video.folder}"), set())
-        sides = Sides(looked.local, looked.remote, frozenset(found | _doubts(read, looked)))
+        sides = Sides(
+            looked.local, looked.remote, frozenset(found | _doubts(read, looked)), looked.cleaned
+        )
         verdicts.append(judge(video, sides, now=now, after_days=after_days))
     return verdicts, notes + _only_in_the_cloud(looked)
 

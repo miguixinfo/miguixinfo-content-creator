@@ -47,7 +47,7 @@ from mcc.storage.application.book import (
     withheld_manifests,
 )
 from mcc.storage.application.push import Staged
-from mcc.storage.application.report import warnings
+from mcc.storage.application.report import render_notes, warnings
 from mcc.storage.application.sensitive import changed_fields, is_watched
 from mcc.storage.application.status import (
     CloudBackend,
@@ -531,6 +531,9 @@ class _Run:
 
     def _warnings(self) -> tuple[WarningInfo, ...]:
         found = warnings(self.looked)
+        planned = [d.path for d in self.plan]
+        travelling = [p for p in planned if p not in self.pending]
+        found += render_notes(self.looked, planned, [*travelling, *self.downloaded])
         if self.waiting and self.pending.get(MANIFEST) == "held":
             found.append(MANIFEST_WAITS)
         if self.conflicts and "secret_content" in self.pending.values():

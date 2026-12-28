@@ -318,3 +318,4 @@ class EventModel(_Model):
     request_id: str = Field(min_length=1)
     reason: str | None
     source: str | None = None
+    remote: str | None = None

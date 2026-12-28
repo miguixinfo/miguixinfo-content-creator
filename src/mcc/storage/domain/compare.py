@@ -59,6 +59,8 @@ class Change(StrEnum):
     DELETED_LOCAL = "deleted_local"
     DELETED_REMOTE = "deleted_remote"
     DELETED_BOTH = "deleted_both"
+    # Taken out of the cloud by a cleanup: `compare` never says it, its mark does.
+    CLOUD_CLEANED = "cloud_cleaned"
 
 
 class BaseRelation(StrEnum):
