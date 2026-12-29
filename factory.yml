@@ -77,5 +77,21 @@ agents:
     - scripts/media_guard.py
     - scripts/ci_changes.py  # decide qué trabajos de la CI se ejecutan
     - scripts/check_gate.py  # decide si `gate` pasa
+    - scripts/protected_paths_guard.py  # hace cumplir esta lista en la CI
     - studio/engine/v1/  # protegido desde que se publique
     - pyproject.toml  # solo los contratos de import-linter
+
+# Contrato común de los proyectos de Miguel (project-builder). Dice dónde está cada cosa.
+contract:
+  version: 1
+  type: software
+  objective: docs/estado.md
+  rules: docs/constitution.md
+  decisions: docs/decisions.md
+  check: make check
+  own_skills: ["mcc-*"]
+  protected_paths_guard: scripts/protected_paths_guard.py
+  method:
+    name: bmad
+    version: v7.3.0
+    output: docs

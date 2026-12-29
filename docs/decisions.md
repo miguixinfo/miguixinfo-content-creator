@@ -2231,3 +2231,12 @@ que decide Miguel.
     almacén de la arquitectura aún lo nombra en `renders/`: se deja hasta que el arquitecto confirme que sobra.
   - **Para la parte del panel:** la cadencia se calcula como `num/den`; nunca con `Number(texto)`, que da `NaN` con
     `30000/1001`.
+- 2026-12-29 — Historia 1.13, contrato común (cambio de reglas, lo aprueba Miguel):
+  - La fase, el objetivo y lo que la frena van en [estado.md](estado.md); los OKR siguen solo en la iniciativa.
+  - Las cuatro fases y el objetivo de monetizar, que no estaban escritos en el repositorio, los confirma Miguel. También
+    el orden: terminar el reproductor (10.3) y después publicar (E05).
+  - `factory.yml` declara en `contract` dónde está cada cosa. Lo lee el comprobador de project-builder.
+  - `pr-policy` ejecuta `scripts/protected_paths_guard.py`: una ruta protegida solo cambia si la historia de la PR la
+    nombra. Se comprueba en la CI y no con un permiso de Claude Code porque aquí integra un agente.
+  - De `pyproject.toml` solo se protegen los contratos de import-linter. Las PR de versión y de dependencias que abren
+    sus robots quedan fuera, como en la política de PR.

@@ -158,13 +158,17 @@ jobs:
   security:
     uses: miguixinfo/miguixinfo-software-factory/.github/workflows/security.yml@v1
 
-  # A story that exists and a Conventional Commit title. Run by hand it succeeds without checking.
+  # A story that exists, a Conventional Commit title and no protected path without permission. Run by hand it succeeds without checking.
   # The script reads the event file: PR text never goes through the shell.
   pr-policy:
     runs-on: ubuntu-latest
     steps:
+      # The test merge and its two parents: the guard of protected paths compares with the base.
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
       - run: python3 -m scripts.check_pr
+      - run: python3 -m scripts.protected_paths_guard
 
   # Only required status check. Every other job must be listed in `needs` and in the script call.
   # It accepts a skipped job only if `changes` said it was not needed. A manual run does not check

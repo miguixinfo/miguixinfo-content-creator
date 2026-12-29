@@ -3,6 +3,8 @@
 Proyecto **miguixinfo-content-creator**: un arnés para crear y editar contenido multimedia con agentes de IA
 (proyectos, cerebro, herramientas de vídeo, publicación y panel local). Todo pasa por la CLI `mcc`.
 
+El objetivo, la fase, el orden de trabajo y lo que espera a Miguel están en [docs/estado.md](docs/estado.md).
+
 Antes de escribir código, lee en este orden:
 
 1. [docs/constitution.md](docs/constitution.md): reglas no negociables e invariantes INV-1 a INV-13.
@@ -15,7 +17,8 @@ Antes de escribir código, lee en este orden:
 
 - Trabaja solo en la historia asignada, en su worktree y su rama. Si descubres trabajo extra, anótalo como
   pendiente; no lo hagas.
-- No toques las rutas protegidas de `factory.yml` salvo que la historia lo pida de forma explícita.
+- No toques las rutas protegidas de `factory.yml` salvo que la historia las nombre entre comillas invertidas.
+  `pr-policy` lo comprueba.
 - Escribe primero los tests de los criterios de aceptación y después la implementación.
 - No des una tarea por terminada sin haber ejecutado `make check` y pegado su resultado en la PR.
 - Si un gate falla, arregla la causa. Nunca desactives un gate, ni bajes umbrales, ni ignores tests.

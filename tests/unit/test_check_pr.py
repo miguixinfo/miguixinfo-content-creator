@@ -226,11 +226,12 @@ def test_a_merge_does_not_run_everything_again_on_main() -> None:
 def test_the_policy_job_runs_the_script_and_gate_requires_it() -> None:
     jobs = ci()["jobs"]
     job = jobs["pr-policy"]
-    checkout, policy = job["steps"]
+    checkout, policy, protected = job["steps"]
 
     assert "if" not in job
-    assert checkout == {"uses": "actions/checkout@v5"}
+    assert checkout == {"uses": "actions/checkout@v5", "with": {"fetch-depth": 2}}
     assert policy == {"run": "python3 -m scripts.check_pr"}
+    assert protected == {"run": "python3 -m scripts.protected_paths_guard"}
     assert "pr-policy" in jobs["gate"]["needs"]
 
 

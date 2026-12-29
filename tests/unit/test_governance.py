@@ -27,6 +27,7 @@ PROTECTED_PATHS = [
     "scripts/media_guard.py",
     "scripts/ci_changes.py",
     "scripts/check_gate.py",
+    "scripts/protected_paths_guard.py",
     "studio/engine/v1/",
     "pyproject.toml",
 ]
