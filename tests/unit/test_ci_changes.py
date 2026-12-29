@@ -14,12 +14,18 @@ from scripts import ci_changes
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "ci_changes.py"
-ALL = {"python": True, "studio": True, "contracts": True, "docs": True}
+ALL = {"python": True, "studio": True, "contracts": True, "docs": True, "dashboard": True}
 DOC_TESTS = ["tests/unit/test_governance.py", "tests/unit/test_check_pr.py"]
 
 
-def jobs(python: bool, studio: bool, contracts: bool) -> dict[str, bool]:
-    return {"python": python, "studio": studio, "contracts": contracts, "docs": not python}
+def jobs(python: bool, studio: bool, contracts: bool, dashboard: bool = False) -> dict[str, bool]:
+    return {
+        "python": python,
+        "studio": studio,
+        "contracts": contracts,
+        "docs": not python,
+        "dashboard": dashboard,
+    }
 
 
 @pytest.mark.parametrize(
@@ -59,7 +65,49 @@ def test_documentation_only_runs_only_the_documentation_tests(path: str) -> None
     ],
 )
 def test_each_part_runs_when_it_changes(path: str, studio: bool, contracts: bool) -> None:
-    assert ci_changes.decide([path]) == jobs(True, studio, contracts)
+    # The panel launches `mcc` and its types come from the schemas.
+    dashboard = path.startswith(("src/", "schemas/"))
+
+    assert ci_changes.decide([path]) == jobs(True, studio, contracts, dashboard)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "dashboard/src/server/app.ts",
+        "dashboard/AGENTS.md",
+        "dashboard/package-lock.json",
+        "Makefile",
+        "pyproject.toml",
+        "uv.lock",
+        ".github/workflows/ci.yml",
+        "scripts/ci_changes.py",
+        "scripts/check_gate.py",
+        "schemas/video.schema.json",
+        "src/mcc/cli/wiring.py",
+        "a/new/path",
+    ],
+)
+def test_the_panel_is_checked_when_it_may_have_changed(path: str) -> None:
+    assert ci_changes.decide([path, "docs/a.md"])["dashboard"] is True
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "docs/decisions.md",
+        "README.md",
+        "brain/templates/tool.md",
+        "studio/engine/v1/motor.js",
+        "tests/unit/test_media_guard.py",
+        "integrations/elevenlabs/integration.yaml",
+        "scripts/check_pr.py",
+        ".agents/skills/mcc-x/SKILL.md",
+        "skills-lock.json",
+    ],
+)
+def test_the_panel_is_not_checked_for_what_it_does_not_use(path: str) -> None:
+    assert ci_changes.decide([path])["dashboard"] is False
 
 
 @pytest.mark.parametrize(
@@ -85,11 +133,13 @@ def test_each_part_runs_when_it_changes(path: str, studio: bool, contracts: bool
     ],
 )
 def test_what_the_rules_do_not_know_runs_everything(path: str) -> None:
-    assert ci_changes.decide([path]) == jobs(True, True, True)
+    assert ci_changes.decide([path]) == jobs(True, True, True, True)
 
 
 def test_one_path_of_code_among_documentation_counts() -> None:
-    assert ci_changes.decide(["README.md", "src/mcc/a.py", "docs/a.md"]) == jobs(True, True, True)
+    assert ci_changes.decide(["README.md", "src/mcc/a.py", "docs/a.md"]) == jobs(
+        True, True, True, True
+    )
 
 
 def test_an_empty_list_runs_everything() -> None:
@@ -183,7 +233,7 @@ def test_code_of_main_that_the_merge_would_drop_counts(repo: Path) -> None:
     head = git(repo, "rev-parse", "HEAD")
     merge_for_test(repo)
 
-    assert run(repo, base=stale, head=head) == jobs(True, True, True)
+    assert run(repo, base=stale, head=head) == jobs(True, True, True, True)
 
 
 def test_moving_code_into_the_documentation_counts_the_old_path(repo: Path) -> None:
@@ -193,7 +243,7 @@ def test_moving_code_into_the_documentation_counts_the_old_path(repo: Path) -> N
     git(repo, "commit", "-q", "-m", "move")
     merge_for_test(repo)
 
-    assert run(repo) == jobs(True, True, True)
+    assert run(repo) == jobs(True, True, True, True)
 
 
 @pytest.mark.parametrize("base_ref", ["", "develop", "Main", "main2", "refs/heads/main"])
@@ -280,12 +330,30 @@ def test_the_changes_job_publishes_what_the_script_decides() -> None:
     }
 
 
-@pytest.mark.parametrize("name", ci_changes.OUTPUTS)
-def test_each_optional_job_runs_unless_changes_says_false(name: str) -> None:
+@pytest.mark.parametrize(
+    ("name", "output"),
+    [*((name, name) for name in ci_changes.OUTPUTS), ("dashboard-e2e", "dashboard")],
+)
+def test_each_optional_job_runs_unless_changes_says_false(name: str, output: str) -> None:
     job = ci()["jobs"][name]
 
     assert job["needs"] == "changes"
-    assert job["if"] == "${{ needs.changes.outputs." + name + " != 'false' }}"
+    assert job["if"] == "${{ needs.changes.outputs." + output + " != 'false' }}"
+
+
+def test_the_panel_has_its_two_jobs() -> None:
+    frontend = ci()["jobs"]["dashboard"]
+    e2e = ci()["jobs"]["dashboard-e2e"]
+    studio = ci()["jobs"]["studio"]
+
+    assert frontend["uses"] == (
+        "miguixinfo/miguixinfo-software-factory/.github/workflows/frontend-ci.yml@v1"
+    )
+    assert frontend["with"] == {"working-directory": "dashboard", "node-version": "22"}
+    # The same runner, actions and Node as the studio job, and nothing else.
+    assert e2e["runs-on"] == studio["runs-on"]
+    assert e2e["steps"][:3] == studio["steps"][:3]
+    assert e2e["steps"][3:] == [{"run": "make dashboard"}]
 
 
 @pytest.mark.parametrize("name", ["changes", "media-guard", "security", "pr-policy"])

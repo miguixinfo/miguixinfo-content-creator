@@ -811,12 +811,13 @@ crea un render nuevo y devuelve el vídeo a `review` (AD-9, AD-18).
 
 | Trabajo | Contenido | Origen |
 |---|---|---|
-| `changes` | `scripts/ci_changes.py` compara la fusión de prueba de la PR con su base y declara qué hacen falta de `python`, `studio`, `contracts` y `docs`. Ante la duda, o si la base no es `main`, todos | Propio |
+| `changes` | `scripts/ci_changes.py` compara la fusión de prueba de la PR con su base y declara qué hacen falta de `python`, `studio`, `contracts`, `docs` y `dashboard` (que decide también `dashboard-e2e`). Ante la duda, o si la base no es `main`, todos | Propio |
 | `docs` | Los tests que leen la documentación y `make contracts`, solo cuando no hace falta `python` | Propio |
 | `python` | `uv sync --locked`, ruff (formato y reglas), mypy estricto, `lint-imports`, pytest con cobertura >= 80 % en líneas **y** en ramas | Propio |
 | `contracts` | Regenera `schemas/` y falla si cambia; valida ejemplos; `mcc skills lint`; `mcc integrations validate` | Propio |
 | `studio` | `npm ci`, lint, muestreo de una composición sintética de 2 s con Chrome y render corto | Propio |
 | `dashboard` | `frontend-ci.yml@v1` con `working-directory: dashboard` y `node-version: "22"` | Factory |
+| `dashboard-e2e` | uv y Node 22; `make dashboard`, con los tests de contrato contra el `mcc` real y el arranque del panel compilado | Propio |
 | `telemetry` | Tests de `tools/gopro-telemetry`, desde E07 | Propio |
 | `media-guard` | `scripts/media_guard.py` sobre todos los objetos de la historia de la PR | Propio |
 | `security` | `security.yml@v1`: gitleaks, Semgrep y Trivy | Factory |
@@ -830,7 +831,7 @@ crea un render nuevo y devuelve el vídeo a `review` (AD-9, AD-18).
   un fichero añadido y luego borrado también falla. Límite de 1 MB. Medios solo en
   `tests/fixtures/media/`. La tipografía de `studio/assets/` va en una lista cerrada de binarios permitidos.
 - **Fallo cerrado.** El `gate` de la factory acepta trabajos omitidos sin más. Este solo acepta saltado `python`,
-  `studio`, `contracts` o `docs` si `changes` terminó bien y declaró `false` para ese trabajo; `python` y `docs` no
+  `studio`, `contracts`, `docs`, `dashboard` o `dashboard-e2e` si `changes` terminó bien y declaró `false` para ese trabajo; `python` y `docs` no
   pueden saltarse a la vez. `changes`, `media-guard`, `security` y `pr-policy` nunca se saltan. No se usan filtros
   `paths` en los disparadores. Un trabajo aparece en `ci.yml` en la misma PR que crea su carpeta.
 - **macOS.** La suite de Python se ejecuta en macOS cada semana y antes de cada versión, fuera de `gate`: los

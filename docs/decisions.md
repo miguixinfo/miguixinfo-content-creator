@@ -2126,3 +2126,47 @@ que decide Miguel.
   - `data.changed` es `true` en cuanto se añade algo al historial, aunque no se quite ningún archivo.
   - Los avisos de lo que no se ha podido leer y de las variables de rclone ignoradas van también en los errores
     posteriores al listado; `CLEANUP_NOT_ALLOWED` lleva por eso `data.warnings`.
+- 2026-12-28 — Historia 10.2 (biblioteca), paso 1: servidor del panel. **Pendiente de que el arquitecto confirme** las
+  dependencias de desarrollo y lo añadido a contracts-outline.md. Lo que la historia no decía:
+  - **Dependencias.** En marcha: `hono`, `@hono/node-server`, `react` y `react-dom`. De desarrollo: `typescript` 6
+    (`typescript-eslint` aún no admite la 7), `vite`, `@vitejs/plugin-react`, `vitest` con `@vitest/coverage-v8`,
+    `eslint`, `@eslint/js`, `typescript-eslint`, `prettier`, `json-schema-to-typescript`, `jsdom`,
+    `@testing-library/react`, `@testing-library/dom` y los tipos de Node y React. Versiones exactas, con
+    `ignore-scripts` en `dashboard/.npmrc` (lo respeta también el `npm ci` de `frontend-ci.yml`).
+  - **Trabajos de la CI y `factory.yml`:** van en otra PR, que fusiona Miguel. Hasta entonces la CI no ejecuta los tests
+    del panel.
+  - **Los tests de contrato van aparte** (`npm run test:contract`): `test:coverage` no necesita Python, así que sirve en
+    `frontend-ci.yml`; `make dashboard` ejecuta los dos.
+  - **Órdenes admitidas:** `GET /api/projects` (`project list`, sin paginar) y `GET /api/videos` (`video list`, con
+    `project` obligatorio, `limit` y `cursor`). Las cuentas del proyecto (E10-REQ-01.2) llegan con la pantalla.
+  - **Errores del panel:** con la forma del sobre, `command: "panel"` y códigos propios (`FORBIDDEN_HOST`,
+    `FORBIDDEN_ORIGIN`, `SESSION_EXPIRED`, `LINK_REFUSED`, `BAD_REQUEST`, `MCC_UNAVAILABLE`, 503; `MCC_TIMEOUT`, 504;
+    `MCC_BAD_OUTPUT`, 502; `PANEL_FAILED`). No son códigos de `mcc`.
+  - **Código de salida:** el sobre no lo lleva; va en la cabecera `X-MCC-Exit-Code`.
+  - **Enlace de entrada:** el token va tras `#`, que no llega a ningún servidor. Solo se escribe en la terminal si no
+    se puede abrir el navegador, para que no quede en la salida de quien arranque el panel.
+  - **`mcc` que se lanza:** el de `.venv/` del repositorio, no el primero del `PATH`. Recibe solo `PATH`, `HOME`,
+    carpetas y ajustes `MCC_*`; ninguna credencial.
+  - Una petición que el adaptador HTTP no entiende (una barra invertida, un `Host` imposible) recibe un 400 vacío, sin
+    llegar al panel.
+- 2026-12-29 — Historia 10.2, paso 1: cambios tras dos revisiones independientes, y la CI del panel.
+  - **La PR incluye la CI y `factory.yml`** (rutas protegidas), con el permiso de Miguel del 2026-12-25, «solo lo que
+    pide la historia»; la fusiona él. Sustituye a lo dicho antes de que irían en otra PR. Añade el componente
+    `dashboard`, los trabajos `dashboard` (`frontend-ci.yml@v1`) y `dashboard-e2e` (`make dashboard`), la salida
+    `dashboard` de `ci_changes.py` y sus dos saltos en `check_gate.py`. Un cambio en `dashboard/` sigue ejecutando
+    también los demás trabajos, como toda ruta que ninguna regla conoce.
+  - **Enlace de entrada:** ya no va como argumento del programa que abre el navegador (se ve en `ps`, también para
+    otros usuarios), sino en un HTML temporal 0600, en una carpeta 0700, que se borra al canjearlo, a los 60 s o al
+    cerrar el panel. Sin medir: un navegador que no pueda leer el directorio temporal (empaquetado con su propio
+    aislamiento, en Linux) no llegará al panel, y el enlace no se escribe si el abridor dice que ha ido bien. El panel
+    espera al abridor 3 s como mucho: si falla después, tampoco lo escribe.
+  - **Riesgo residual, para el arquitecto y Miguel:** al arrancar se comprueba que nadie contesta en `[::1]:<puerto>`,
+    pero el panel solo escucha en `127.0.0.1` (E10-REQ-09). Otro programa puede ocupar `::1` **después** del arranque y
+    recibir lo que el navegador pida a `localhost`, incluida la cabecera con el secreto de una página ya abierta.
+    Opciones: escuchar también en `::1` (cambia E10-REQ-09) o dejar de usar `localhost` (rompe la clave de acceso de la
+    historia 4).
+  - **Riesgo residual:** un *service worker* dejado en el puerto por otro programa se da de baja cuando el navegador
+    busca su versión nueva; hasta entonces puede servir la primera carga. No se envía `Clear-Site-Data: "storage"`
+    porque borraría también el `sessionStorage` del panel.
+  - **Errores nuevos del panel:** `PANEL_BUSY` y `CANCELLED`. **Dependencia de desarrollo nueva:**
+    `eslint-plugin-react-hooks` 7.1.1, pendiente de que el arquitecto la confirme con las demás.

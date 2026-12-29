@@ -17,8 +17,8 @@ from collections.abc import Sequence
 from pathlib import Path
 
 # `docs` is the cheap job with the tests that read the documentation. `python` runs them too.
-OUTPUTS = ("python", "studio", "contracts", "docs")
-CODE = frozenset({"python", "studio", "contracts"})
+OUTPUTS = ("python", "studio", "contracts", "docs", "dashboard")
+CODE = frozenset({"python", "studio", "contracts", "dashboard"})
 
 # Documentation: only these. Any other Markdown file, such as a card of `brain/`, is not.
 DOCUMENTS = ("README.md", "AGENTS.md", "CLAUDE.md")
@@ -35,7 +35,8 @@ RULES: tuple[tuple[str, frozenset[str]], ...] = (
     # The chrome and render tests import helpers from the other test folders.
     ("tests/", frozenset({"python", "studio"})),
     ("src/", CODE),
-    ("schemas/", frozenset({"python", "contracts"})),
+    # The panel generates its types from them.
+    ("schemas/", frozenset({"python", "contracts", "dashboard"})),
     ("integrations/", frozenset({"python", "contracts"})),
     ("scripts/", frozenset({"python", "contracts"})),
     (".agents/", frozenset({"python", "contracts"})),
