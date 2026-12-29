@@ -14,6 +14,11 @@ RENDERS: Final = "renders"
 RENDER_ID_PATTERN: Final = r"^rnd_[0-9A-HJKMNP-TV-Z]{26}$"
 # A rate written exactly: `30` or `30000/1001`.
 _RATE: Final = r"[1-9][0-9]{0,8}(/[1-9][0-9]{0,8})?"
+# The frames a second that a video may have, both included.
+_SLOWEST: Final = 1
+_FASTEST: Final = 240
+# An instant with its zone, as ISO 8601 writes it in full.
+_INSTANT: Final = r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})"
 
 
 class RenderKind(StrEnum):
@@ -113,7 +118,8 @@ def render_facts(content: bytes, render_id: str) -> RenderFacts:
 
 
 def _date(value: object) -> str | None:
-    if not isinstance(value, str):
+    # `fromisoformat` alone takes any separator and any length of fraction.
+    if not isinstance(value, str) or not re.fullmatch(_INSTANT, value, re.ASCII):
         return None
     try:
         datetime.fromisoformat(value)
@@ -124,11 +130,13 @@ def _date(value: object) -> str | None:
 
 def _rate(value: object) -> str | None:
     # `True` is an `int` too.
-    if type(value) is int and 0 < value < 10**9:
-        return str(value)
-    if isinstance(value, str) and re.fullmatch(_RATE, value):
-        return value
-    return None
+    if type(value) is int:
+        return str(value) if _SLOWEST <= value <= _FASTEST else None
+    if not isinstance(value, str) or not re.fullmatch(_RATE, value):
+        return None
+    frames, _, seconds = value.partition("/")
+    every = int(seconds or 1)
+    return value if _SLOWEST * every <= int(frames) <= _FASTEST * every else None
 
 
 def current_final(renders: Sequence[Mapping[str, Any]]) -> Mapping[str, Any] | None:
