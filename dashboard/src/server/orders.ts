@@ -44,6 +44,8 @@ const ORDERS: ReadonlyMap<string, Order> = new Map<string, Order>([
   ],
 ]);
 
+export const ROUTES: readonly string[] = [...ORDERS.keys()];
+
 /** Null for an unknown route, an unknown or repeated parameter, or a bad value. */
 export function orderFor(path: string, query: URLSearchParams): string[] | null {
   const order = ORDERS.get(path);

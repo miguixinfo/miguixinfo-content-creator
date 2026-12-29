@@ -10,6 +10,8 @@ export interface Sessions {
   /** The session secret, or null if the link is wrong, used or too old. */
   exchange(token: string): string | null;
   accepts(secret: string): boolean;
+  /** What must never be written. */
+  secrets(): string[];
 }
 
 /** In constant time, whatever the lengths. */
@@ -34,6 +36,7 @@ export function createSessions(now: () => number = Date.now): Sessions {
 
   return {
     linkToken,
+    secrets: () => (session ? [linkToken, session.secret] : [linkToken]),
     exchange(token) {
       if (!same(token, linkToken) || used || !alive(born, LINK_LIFE_MS)) return null;
       used = true;

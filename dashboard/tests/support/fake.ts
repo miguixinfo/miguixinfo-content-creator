@@ -9,6 +9,9 @@ export interface Plan {
   hang?: boolean;
   child?: boolean;
   waitMs?: number;
+  stderr?: string;
+  /** A child that outlives `mcc` holding only stderr. */
+  straggler?: boolean;
 }
 
 export interface Call {

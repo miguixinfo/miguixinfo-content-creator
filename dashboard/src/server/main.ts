@@ -7,6 +7,7 @@ const result = await start({
   env: process.env,
   say: (line) => process.stdout.write(`${line}\n`),
   complain: (line) => process.stderr.write(`${line}\n`),
-  open: (url) => openBrowser(url, process.env),
+  open: (url, spent) => openBrowser(url, process.env, spent),
+  signals: process,
 });
 if (typeof result === 'number') process.exitCode = result;

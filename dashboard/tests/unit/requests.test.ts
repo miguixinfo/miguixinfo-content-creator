@@ -105,6 +105,53 @@ describe('Origin', () => {
   });
 });
 
+describe('Sec-Fetch-Site', () => {
+  it.each(['cross-site', 'same-site', 'none', ''])('refuses «%s» in /api', async (site) => {
+    const headers = { ...session, 'sec-fetch-site': site };
+
+    for (const path of ['/api/projects', '/api/unknown']) {
+      const reply = await panel.send(path, { headers });
+
+      expect([reply.status, code(reply)]).toEqual([403, 'FORBIDDEN_ORIGIN']);
+    }
+    expect(untouched()).toBe(true);
+  });
+
+  it('accepts the panel itself, and the page from anywhere', async () => {
+    const own = { ...session, 'sec-fetch-site': 'same-origin' };
+
+    expect((await panel.send('/api/projects', { headers: own })).status).toBe(200);
+    expect((await panel.send('/', { headers: { 'sec-fetch-site': 'cross-site' } })).status).toBe(
+      200,
+    );
+  });
+});
+
+describe('a service worker left on this port by another program', () => {
+  it.each(['/sw.js', '/', '/api/anything?v=1', '/worker/../sw.js'])(
+    'is told to leave, whatever it asks for: %s',
+    async (path) => {
+      const reply = await panel.send(path, { headers: { 'service-worker': 'script' } });
+
+      expect(reply.status).toBe(200);
+      expect(reply.headers['content-type']).toBe('text/javascript; charset=utf-8');
+      expect(reply.headers['cache-control']).toBe('no-store');
+      expect(reply.body).toContain("addEventListener('install'");
+      expect(reply.body).toContain("addEventListener('activate'");
+      expect(reply.body).toContain('self.registration.unregister()');
+      expect(reply.body).not.toContain('fetch');
+      expect(reply.headers['clear-site-data']).toBeUndefined();
+      expect(untouched()).toBe(true);
+    },
+  );
+
+  it('is not answered to another host', async () => {
+    const headers = { 'service-worker': 'script', host: 'evil.test' };
+
+    expect((await panel.send('/sw.js', { headers })).status).toBe(403);
+  });
+});
+
 describe('only identifiers and known orders', () => {
   const videos = '/api/videos?project=uno';
 
@@ -115,6 +162,9 @@ describe('only identifiers and known orders', () => {
     '/api/videos?project=/etc/passwd',
     '/api/videos?project=uno/dos',
     '/api/videos/../projects',
+    '/api/./projects',
+    '/./api/projects',
+    '/api/projects/.',
     '/api/%70rojects',
     '/api//projects',
     '/../api/projects',

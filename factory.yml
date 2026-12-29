@@ -57,6 +57,11 @@ components:
       - studio/
     make_targets:
       - check
+  dashboard:
+    paths:
+      - dashboard/
+    make_targets:
+      - dashboard
 
 agents:
   # Máximo de historias en paralelo (una por worktree).

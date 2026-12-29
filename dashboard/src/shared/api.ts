@@ -1,11 +1,7 @@
 // What the server and the page agree on.
 import type { EnvelopeModel } from './generated/cli-envelope.js';
 import type { Kind as ProjectKind, Status as ProjectStatus } from './generated/project.js';
-import type {
-  Kind as VideoKind,
-  Kind1 as RenderKind,
-  Status as VideoStatus,
-} from './generated/video.js';
+import type { Kind as VideoKind, RenderModel, Status as VideoStatus } from './generated/video.js';
 
 export const PANEL_NAME = 'Panel';
 export const SESSION_HEADER = 'X-MCC-Session';
@@ -33,7 +29,7 @@ export interface ProjectItem {
 
 export interface LatestRender {
   render_id: string;
-  kind: RenderKind;
+  kind: RenderModel['kind'];
   version: number;
   duration_s: number;
 }

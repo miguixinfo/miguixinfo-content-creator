@@ -69,15 +69,18 @@ export async function startPanel(options: Partial<StartOptions> = {}) {
     argv: [],
     say: (line) => said.push(line),
     complain: (line) => said.push(line),
-    open: async (url) => {
-      links.push(url);
-      return true;
-    },
     webFolder: web,
     ...options,
+    open: async (url, spent) => {
+      links.push(url);
+      return options.open ? options.open(url, spent) : true;
+    },
     env: { PATH: process.env.PATH, ...options.env, MCC_DASHBOARD_PORT: String(port) },
   });
-  if (typeof result === 'number') throw new Error(`not started: ${said.join('\n')}`);
+  if (typeof result === 'number') {
+    rmSync(web, { recursive: true, force: true });
+    throw new Error(`not started: ${said.join('\n')}`);
+  }
   const server: Server = result;
   const origin = `http://localhost:${port}`;
   const token = new URL(links[0] ?? origin).hash.slice('#t='.length);

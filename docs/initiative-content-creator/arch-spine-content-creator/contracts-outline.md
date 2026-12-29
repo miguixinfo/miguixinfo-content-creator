@@ -1096,6 +1096,13 @@ clave" de "clave inyectada": en modo proxy informa `unknown` hasta usar `--onlin
 - **Respuestas** (historia 10.2): el sobre de `mcc` sin cambios, con su código de salida en `X-MCC-Exit-Code`. Estado
   HTTP: 0, 200; 2, 400; 3, 422; 4, 404; 5, 409; 6, 403; 7, 503; 8 y 9, 502; 1, 500. `GET /api/videos` exige `project`
   y admite `limit` y `cursor`.
+- **Errores del panel** (historia 10.2): el mismo sobre, con `command: "panel"` y códigos propios: `FORBIDDEN_HOST` y
+  `FORBIDDEN_ORIGIN` (403), `SESSION_EXPIRED` y `LINK_REFUSED` (401), `BAD_REQUEST` (400), `PANEL_BUSY` (503, hay 4
+  `mcc` en marcha y 32 órdenes esperando), `MCC_UNAVAILABLE` (503), `MCC_TIMEOUT` (504), `MCC_BAD_OUTPUT` (502),
+  `CANCELLED` (499, la petición se cortó) y `PANEL_FAILED` (500). Con `MCC_BAD_OUTPUT`, si `mcc` terminó, su código de
+  salida va en `error.details.exit_code` y en `X-MCC-Exit-Code`.
+- **Comprobaciones** (historia 10.2): en `/api`, un `Sec-Fetch-Site` distinto de `same-origin` es 403; una ruta con
+  segmentos `.` o `..` es 400; una petición con `Service-Worker: script` recibe un guion que da de baja al *worker*.
 - **Vídeo:** el servidor pide la ruta a `mcc asset resolve <id>` y sirve el proxy H.264. HEVC puede no
   reproducirse en el navegador.
 - **Recorte:** la interfaz envía `in_s` y `out_s`. En material real, `mcc` cambia el EDL; en vídeo generado,

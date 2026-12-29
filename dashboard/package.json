@@ -6,7 +6,7 @@
     "node": ">=22.22.2"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && tsc -p tsconfig.server.json && vite build",
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.json && tsc -p tsconfig.server.json && vite build",
     "start": "node dist/server/main.js",
     "lint": "eslint .",
     "format": "prettier --write .",
@@ -14,7 +14,8 @@
     "types": "node scripts/generate-types.mjs",
     "test": "vitest run --project unit",
     "test:coverage": "vitest run --project unit --coverage",
-    "test:contract": "vitest run --project contract"
+    "test:contract": "vitest run --project contract",
+    "test:smoke": "vitest run --project smoke"
   },
   "dependencies": {
     "@hono/node-server": "2.2.0",
@@ -32,6 +33,7 @@
     "@vitejs/plugin-react": "6.4.0",
     "@vitest/coverage-v8": "5.1.2",
     "eslint": "10.17.0",
+    "eslint-plugin-react-hooks": "7.1.1",
     "jsdom": "31.3.0",
     "json-schema-to-typescript": "17.0.2",
     "prettier": "3.10.3",

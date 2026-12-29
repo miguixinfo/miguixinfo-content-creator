@@ -178,6 +178,12 @@ def test_contract_declares_the_python_component() -> None:
     assert python["make_targets"] == ["check", "contracts", "media-guard", "hooks", "gitleaks"]
 
 
+def test_contract_declares_the_dashboard_component() -> None:
+    dashboard = load_contract()["components"]["dashboard"]
+
+    assert dashboard == {"paths": ["dashboard/"], "make_targets": ["dashboard"]}
+
+
 def test_contract_declares_the_integrations_component() -> None:
     integrations = load_contract()["components"]["integrations"]
 

@@ -34,7 +34,8 @@ studio:
 render-tests:
 	uv run --locked pytest -m render tests/render
 
-# The panel (`dashboard/`): install, style, types, unit and contract tests and build. It needs
+# The panel (`dashboard/`): install, style, types, unit and contract tests, build and a smoke test
+# of what it builds. It needs
 # Node >= 22.22.2, and the contract tests launch the real `mcc` of this repository. `make check`
 # does not run it, so that the Python job needs no Node.
 dashboard:
@@ -45,6 +46,7 @@ dashboard:
 	npm run test:coverage --prefix dashboard
 	npm run test:contract --prefix dashboard
 	npm run build --prefix dashboard
+	npm run test:smoke --prefix dashboard
 
 # What the `python` CI job runs; it includes the `contracts` job.
 # lint-imports goes first, so that a forbidden import is reported by its contract name.

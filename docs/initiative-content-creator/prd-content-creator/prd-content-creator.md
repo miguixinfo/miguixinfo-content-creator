@@ -402,8 +402,8 @@ subcomandos la decide la arquitectura.
 - **E01-REQ-04 — Check único:** CUANDO se abre o actualiza una PR, la CI debe publicar un único resultado `gate` que
   agrupe estilo, tipos, tests, cobertura, arquitectura y guardas.
 - **E01-REQ-05 — Fallo cerrado:** SI una comprobación obligatoria falla, se cancela o no se ejecuta, ENTONCES `gate`
-  debe fallar. Solo admite un trabajo saltado si es `python`, `studio`, `contracts` o `docs`, y `changes` terminó bien
-  y declaró que no hacía falta.
+  debe fallar. Solo admite un trabajo saltado si es `python`, `studio`, `contracts`, `docs`, `dashboard` o
+  `dashboard-e2e`, y `changes` terminó bien y declaró que no hacía falta.
 - **E01-REQ-06 — Medios por contenido:** CUANDO la CI revisa una PR, la guarda de medios debe identificar los
   archivos por su contenido, no solo por su extensión.
 - **E01-REQ-07 — Historial completo:** CUANDO la CI revisa una PR, las guardas de medios y secretos deben examinar

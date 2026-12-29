@@ -69,7 +69,9 @@ def test_the_program_exit_code(result: str, code: int) -> None:
     assert completed.returncode == code
 
 
-OPTIONAL = ["python", "studio", "contracts", "docs"]
+OPTIONAL = ["python", "studio", "contracts", "docs", "dashboard", "dashboard-e2e"]
+# The output of `changes` that decides each one.
+OUTPUT = {job: "dashboard" if job == "dashboard-e2e" else job for job in OPTIONAL}
 ALWAYS = ["changes", "media-guard", "security", "pr-policy"]
 JOBS = [*ALWAYS, *OPTIONAL]
 
@@ -86,7 +88,7 @@ def run_of(
 
 
 def nothing_needed(**changed: str) -> dict[str, str]:
-    return {**dict.fromkeys(OPTIONAL, "false"), **changed}
+    return {**dict.fromkeys(OUTPUT.values(), "false"), **changed}
 
 
 @pytest.mark.parametrize("job", OPTIONAL)
@@ -94,11 +96,13 @@ def test_a_job_that_changes_found_unnecessary_may_be_skipped(job: str) -> None:
     other = "python" if job == "docs" else "docs"
     needs = run_of({job: "skipped"}, nothing_needed(**{other: "true"}))
 
+    assert job in check_gate.SKIPPABLE
+
     assert check_gate.failures(needs, JOBS) == []
 
 
 def test_a_documentation_pull_request_passes() -> None:
-    skipped = {"python": "skipped", "studio": "skipped", "contracts": "skipped"}
+    skipped = dict.fromkeys([job for job in OPTIONAL if job != "docs"], "skipped")
 
     assert check_gate.failures(run_of(skipped, nothing_needed(docs="true")), JOBS) == []
 
@@ -106,7 +110,7 @@ def test_a_documentation_pull_request_passes() -> None:
 @pytest.mark.parametrize("job", OPTIONAL)
 @pytest.mark.parametrize("output", ["true", "", "False", "FALSE", False, None])
 def test_a_skip_needs_an_exact_false(job: str, output: object) -> None:
-    outputs: dict[str, object] = {**nothing_needed(), job: output}
+    outputs: dict[str, object] = {**nothing_needed(), OUTPUT[job]: output}
 
     assert f"{job}: skipped" in check_gate.failures(run_of({job: "skipped"}, outputs), JOBS)
 
@@ -140,6 +144,15 @@ def test_an_unnecessary_job_that_ran_and_did_not_succeed_fails(job: str, result:
     needs = run_of({job: result}, nothing_needed())
 
     assert check_gate.failures(needs, JOBS) == [f"{job}: {result}"]
+
+
+def test_the_browser_tests_of_the_panel_are_not_skipped_by_an_output_of_their_own() -> None:
+    needs = run_of(
+        {"dashboard-e2e": "skipped"},
+        nothing_needed(dashboard="true", **{"dashboard-e2e": "false"}),
+    )
+
+    assert check_gate.failures(needs, JOBS) == ["dashboard-e2e: skipped"]
 
 
 def test_python_and_the_documentation_tests_are_never_both_skipped() -> None:
@@ -222,7 +235,8 @@ def test_gate_runs_exactly_the_program() -> None:
     # The whole step: no `||`, `;`, `if:`, `continue-on-error` or another shell.
     assert step == {
         "run": "python3 scripts/check_gate.py"
-        " changes docs python studio contracts media-guard security pr-policy",
+        " changes docs python studio contracts dashboard dashboard-e2e"
+        " media-guard security pr-policy",
         "env": {"NEEDS_JSON": "${{ toJSON(needs) }}"},
     }
 

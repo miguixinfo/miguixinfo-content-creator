@@ -3,9 +3,16 @@ import { readdirSync, readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { generate, outputFolder } from '../../scripts/generate-types.mjs';
+import { generate, outputFolder, prepare } from '../../scripts/generate-types.mjs';
 
 describe('the generated types', () => {
+  it('lose `oneOf` only in the envelope', () => {
+    const schema = { type: 'object', oneOf: [] };
+
+    expect(prepare('cli-envelope', schema)).toEqual({ type: 'object' });
+    expect(prepare('video', schema)).toEqual(schema);
+  });
+
   it('are up to date with the contracts', async () => {
     const expected = await generate();
 

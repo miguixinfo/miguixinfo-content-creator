@@ -1,11 +1,11 @@
 // E10-REQ-09 and 09.1: only this machine, and no option to say otherwise.
-import { existsSync, readFileSync } from 'node:fs';
-import { connect } from 'node:net';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { connect, createServer, Socket } from 'node:net';
 import { networkInterfaces } from 'node:os';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { start, USAGE } from '../../src/server/panel.js';
+import { start, USAGE, type StartOptions } from '../../src/server/panel.js';
 import { freePort, startPanel, webFolder, type Panel } from '../support/panel.js';
 
 let panel: Panel | undefined;
@@ -28,7 +28,12 @@ function reaches(host: string, port: number): Promise<boolean> {
   });
 }
 
-async function run(argv: string[], env: NodeJS.ProcessEnv, web = webFolder()) {
+async function run(
+  argv: string[],
+  env: NodeJS.ProcessEnv,
+  web = webFolder(),
+  options: Partial<StartOptions> = {},
+) {
   const said: string[] = [];
   const complained: string[] = [];
   const result = await start({
@@ -38,7 +43,9 @@ async function run(argv: string[], env: NodeJS.ProcessEnv, web = webFolder()) {
     say: (line) => said.push(line),
     complain: (line) => complained.push(line),
     open: async () => true,
+    ...options,
   });
+  if (web !== '/nonexistent') rmSync(web, { recursive: true, force: true });
   return { result, said: said.join('\n'), complained: complained.join('\n') };
 }
 
@@ -137,5 +144,58 @@ describe('starting', () => {
     });
 
     expect(panel.said.join('\n')).toContain(links[0]);
+  });
+});
+
+/** A connection to `[::1]` that ends as told, whatever this machine has. */
+function answering(event: 'connect' | 'error', code = '') {
+  return (() => {
+    const socket = new Socket();
+    const error = Object.assign(new Error(code), { code });
+    queueMicrotask(() => socket.emit(event, ...(event === 'error' ? [error] : [])));
+    return socket;
+  }) as unknown as typeof connect;
+}
+
+const ipv6 = Object.values(networkInterfaces())
+  .flatMap((addresses) => addresses ?? [])
+  .some((address) => address.address === '::1');
+
+describe('the other address of localhost', () => {
+  it('stops the panel if somebody answers there', async () => {
+    const port = String(await freePort());
+
+    const { result, complained } = await run([], { MCC_DASHBOARD_PORT: port }, webFolder(), {
+      connect: answering('connect'),
+    });
+
+    expect(result).toBe(1);
+    expect(complained).toContain(`El puerto ${port} está ocupado`);
+  });
+
+  it.each(['ECONNREFUSED', 'EAFNOSUPPORT', 'EADDRNOTAVAIL'])(
+    'does not stop it with %s',
+    async (code) => {
+      const port = String(await freePort());
+
+      const { result } = await run([], { MCC_DASHBOARD_PORT: port }, webFolder(), {
+        connect: answering('error', code),
+      });
+
+      expect(typeof result).not.toBe('number');
+      if (typeof result !== 'number') result.close();
+    },
+  );
+
+  it.runIf(ipv6)('is looked at for real', async () => {
+    const other = createServer();
+    await new Promise<void>((done) => other.listen({ host: '::1', port: 0 }, done));
+    const { port } = other.address() as { port: number };
+
+    const { result, complained } = await run([], { MCC_DASHBOARD_PORT: String(port) });
+    other.close();
+
+    expect(result).toBe(1);
+    expect(complained).toContain('está ocupado');
   });
 });

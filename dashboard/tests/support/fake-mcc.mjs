@@ -16,6 +16,14 @@ if (plan.child) {
   });
   record({ event: 'child', pid: child.pid });
 }
+if (plan.straggler) {
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], {
+    stdio: ['ignore', 'ignore', 'inherit'],
+  });
+  child.unref();
+  record({ event: 'child', pid: child.pid });
+}
+if (plan.stderr) process.stderr.write(plan.stderr);
 if (plan.hang) setInterval(() => {}, 1000);
 else {
   setTimeout(() => {

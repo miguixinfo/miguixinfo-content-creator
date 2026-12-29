@@ -26,6 +26,7 @@ jobs:
       studio: ${{ steps.changes.outputs.studio }}
       contracts: ${{ steps.changes.outputs.contracts }}
       docs: ${{ steps.changes.outputs.docs }}
+      dashboard: ${{ steps.changes.outputs.dashboard }}
     steps:
       # No `ref`: the test merge of the pull request, which the script compares with its base.
       - uses: actions/checkout@v5
@@ -112,6 +113,29 @@ jobs:
           # HyperFrames would answer with this one instead of its own.
           PUPPETEER_EXECUTABLE_PATH: ""
 
+  # The panel: style, unit tests with coverage and build, with the workflow of the factory.
+  dashboard:
+    needs: changes
+    if: ${{ needs.changes.outputs.dashboard != 'false' }}
+    uses: miguixinfo/miguixinfo-software-factory/.github/workflows/frontend-ci.yml@v1
+    with:
+      working-directory: dashboard
+      node-version: "22"
+
+  # The panel against the real `mcc`, and the built panel started as `npm start` does.
+  dashboard-e2e:
+    needs: changes
+    if: ${{ needs.changes.outputs.dashboard != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v10.4.2
+      # The same Node 22 that SP-4 measured.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22.24.0"
+      - run: make dashboard
+
   # Run by hand there is no pull request: it checks origin/main..HEAD, empty on main.
   media-guard:
     runs-on: ubuntu-latest
@@ -142,13 +166,24 @@ jobs:
   # the pull request, so it reports under another name and never replaces its `gate`.
   gate:
     name: ${{ github.event_name == 'workflow_dispatch' && 'gate-manual' || 'gate' }}
-    needs: [changes, docs, python, studio, contracts, media-guard, security, pr-policy]
+    needs:
+      - changes
+      - docs
+      - python
+      - studio
+      - contracts
+      - dashboard
+      - dashboard-e2e
+      - media-guard
+      - security
+      - pr-policy
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - run: >-
           python3 scripts/check_gate.py
-          changes docs python studio contracts media-guard security pr-policy
+          changes docs python studio contracts dashboard dashboard-e2e
+          media-guard security pr-policy
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}

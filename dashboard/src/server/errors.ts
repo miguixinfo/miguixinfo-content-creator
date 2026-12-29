@@ -12,6 +12,9 @@ export const PANEL_ERRORS = {
   MCC_UNAVAILABLE: [503, 'No se puede lanzar mcc.', 'Ejecuta `make hooks` en el repositorio.'],
   MCC_TIMEOUT: [504, 'mcc no ha respondido a tiempo.', 'Espera un momento y vuelve a intentarlo.'],
   MCC_BAD_OUTPUT: [502, 'mcc ha respondido algo que no se entiende.', 'Ejecuta `mcc doctor`.'],
+  PANEL_BUSY: [503, 'El panel tiene demasiadas órdenes en espera.', 'Espera un momento.'],
+  // Nobody reads it: the request it would answer is gone.
+  CANCELLED: [499, 'La petición se ha cortado.', 'Recarga la página.'],
   PANEL_FAILED: [500, 'El panel ha fallado.', 'Arranca el panel otra vez.'],
 } as const satisfies Record<string, readonly [number, string, string]>;
 
@@ -23,7 +26,10 @@ export interface Answer {
   exitCode: number | null;
 }
 
-export function refusal(code: PanelErrorCode): Answer {
+const RETRYABLE: readonly PanelErrorCode[] = ['MCC_TIMEOUT', 'PANEL_BUSY'];
+
+/** `exitCode` is the one of the `mcc` whose answer is refused, if there is one. */
+export function refusal(code: PanelErrorCode, exitCode: number | null = null): Answer {
   const [status, message, hint] = PANEL_ERRORS[code];
   const envelope: Envelope = {
     schema_version: 1,
@@ -31,7 +37,13 @@ export function refusal(code: PanelErrorCode): Answer {
     command: 'panel',
     data: null,
     warnings: [],
-    error: { code, message, hint, retryable: code === 'MCC_TIMEOUT', details: {} },
+    error: {
+      code,
+      message,
+      hint,
+      retryable: RETRYABLE.includes(code),
+      details: exitCode === null ? {} : { exit_code: exitCode },
+    },
     meta: {
       request_id: randomUUID().replaceAll('-', ''),
       executed: false,
@@ -39,5 +51,5 @@ export function refusal(code: PanelErrorCode): Answer {
       version: 'panel',
     },
   };
-  return { status, body: JSON.stringify(envelope), exitCode: null };
+  return { status, body: JSON.stringify(envelope), exitCode };
 }

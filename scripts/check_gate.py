@@ -2,7 +2,7 @@
 
 Usage: check_gate.py JOB [JOB ...], with the `needs` context as JSON in NEEDS_JSON.
 A job may be skipped only if it is one of SKIPPABLE, `changes` succeeded and its output of
-the same name is exactly "false".
+the same name, or the one of OUTPUT_OF, is exactly "false".
 It runs with the runner's Python and the standard library only.
 """
 
@@ -15,7 +15,9 @@ from typing import Any
 GATE = "gate"
 CHANGES = "changes"
 # The media guard, the security scans and the pull request policy are not here: they always run.
-SKIPPABLE = ("python", "studio", "contracts", "docs")
+SKIPPABLE = ("python", "studio", "contracts", "docs", "dashboard", "dashboard-e2e")
+# The jobs that share the output of another.
+OUTPUT_OF = {"dashboard-e2e": "dashboard"}
 
 
 def not_needed(needs: Mapping[str, Any], job: str) -> bool:
@@ -26,7 +28,7 @@ def not_needed(needs: Mapping[str, Any], job: str) -> bool:
     return (
         changes.get("result") == "success"
         and isinstance(outputs, Mapping)
-        and outputs.get(job) == "false"
+        and outputs.get(OUTPUT_OF.get(job, job)) == "false"
     )
 
 

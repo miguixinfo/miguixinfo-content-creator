@@ -5,7 +5,12 @@ import { refusal, type Answer } from './errors.js';
 
 export const TIMEOUT_MS = 30_000;
 export const MAX_RUNNING = 4;
+export const MAX_WAITING = 32;
 const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
+// The end of `stderr` that is kept for the diagnosis.
+const MAX_ERROR_OUTPUT_BYTES = 8 * 1024;
+// How long what `mcc` left behind may hold `stderr` open once it has ended.
+const DRAIN_MS = 200;
 
 // What `mcc` needs to find its store and its folders. Nothing else is passed on: no
 // credentials, and nothing of the session.
@@ -54,19 +59,43 @@ export interface MccOptions {
   env: Readonly<Record<string, string>>;
   cwd: string;
   timeoutMs?: number;
+  /** Ends every order, running or waiting: the panel is closing. */
+  closing?: AbortSignal;
+  /** Told of an order whose answer is not one of `mcc`, with the end of its `stderr`. */
+  diagnose?: (code: string, exitCode: number | null, stderr: string) => void;
 }
 
-export type RunMcc = (args: readonly string[]) => Promise<Answer>;
+/** `gone` says that nobody waits for the answer any more. */
+export type RunMcc = (args: readonly string[], gone?: AbortSignal) => Promise<Answer>;
 
 export function createMccRunner(options: MccOptions): RunMcc {
   let running = 0;
   const waiting: (() => void)[] = [];
 
-  return async (args) => {
-    if (running >= MAX_RUNNING) await new Promise<void>((go) => waiting.push(go));
-    else running += 1;
+  /** Waits for a place. False if the order is given up before it gets one. */
+  function turn(signal: AbortSignal): Promise<boolean> {
+    return new Promise((resolve) => {
+      const go = () => {
+        signal.removeEventListener('abort', leave);
+        resolve(true);
+      };
+      const leave = () => {
+        waiting.splice(waiting.indexOf(go), 1);
+        resolve(false);
+      };
+      waiting.push(go);
+      signal.addEventListener('abort', leave, { once: true });
+    });
+  }
+
+  return async (args, gone) => {
+    const signal = AbortSignal.any([gone, options.closing].filter((one) => one !== undefined));
+    if (signal.aborted) return refusal('CANCELLED');
+    if (running < MAX_RUNNING) running += 1;
+    else if (waiting.length >= MAX_WAITING) return refusal('PANEL_BUSY');
+    else if (!(await turn(signal))) return refusal('CANCELLED');
     try {
-      return await launch(options, args);
+      return signal.aborted ? refusal('CANCELLED') : await launch(options, args, signal);
     } finally {
       // The place passes to the next in line, if any.
       const next = waiting.shift();
@@ -86,9 +115,16 @@ function kill(child: ChildProcess): void {
     }
   }
   child.stdout?.destroy();
+  child.stderr?.destroy();
 }
 
-function launch(options: MccOptions, args: readonly string[]): Promise<Answer> {
+type Failure = 'MCC_UNAVAILABLE' | 'MCC_TIMEOUT' | 'MCC_BAD_OUTPUT' | 'CANCELLED';
+
+function launch(
+  options: MccOptions,
+  args: readonly string[],
+  signal: AbortSignal,
+): Promise<Answer> {
   const [program, ...first] = options.command;
   return new Promise((resolve) => {
     let child: ChildProcess;
@@ -99,7 +135,7 @@ function launch(options: MccOptions, args: readonly string[]): Promise<Answer> {
         shell: false,
         // Its own group, so that a time out also ends what it started.
         detached: true,
-        stdio: ['ignore', 'pipe', 'ignore'],
+        stdio: ['ignore', 'pipe', 'pipe'],
       });
     } catch {
       resolve(refusal('MCC_UNAVAILABLE'));
@@ -107,24 +143,47 @@ function launch(options: MccOptions, args: readonly string[]): Promise<Answer> {
     }
     const output: Buffer[] = [];
     let size = 0;
-    let failure: 'MCC_UNAVAILABLE' | 'MCC_TIMEOUT' | 'MCC_BAD_OUTPUT' | null = null;
-    const timer = setTimeout(() => {
-      failure = 'MCC_TIMEOUT';
+    let errors = Buffer.alloc(0);
+    let cut = false;
+    let failure: Failure | null = null;
+    let drain: NodeJS.Timeout | undefined;
+    const end = (why: Failure) => {
+      failure = why;
       kill(child);
-    }, options.timeoutMs ?? TIMEOUT_MS);
+    };
+    const timer = setTimeout(() => end('MCC_TIMEOUT'), options.timeoutMs ?? TIMEOUT_MS);
+    const cancel = () => end('CANCELLED');
+    signal.addEventListener('abort', cancel, { once: true });
     child.stdout?.on('data', (chunk: Buffer) => {
       size += chunk.length;
-      if (size > MAX_OUTPUT_BYTES) {
-        failure = 'MCC_BAD_OUTPUT';
-        kill(child);
-      } else output.push(chunk);
+      if (size > MAX_OUTPUT_BYTES) end('MCC_BAD_OUTPUT');
+      else output.push(chunk);
+    });
+    child.stderr?.on('data', (chunk: Buffer) => {
+      errors = Buffer.concat([errors, chunk]);
+      if (errors.length > MAX_ERROR_OUTPUT_BYTES) {
+        errors = errors.subarray(-MAX_ERROR_OUTPUT_BYTES);
+        cut = true;
+      }
     });
     child.on('error', () => {
       failure = 'MCC_UNAVAILABLE';
     });
+    child.on('exit', () => {
+      drain = setTimeout(() => child.stderr?.destroy(), DRAIN_MS);
+    });
     child.on('close', (code) => {
       clearTimeout(timer);
-      resolve(failure ? refusal(failure) : answer(Buffer.concat(output).toString('utf8'), code));
+      clearTimeout(drain);
+      signal.removeEventListener('abort', cancel);
+      const body = Buffer.concat(output).toString('utf8');
+      const given = failure ? refusal(failure) : answer(body, code);
+      // A cut piece may start in the middle of a secret: that first word is left out.
+      const text = errors.toString('utf8');
+      const said = (cut ? text.replace(/^\S*/, '') : text).trim();
+      const why = failure ?? (isEnvelope(body, code === 0) ? null : 'MCC_BAD_OUTPUT');
+      if (why && why !== 'CANCELLED' && said) options.diagnose?.(why, code, said);
+      resolve(given);
     });
   });
 }
@@ -132,7 +191,9 @@ function launch(options: MccOptions, args: readonly string[]): Promise<Answer> {
 /** The envelope as `mcc` wrote it, with the HTTP status of its exit code. */
 function answer(body: string, exitCode: number | null): Answer {
   const status = exitCode === null ? undefined : HTTP_OF_EXIT_CODE[exitCode];
-  if (status === undefined || !isEnvelope(body, exitCode === 0)) return refusal('MCC_BAD_OUTPUT');
+  if (status === undefined || !isEnvelope(body, exitCode === 0)) {
+    return refusal('MCC_BAD_OUTPUT', exitCode);
+  }
   return { status, body, exitCode };
 }
 

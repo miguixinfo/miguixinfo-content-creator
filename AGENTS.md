@@ -38,7 +38,7 @@ make check      # todo; antes de cada push
 
 `make check` es lo que ejecuta el trabajo `python` de la CI, que solo corre cuando la PR cambia algo más que
 documentación. En cada PR, `gate` falla si algún trabajo falla, se cancela o no se ejecuta, salvo `python`, `studio`,
-`contracts` o `docs` saltados porque `changes` los ha declarado innecesarios.
+`contracts`, `docs`, `dashboard` o `dashboard-e2e` saltados porque `changes` los ha declarado innecesarios.
 
 ## Cerebro
 

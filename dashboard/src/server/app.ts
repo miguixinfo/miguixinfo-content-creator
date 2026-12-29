@@ -34,8 +34,18 @@ const HEADERS: Readonly<Record<string, string>> = {
 };
 
 const MAX_BODY_BYTES = 1024;
-// Dots that climb, encodings, backslashes and empty segments: no route of the panel has them.
-const SUSPICIOUS_PATH = /\.\.|%|\\|\/\//;
+// What a service worker that another program left registered on this port gets when the
+// browser looks for its new version: it unregisters itself and answers no request.
+const LEAVING_WORKER = `self.addEventListener('install', () => {
+  self.skipWaiting();
+});
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.registration.unregister());
+});
+`;
+// Dots that climb or stay, encodings, backslashes and empty segments: no route of the panel
+// has them.
+const SUSPICIOUS_PATH = /\.\.|%|\\|\/\/|\/\.(\/|$)/;
 
 export interface PanelOptions {
   /** The port it listens on: it is part of the only accepted `Host` and `Origin`. */
@@ -43,6 +53,8 @@ export interface PanelOptions {
   sessions: Sessions;
   runMcc: RunMcc;
   page: ReadonlyMap<string, Asset>;
+  /** The link has been exchanged: what still holds it can go. */
+  entered?: () => void;
 }
 
 function send(answer: Answer): Response {
@@ -65,7 +77,7 @@ function tokenOf(body: string): string | null {
   return typeof first[1] === 'string' ? first[1] : null;
 }
 
-export function createApp({ port, sessions, runMcc, page }: PanelOptions) {
+export function createApp({ port, sessions, runMcc, page, entered }: PanelOptions) {
   const host = `localhost:${port}`;
   const origin = `http://${host}`;
   const app = new Hono<{ Bindings: HttpBindings }>();
@@ -77,10 +89,19 @@ export function createApp({ port, sessions, runMcc, page }: PanelOptions) {
 
   app.use(async (c, next) => {
     if (c.req.header('host') !== host) return send(refusal('FORBIDDEN_HOST'));
+    if (c.req.header('service-worker') === 'script') {
+      const type = 'text/javascript; charset=utf-8';
+      return new Response(LEAVING_WORKER, { headers: { 'Content-Type': type } });
+    }
     // The target as it was sent: routing sees it already normalised.
     const target = c.env.incoming.url ?? '';
     const path = target.split('?', 1)[0] ?? '';
     if (!path.startsWith('/') || SUSPICIOUS_PATH.test(path)) return send(refusal('BAD_REQUEST'));
+    // The browser says where a request comes from: only the panel itself asks of `/api`.
+    const site = c.req.header('sec-fetch-site');
+    if (path.startsWith('/api') && site !== undefined && site !== 'same-origin') {
+      return send(refusal('FORBIDDEN_ORIGIN'));
+    }
     const from = c.req.header('origin');
     const reads = c.req.raw.method === 'GET' || c.req.raw.method === 'HEAD';
     if (from === undefined ? !reads : from !== origin) return send(refusal('FORBIDDEN_ORIGIN'));
@@ -96,6 +117,7 @@ export function createApp({ port, sessions, runMcc, page }: PanelOptions) {
       if (given === null) return send(refusal('BAD_REQUEST'));
       const secret = sessions.exchange(given);
       if (secret === null) return send(refusal('LINK_REFUSED'));
+      entered?.();
       return c.json({ secret } satisfies SessionGrant);
     },
   );
@@ -106,7 +128,7 @@ export function createApp({ port, sessions, runMcc, page }: PanelOptions) {
     }
     const url = new URL(c.req.url);
     const args = c.req.raw.method === 'GET' ? orderFor(url.pathname, url.searchParams) : null;
-    return send(args ? await runMcc(args) : refusal('BAD_REQUEST'));
+    return send(args ? await runMcc(args, c.req.raw.signal) : refusal('BAD_REQUEST'));
   });
 
   app.all('*', (c) => {

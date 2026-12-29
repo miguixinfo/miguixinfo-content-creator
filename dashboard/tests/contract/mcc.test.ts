@@ -12,7 +12,8 @@ import type { Envelope, Page, ProjectItem, VideoItem } from '../../src/shared/ap
 import { startPanel, type Panel } from '../support/panel.js';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
-const MCC: [string, ...string[]] = ['uv', 'run', '--no-sync', '--project', ROOT, 'mcc'];
+// The same `mcc` that the panel launches by default.
+const MCC = join(ROOT, '.venv/bin/mcc');
 
 const folder = mkdtempSync(join(tmpdir(), 'panel-store-'));
 const env = {
@@ -25,8 +26,14 @@ let panel: Panel;
 let session: Record<string, string>;
 
 function mcc(...args: string[]): { data: Record<string, unknown> } {
-  const [program, ...first] = MCC;
-  const output = execFileSync(program, [...first, ...args], { env, encoding: 'utf8' });
+  let output: string;
+  try {
+    output = execFileSync(MCC, args, { env, encoding: 'utf8' });
+  } catch (error) {
+    // The envelope says why.
+    const { stdout } = error as { stdout: string };
+    throw new Error(`mcc ${args.join(' ')}: ${stdout}`, { cause: error });
+  }
   return JSON.parse(output) as { data: Record<string, unknown> };
 }
 
@@ -39,6 +46,35 @@ async function get<Data>(path: string) {
     body,
     data: body.data as Data,
   };
+}
+
+const RENDER = `rnd_${'1'.repeat(26)}`;
+
+/**
+ * A render and a publication for a video. The account is made with `mcc`; the two entries
+ * cannot be made without a browser, real footage and an account enabled by hand, so they
+ * are written here.
+ */
+function publish(project: string, folderName: string) {
+  const video = join(env.MCC_CONTENT_ROOT, `projects/${project}/videos/${folderName}`);
+  const manifest = join(video, 'video.json');
+  const read = JSON.parse(readFileSync(manifest, 'utf8')) as Record<string, unknown>;
+  const render = {
+    render_id: RENDER,
+    kind: 'preview',
+    version: 1,
+    path: 'renders/v001.mp4',
+    sha256: '0'.repeat(64),
+    duration_s: 12.5,
+  };
+  writeFileSync(manifest, JSON.stringify({ ...read, renders: [render] }));
+  const zone = ['--timezone', 'Europe/Madrid', '--credential-ref', 'EXAMPLE_REF'];
+  mcc('account', 'create', 'cuenta-uno', '--platform', 'youtube', '--handle', 'prueba', ...zone);
+  mkdirSync(join(video, 'publications'), { recursive: true });
+  writeFileSync(
+    join(video, 'publications/cuenta-uno.json'),
+    JSON.stringify({ schema_version: 1, video_id: read.id, account_id: 'cuenta-uno' }),
+  );
 }
 
 beforeAll(async () => {
@@ -54,21 +90,9 @@ beforeAll(async () => {
   ] as const) {
     mcc('video', 'create', slug, '--project', project, '--date', '20261224');
   }
-  // Renders come from `video render`, which needs a browser: the entry is written here.
-  const manifest = join(env.MCC_CONTENT_ROOT, 'projects/uno/videos/20261224-a/video.json');
-  const video = JSON.parse(readFileSync(manifest, 'utf8')) as Record<string, unknown>;
-  video.renders = [
-    {
-      render_id: `rnd_${'1'.repeat(26)}`,
-      kind: 'preview',
-      version: 1,
-      path: 'renders/v001.mp4',
-      sha256: '0'.repeat(64),
-      duration_s: 12.5,
-    },
-  ];
-  writeFileSync(manifest, JSON.stringify(video));
-  panel = await startPanel({ env, mccCommand: MCC });
+  publish('uno', '20261224-a');
+  // No `mccCommand`: the one the panel looks for by itself.
+  panel = await startPanel({ env });
   session = await panel.enter();
 }, 120_000);
 
@@ -98,9 +122,9 @@ describe('what the panel reads', () => {
       title: 'a',
       kind: 'generated',
       status: 'idea',
-      accounts: [],
+      accounts: ['cuenta-uno'],
       latest_render: {
-        render_id: `rnd_${'1'.repeat(26)}`,
+        render_id: RENDER,
         kind: 'preview',
         version: 1,
         duration_s: 12.5,
