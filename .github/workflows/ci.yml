@@ -29,7 +29,7 @@ jobs:
       dashboard: ${{ steps.changes.outputs.dashboard }}
     steps:
       # No `ref`: the test merge of the pull request, which the script compares with its base.
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - id: changes
@@ -45,7 +45,7 @@ jobs:
     if: ${{ needs.changes.outputs.docs != 'false' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
       - run: uv run --locked pytest tests/unit/test_governance.py tests/unit/test_check_pr.py
       - run: make contracts
@@ -56,7 +56,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # `make check` includes media-guard, which reads the history.
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       # setup-uv publishes no major tag since v8, so the exact version is pinned.
@@ -70,7 +70,7 @@ jobs:
     if: ${{ needs.changes.outputs.contracts != 'false' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
       - run: make contracts
 
@@ -80,7 +80,7 @@ jobs:
     if: ${{ needs.changes.outputs.studio != 'false' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
       # The same Node 22 that SP-4 measured.
       - uses: actions/setup-node@v6
@@ -128,7 +128,7 @@ jobs:
     if: ${{ needs.changes.outputs.dashboard != 'false' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
       # The same Node 22 that SP-4 measured.
       - uses: actions/setup-node@v6
@@ -145,7 +145,7 @@ jobs:
   media-guard:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - run: python3 scripts/media_guard.py
@@ -164,7 +164,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # The test merge and its two parents: the guard of protected paths compares with the base.
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 2
       - run: python3 -m scripts.check_pr
@@ -189,7 +189,7 @@ jobs:
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - run: >-
           python3 scripts/check_gate.py
           changes docs python studio contracts dashboard dashboard-e2e
