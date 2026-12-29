@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test as base, type Page } from '@playwright/test';
 
-import { runPanel, type Running } from './panel.js';
+import { freePort, runPanel, type Running } from './panel.js';
 import {
   EXPECTED,
   fingerprints,
@@ -122,7 +122,7 @@ test('shows one card per video, and only of the chosen project', async ({ page, 
   await cardsOf(page, FIRST);
 
   await project(page, SECOND).click();
-  await expect(band).toHaveText(`B${SECOND}@ejemplo.dos`);
+  await expect(band).toHaveText(`B${SECOND}@ejemplo.dosEn pausa`);
   await cardsOf(page, SECOND);
   for (const title of Object.keys(EXPECTED[FIRST])) {
     await expect(page.getByText(title)).toHaveCount(0);
@@ -233,7 +233,14 @@ for (const scheme of SCHEMES) {
         await open(page, panel);
         await cardsOf(page, FIRST);
         if (SHOTS) {
+          // In the dark ones, the paused project.
+          if (scheme === 'dark') {
+            await project(page, SECOND).click();
+            await cardsOf(page, SECOND);
+          }
           await page.screenshot({ path: join(SHOTS, `biblioteca-${size.width}-${scheme}.png`) });
+          await project(page, FIRST_NAME).click();
+          await cardsOf(page, FIRST);
         }
 
         const background = await page.evaluate(
@@ -385,3 +392,168 @@ for (const host of ['127.0.0.1', 'localhost']) {
     }
   });
 }
+
+test('stays on the chosen project after a reload', async ({ page, panel }) => {
+  await open(page, panel);
+  await project(page, SECOND).click();
+  await cardsOf(page, SECOND);
+
+  await page.reload();
+
+  await cardsOf(page, SECOND);
+  await expect(project(page, SECOND)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('heading', { name: `${SECOND} está en pausa` })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Reanudar/ })).toHaveCount(0);
+  expect(page.url()).toBe(`${panel.origin}/`);
+  await noSeriousFaults(page);
+});
+
+const FAILED = {
+  status: 504,
+  contentType: 'application/json',
+  body: JSON.stringify({
+    schema_version: 1,
+    ok: false,
+    command: 'panel',
+    data: null,
+    warnings: [],
+    error: { code: 'MCC_TIMEOUT', message: 'No ha respondido.', hint: 'Espera.' },
+    meta: {},
+  }),
+};
+
+test('does not say that there are no accounts when they cannot be read', async ({
+  page,
+  panel,
+}) => {
+  await page.route('**/api/account?*', (route) => route.fulfill(FAILED));
+  await open(page, panel);
+  const band = page.getByRole('banner');
+
+  await expect(band).toHaveText(`${FIRST_NAME}Cuentas sin leer`);
+  await expect(band).toHaveClass('band pn');
+  await expect(page.getByText('Sin cuentas')).toHaveCount(0);
+  await expect(page.getByRole('alert')).toContainText('Cuenta cuenta-dos');
+  await noSeriousFaults(page);
+
+  await page.unroute('**/api/account?*');
+  await page.getByRole('button', { name: 'Volver a intentar' }).click();
+
+  await expect(band).toHaveText(`A${FIRST_NAME}@ejemplo.uno`);
+  await expect(band).toHaveClass('band pa');
+  await expect(project(page, SECOND)).toHaveClass('ver pb');
+});
+
+/** Tab until the focus is on a button with these words. */
+async function tabToButton(page: Page, name: string) {
+  const button = page.getByRole('button', { name });
+  await expect(button).toBeVisible();
+  for (let presses = 0; presses < 30; presses += 1) {
+    await page.keyboard.press('Tab');
+    if (await button.evaluate((element) => element === document.activeElement)) return;
+  }
+  throw new Error(`Tab does not reach «${name}».`);
+}
+
+test('moves the focus to what a key has brought', async ({ page, panel }) => {
+  // More videos than the example store has: the answers are made here.
+  const items = Array.from({ length: 60 }, (_, index) => ({
+    video_id: `vid_${index}`,
+    title: `Vídeo ${index + 1}`,
+    kind: 'generated',
+    status: 'idea',
+    latest_render: null,
+  }));
+  let failing = true;
+  await page.route('**/api/videos?*', (route) => {
+    if (failing) return route.fulfill(FAILED);
+    const from = Number(new URL(route.request().url()).searchParams.get('cursor') ?? 0);
+    const next = from + 50 < items.length ? String(from + 50) : null;
+    const data = { items: items.slice(from, from + 50), next_cursor: next };
+    return route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true, data, warnings: [] }),
+    });
+  });
+  await page.goto(panel.link);
+  await expect(page.getByRole('alert')).toBeVisible();
+  failing = false;
+
+  await tabToButton(page, 'Volver a intentar');
+  await page.keyboard.press('Enter');
+
+  const title = page.getByRole('heading', { level: 1 });
+  await expect(title).toBeFocused();
+  await expect(title).toHaveCSS('outline-style', 'solid');
+  await expect(videos(page)).toHaveCount(50);
+
+  await tabToButton(page, 'Cargar más');
+  await page.keyboard.press('Enter');
+
+  await expect(videos(page)).toHaveCount(60);
+  await expect(videos(page).nth(50)).toBeFocused();
+  await expect(videos(page).nth(50)).toHaveCSS('outline-style', 'solid');
+});
+
+test('fits in a phone at twice its text size', async ({ page, panel }) => {
+  // 390 by 844 at 200 %.
+  await page.setViewportSize({ width: 195, height: 422 });
+  await open(page, panel);
+  for (const name of [FIRST_NAME, SECOND]) {
+    await project(page, name).click();
+    await expect(videos(page).first()).toBeVisible();
+    await noSidewaysScroll(page);
+
+    // Nothing of the menu lies over the rest of it, nor spills out of its own button.
+    const boxes = await page
+      .getByRole('navigation')
+      .getByRole('button')
+      .evaluateAll((buttons) =>
+        buttons.map((button) => {
+          const { left, right, top, bottom } = button.getBoundingClientRect();
+          const spills = button.scrollWidth > button.clientWidth;
+          return { left, right, top, bottom, spills };
+        }),
+      );
+    expect(boxes).toHaveLength(3);
+    for (const [index, one] of boxes.entries()) {
+      expect(one.spills).toBe(false);
+      expect(one.left).toBeGreaterThanOrEqual(0);
+      expect(one.right).toBeLessThanOrEqual(195);
+      for (const other of boxes.slice(index + 1)) {
+        const apart =
+          one.right <= other.left ||
+          other.right <= one.left ||
+          one.bottom <= other.top ||
+          other.bottom <= one.top;
+        expect(apart).toBe(true);
+      }
+    }
+    // Nor do the words of the page spill out of their boxes.
+    const spilling = await page
+      .locator('.band, .ver, .fila, .aviso, .filtro, .nav small')
+      .evaluateAll((all) =>
+        all.filter((one) => one.scrollWidth > one.clientWidth).map((one) => one.className),
+      );
+    expect(spilling).toEqual([]);
+  }
+});
+
+test('starts on another port when the chosen one is taken', async () => {
+  const taken = createServer();
+  await new Promise<void>((done) => taken.listen(0, '127.0.0.1', done));
+  const busy = (taken.address() as AddressInfo).port;
+  const given: number[] = [];
+  const pick = async () => {
+    given.push(given.length === 0 ? busy : await freePort());
+    return given.at(-1) ?? busy;
+  };
+  const panel = await runPanel(store, folder, pick);
+  try {
+    expect(given).toHaveLength(2);
+    expect(panel.origin).toBe(`http://localhost:${given[1]}`);
+  } finally {
+    await panel.stop();
+    taken.close();
+  }
+});

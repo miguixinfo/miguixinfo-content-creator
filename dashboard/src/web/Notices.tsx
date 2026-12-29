@@ -1,49 +1,75 @@
 // What the page says when something goes wrong. Everything of `mcc` is shown as text.
+import { Fragment } from 'react';
+
 import type { Failure, Warning } from './api.js';
 import { Icon } from './Icon.js';
 import type { Problem } from './useFetch.js';
 
+interface Retry {
+  retry: () => void;
+  /** A question is on its way: the button says so and asks nothing more. */
+  busy: boolean;
+}
+
+function RetryButton({ retry, busy, label }: Retry & { label: string }) {
+  return (
+    <button
+      type="button"
+      className="b t"
+      aria-disabled={busy}
+      onClick={() => {
+        if (!busy) retry();
+      }}
+    >
+      {busy ? 'Cargando…' : label}
+    </button>
+  );
+}
+
+/** One notice for all that failed, each with what it was about, and one button. */
 export function FailureNotice({
   title,
-  failure,
+  failures,
   retry,
-}: {
-  title: string;
-  failure: Failure;
-  retry?: () => void;
-}) {
+  busy,
+}: Retry & { title: string; failures: { of?: string; failure: Failure }[] }) {
   return (
     <div className="aviso mal" role="alert">
       <Icon name="warning" />
       <div>
         <h2>{title}</h2>
-        <p>{failure.message}</p>
-        <p>{failure.hint}</p>
-        <p className="s">
-          Código para el agente: <span className="m">{failure.code}</span>
-        </p>
-        {failure.exitCode !== null && (
-          <p className="s">
-            Código de salida: <span className="m">{failure.exitCode}</span>
-          </p>
-        )}
-        {retry && (
-          <button type="button" className="b t" onClick={retry}>
-            Volver a intentar
-          </button>
-        )}
+        {failures.map(({ of, failure }, index) => (
+          <Fragment key={of ?? index}>
+            {of && (
+              <p>
+                <strong>{of}</strong>
+              </p>
+            )}
+            <p>{failure.message}</p>
+            <p>{failure.hint}</p>
+            <p className="s">
+              Código para el agente: <span className="m">{failure.code}</span>
+            </p>
+            {failure.exitCode !== null && (
+              <p className="s">
+                Código de salida: <span className="m">{failure.exitCode}</span>
+              </p>
+            )}
+          </Fragment>
+        ))}
+        <RetryButton retry={retry} busy={busy} label="Volver a intentar" />
       </div>
     </div>
   );
 }
 
-export function ProblemNotice({ problem, retry }: { problem: Problem; retry: () => void }) {
+export function ProblemNotice({ problem, ...again }: Retry & { problem: Problem }) {
   if (problem.kind === 'failed') {
     return (
       <FailureNotice
         title="No se ha podido leer la biblioteca"
-        failure={problem.failure}
-        retry={retry}
+        failures={[{ failure: problem.failure }]}
+        {...again}
       />
     );
   }
@@ -59,9 +85,7 @@ export function ProblemNotice({ problem, retry }: { problem: Problem; retry: () 
         <p className="s">
           Código para el agente: <span className="m">CONNECTION_LOST</span>
         </p>
-        <button type="button" className="b t" onClick={retry}>
-          Probar ahora
-        </button>
+        <RetryButton {...again} label="Probar ahora" />
       </div>
     </div>
   );

@@ -116,7 +116,11 @@ describe('what the panel reads', () => {
     expect([status, exit]).toEqual([200, '0']);
     expect(data.next_cursor).toBeNull();
     expect(data.items.map((item) => item.project_id)).toEqual(['dos', 'uno', 'vacio']);
-    expect(data.items[0]).toMatchObject({ name: 'dos', kind: 'generated', status: 'active' });
+    expect(Object.keys(data).sort()).toEqual(['items', 'next_cursor']);
+    for (const item of data.items) {
+      expect(Object.keys(item).sort()).toEqual(['name', 'project_id', 'status']);
+    }
+    expect(data.items[0]).toEqual({ project_id: 'dos', name: 'dos', status: 'active' });
   });
 
   it('of the accounts of a project', async () => {
@@ -124,8 +128,8 @@ describe('what the panel reads', () => {
     const account = await get<AccountData>('/api/account?account=cuenta-uno');
 
     expect([project.status, account.status]).toEqual([200, 200]);
-    expect(project.data.project.accounts).toEqual(['cuenta-uno']);
-    expect(account.data.account.handle).toBe('prueba');
+    expect(project.data).toStrictEqual({ project: { accounts: ['cuenta-uno'] } });
+    expect(account.data).toStrictEqual({ account: { handle: 'prueba' } });
   });
 
   it('of video list, of one project and page by page', async () => {
@@ -133,19 +137,13 @@ describe('what the panel reads', () => {
 
     expect(first.status).toBe(200);
     expect(first.data.items).toHaveLength(1);
-    expect(first.data.items[0]).toMatchObject({
+    expect(Object.keys(first.data).sort()).toEqual(['items', 'next_cursor']);
+    expect(first.data.items[0]).toStrictEqual({
       video_id: expect.stringMatching(/^vid_/),
-      project_id: 'uno',
       title: 'a',
       kind: 'generated',
       status: 'idea',
-      accounts: ['cuenta-uno'],
-      latest_render: {
-        render_id: RENDER,
-        kind: 'preview',
-        version: 1,
-        duration_s: 12.5,
-      },
+      latest_render: { version: 1, duration_s: 12.5 },
     });
     const cursor = first.data.next_cursor;
     expect(cursor).toEqual(expect.any(String));
@@ -154,6 +152,11 @@ describe('what the panel reads', () => {
 
     expect(next.data.items.map((item) => [item.title, item.latest_render])).toEqual([['b', null]]);
     expect(next.data.next_cursor).toBeNull();
+
+    // The page asks for what is left all at once, with the cursor of a smaller page.
+    const rest = await get<Page<VideoItem>>(`/api/videos?project=uno&limit=500&cursor=${cursor}`);
+
+    expect(rest.data).toStrictEqual(next.data);
   });
 
   it('of a project without videos', async () => {

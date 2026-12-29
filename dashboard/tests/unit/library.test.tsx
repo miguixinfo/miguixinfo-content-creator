@@ -18,12 +18,10 @@ import { envelope, fakeMcc } from '../support/fake.js';
 function video(number: number, more: Partial<VideoItem> = {}): VideoItem {
   return {
     video_id: `vid_${number}`,
-    project_id: 'uno',
     title: `Vídeo ${number}`,
     kind: 'generated',
     status: 'idea',
     latest_render: null,
-    accounts: [],
     ...more,
   };
 }
@@ -68,7 +66,6 @@ function panel({
       const items = Object.keys(videos).map((id) => ({
         project_id: id,
         name: id,
-        kind: 'generated',
         status: paused.includes(id) ? 'paused' : 'active',
       }));
       return ok({ items, next_cursor: null });
@@ -83,8 +80,9 @@ function panel({
     }
     const all = videos[project] ?? [];
     const from = Number(url.searchParams.get('cursor') ?? 0);
-    const next = from + PAGE < all.length ? String(from + PAGE) : null;
-    return ok({ items: all.slice(from, from + PAGE), next_cursor: next }, warnings);
+    const to = from + Number(url.searchParams.get('limit') ?? PAGE);
+    const next = to < all.length ? String(to) : null;
+    return ok({ items: all.slice(from, to), next_cursor: next }, warnings);
   });
   return { request: request as unknown as typeof fetch, asked };
 }
@@ -128,12 +126,7 @@ describe('a video', () => {
   });
 
   it('shows its title, type, state, last version and length', async () => {
-    const latest_render = {
-      render_id: 'rnd',
-      kind: 'final',
-      version: 3,
-      duration_s: 24.2,
-    } as const;
+    const latest_render = { version: 3, duration_s: 24.2 };
     open({
       videos: {
         uno: [video(1, { status: 'review', latest_render }), video(2, { kind: 'footage' })],
@@ -171,7 +164,7 @@ describe('a video', () => {
 
 describe('where Miguel is', () => {
   const two = {
-    videos: { uno: [video(1)], dos: [video(2, { project_id: 'dos', title: 'Otro' })] },
+    videos: { uno: [video(1)], dos: [video(2, { title: 'Otro' })] },
     accounts: { uno: ['cuenta-uno'], dos: ['cuenta-dos', 'cuenta-uno'] },
     paused: ['dos'],
   };
@@ -284,13 +277,18 @@ describe('the list', () => {
   });
 
   it('filters every video of the project, also those not loaded yet', async () => {
-    open({ videos: { uno: sixty } });
+    const { asked } = open({ videos: { uno: sixty } });
     await screen.findByRole('list', { name: 'Vídeos' });
 
     fireEvent.change(filter(), { target: { value: 'review' } });
 
     expect(await screen.findByText('Vídeo 60')).toBeTruthy();
     expect(cards()).toHaveLength(5);
+    // What is left is asked for all at once, not page by page.
+    expect(asked.filter((path) => path.startsWith('/api/videos'))).toEqual([
+      '/api/videos?project=uno',
+      '/api/videos?project=uno&limit=500&cursor=50',
+    ]);
     expect(screen.queryByRole('button', { name: 'Cargar más' })).toBeNull();
 
     fireEvent.change(filter(), { target: { value: 'all' } });
@@ -458,5 +456,318 @@ describe('when the panel fails', () => {
 
     expect(await screen.findByText('La sesión ha caducado')).toBeTruthy();
     expect(asked).toEqual([]);
+  });
+});
+
+/** An answer that the test releases when it wants to. */
+function held() {
+  let release = () => {};
+  const waited = new Promise<void>((done) => (release = done));
+  return { waited, release: () => release() };
+}
+
+const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>('button', { name });
+const band = () => screen.getByRole('banner');
+
+describe('accounts that cannot be read', () => {
+  const three = {
+    videos: { uno: [video(1)], dos: [video(2)], tres: [video(3)] },
+    accounts: { uno: ['cuenta-uno'], dos: ['cuenta-dos'], tres: [] },
+  };
+
+  /** Fails the question of these projects or accounts while `failing` says so. */
+  function failing(...ids: string[]) {
+    const state = { failing: true };
+    const instead = (url: URL) => {
+      const id =
+        url.pathname === '/api/project'
+          ? url.searchParams.get('project')
+          : url.searchParams.get('account');
+      return state.failing && ids.includes(id ?? '') ? answered(refusal('MCC_TIMEOUT')) : null;
+    };
+    return { state, instead };
+  }
+
+  const tone = (name: RegExp) => screen.getByRole('button', { name }).className;
+
+  it.each([
+    ['project', 'uno', 'Proyecto uno'],
+    ['account', 'cuenta-uno', 'Cuenta cuenta-uno'],
+  ])('does not say that there are none when the %s fails', async (_, id, who) => {
+    const { instead } = failing(id);
+    open({ ...three, instead });
+    await screen.findByText('Vídeo 1');
+
+    // Neither «Sin cuentas», nor a made up handle, nor a letter or colour of an account.
+    expect(band().textContent).toBe('unoCuentas sin leer');
+    expect(band().className).toBe('band pn');
+    expect(button(/uno/).textContent).toBe('unoCuentas sin leer');
+    expect(document.body.textContent).not.toContain('@cuenta');
+    expect(within(screen.getByRole('alert')).getByText(who)).toBeTruthy();
+  });
+
+  it('gives no colour to any project until every account is read', async () => {
+    const { state, instead } = failing('cuenta-uno');
+    open({ ...three, instead });
+    await screen.findByText('Vídeo 1');
+
+    // The second project was read, but its colour depends on the ones before it.
+    expect(tone(/dos/)).toBe('ver pn');
+    expect(tone(/tres/)).toBe('ver pn');
+    expect(button(/dos/).textContent).toBe('Bdos@ejemplo.dos');
+    fireEvent.click(button(/dos/));
+    expect(band().className).toBe('band pn');
+    state.failing = false;
+
+    fireEvent.click(button('Volver a intentar'));
+
+    await vi.waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(tone(/uno/)).toBe('ver pa');
+    expect(tone(/dos/)).toBe('ver pb');
+    expect(band().className).toBe('band pb');
+    expect(button(/uno/).textContent).toBe('Auno@ejemplo.uno');
+  });
+
+  it('shows every failure, each with its project or account', async () => {
+    const { instead } = failing('uno', 'cuenta-dos');
+    open({ ...three, instead });
+
+    const notice = await screen.findByRole('alert');
+    expect(within(notice).getByText('Proyecto uno')).toBeTruthy();
+    expect(within(notice).getByText('Cuenta cuenta-dos')).toBeTruthy();
+    expect(within(notice).getAllByText('MCC_TIMEOUT')).toHaveLength(2);
+    expect(within(notice).getAllByRole('button')).toHaveLength(1);
+  });
+});
+
+describe('the warnings of the other orders', () => {
+  it.each(['/api/projects', '/api/project', '/api/account'])('shows those of %s', async (path) => {
+    const warning = { code: 'SOME_WARNING', message: `Aviso de ${path}` };
+    const bodies: Record<string, unknown> = {
+      '/api/projects': {
+        items: [{ project_id: 'uno', name: 'uno', status: 'active' }],
+        next_cursor: null,
+      },
+      '/api/project': { project: { accounts: ['cuenta-uno'] } },
+      '/api/account': { account: { handle: 'ejemplo.uno' } },
+    };
+    open({
+      instead: (url) => (url.pathname === path ? ok(bodies[path], [warning]) : null),
+      accounts: { uno: ['cuenta-uno'] },
+    });
+
+    expect(await screen.findByText(`Aviso de ${path}`)).toBeTruthy();
+  });
+});
+
+describe('a paused project', () => {
+  it('says so with the words of the design, without a button to resume it', async () => {
+    open({ accounts: { uno: ['cuenta-dos'] }, paused: ['uno'] });
+
+    const title = await screen.findByRole('heading', { name: 'uno está en pausa' });
+    const notice = title.closest('[role="status"]');
+    expect(notice?.className).toBe('aviso ojo');
+    expect(notice?.textContent).toBe(
+      'uno está en pausaNo se publica nada en @ejemplo.dos hasta que lo reanudes. ' +
+        'Puedes ver, recortar y aprobar vídeos.',
+    );
+    expect(screen.queryByRole('button', { name: /Reanudar/ })).toBeNull();
+  });
+
+  it('names no account when it has none or they are not read', async () => {
+    open({ paused: ['uno'] });
+
+    const title = await screen.findByRole('heading', { name: 'uno está en pausa' });
+    expect(title.closest('[role="status"]')?.textContent).toBe(
+      'uno está en pausaPuedes ver, recortar y aprobar vídeos.',
+    );
+  });
+});
+
+describe('the chosen project', () => {
+  const two = { videos: { uno: [video(1)], dos: [video(2)] } };
+
+  it('is the same after the page is loaded again, if it is still there', async () => {
+    open(two);
+    await screen.findByText('Vídeo 1');
+    fireEvent.click(button(/dos/));
+    cleanup();
+
+    open(two);
+    expect(await screen.findByText('Vídeo 2')).toBeTruthy();
+    cleanup();
+
+    open({ videos: { uno: [video(1)] } });
+    expect(await screen.findByText('Vídeo 1')).toBeTruthy();
+  });
+});
+
+describe('while an answer is on its way', () => {
+  const sixty = Array.from({ length: 60 }, (_, index) => video(index + 1));
+
+  it('says that the next videos are coming and asks only once', async () => {
+    const answer = held();
+    const { asked } = open({
+      videos: { uno: sixty },
+      instead: async (url) => {
+        if (url.searchParams.has('cursor')) await answer.waited;
+        return null;
+      },
+    });
+    await screen.findByRole('list', { name: 'Vídeos' });
+    const load = button('Cargar más');
+    fireEvent.click(load);
+
+    expect(load.textContent).toBe('Cargando…');
+    expect(load.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(load);
+    await act(async () => answer.release());
+
+    expect(asked.filter((path) => path.includes('cursor'))).toHaveLength(1);
+    expect(cards()).toHaveLength(60);
+  });
+
+  it('asks once for the next videos that failed, however many times it is pressed', async () => {
+    const answer = held();
+    let times = 0;
+    open({
+      videos: { uno: sixty },
+      instead: async (url) => {
+        if (!url.searchParams.has('cursor')) return null;
+        times += 1;
+        if (times > 1) await answer.waited;
+        return answered(refusal('MCC_TIMEOUT'));
+      },
+    });
+    await screen.findByRole('list', { name: 'Vídeos' });
+    fireEvent.click(button('Cargar más'));
+    await screen.findByRole('alert');
+    const load = button('Cargar más');
+    fireEvent.click(load);
+    await vi.waitFor(() => expect(times).toBe(2));
+
+    fireEvent.click(load);
+    await act(async () => answer.release());
+
+    expect(times).toBe(2);
+  });
+
+  it('adds nothing twice when the filter changes before the next videos arrive', async () => {
+    const answers = [held(), held()];
+    let at = 0;
+    const { asked } = open({
+      videos: { uno: sixty },
+      instead: async (url) => {
+        if (url.searchParams.has('cursor')) await answers[at++]?.waited;
+        return null;
+      },
+    });
+    await screen.findByRole('list', { name: 'Vídeos' });
+    fireEvent.click(button('Cargar más'));
+    await vi.waitFor(() => expect(at).toBe(1));
+    fireEvent.change(filter(), { target: { value: 'draft' } });
+    await vi.waitFor(() => expect(at).toBe(2));
+    await act(async () => answers.forEach((answer) => answer.release()));
+
+    expect(asked.filter((path) => path.includes('cursor'))).toHaveLength(2);
+    await vi.waitFor(() => expect(cards()).toHaveLength(60));
+  });
+
+  it.each([
+    ['/api/videos', 'Volver a intentar'],
+    ['/api/project', 'Volver a intentar'],
+  ])('says that %s is asked again, and asks only once', async (path, name) => {
+    const answer = held();
+    let times = 0;
+    open({
+      instead: async (url) => {
+        if (url.pathname !== path) return null;
+        times += 1;
+        if (times > 1) await answer.waited;
+        return answered(refusal('MCC_TIMEOUT'));
+      },
+    });
+    await screen.findByRole('alert');
+    const again = button(name);
+    fireEvent.click(again);
+
+    await vi.waitFor(() => expect(again.textContent).toBe('Cargando…'));
+    expect(again.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(again);
+    await act(async () => answer.release());
+
+    await vi.waitFor(() => expect(again.textContent).toBe(name));
+    expect(times).toBe(2);
+    expect(again.getAttribute('aria-disabled')).toBe('false');
+  });
+
+  it('says so too while it looks for the panel, and waits for the answer', async () => {
+    vi.useFakeTimers();
+    const answer = held();
+    let times = 0;
+    open({
+      instead: async () => {
+        times += 1;
+        if (times > 1) await answer.waited;
+        throw new TypeError('fetch failed');
+      },
+    });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    fireEvent.click(button('Probar ahora'));
+    await act(() => vi.advanceTimersByTimeAsync(RETRY_MS * 2));
+
+    // Neither the timer nor a second press asks while one question is on its way.
+    fireEvent.click(button('Cargando…'));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(times).toBe(2);
+    await act(async () => answer.release());
+  });
+});
+
+describe('where the focus goes', () => {
+  const sixty = Array.from({ length: 60 }, (_, index) => video(index + 1));
+  const title = () => screen.getByRole('heading', { level: 1 });
+
+  it('goes to the first new card after «Cargar más»', async () => {
+    open({ videos: { uno: sixty } });
+    await screen.findByRole('list', { name: 'Vídeos' });
+    fireEvent.click(button('Cargar más'));
+
+    await vi.waitFor(() => expect(cards()).toHaveLength(60));
+    expect(cards()[50]?.getAttribute('tabindex')).toBe('-1');
+    expect(document.activeElement).toBe(cards()[50]);
+  });
+
+  it.each(['/api/projects', '/api/project', '/api/videos'])(
+    'goes to the title after a retry of %s that works',
+    async (path) => {
+      let failing = true;
+      open({
+        instead: (url) =>
+          failing && url.pathname === path ? answered(refusal('MCC_TIMEOUT')) : null,
+      });
+      await screen.findByRole('alert');
+      failing = false;
+      fireEvent.click(button('Volver a intentar'));
+
+      await vi.waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+      expect(title().getAttribute('tabindex')).toBe('-1');
+      expect(document.activeElement).toBe(title());
+    },
+  );
+
+  it('stays where it is when the panel answers again by itself', async () => {
+    vi.useFakeTimers();
+    let down = true;
+    open({ instead: () => (down ? Promise.reject(new TypeError('fetch failed')) : null) });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    // Asked by hand while it is still down: that wish does not outlive the answer.
+    fireEvent.click(button('Probar ahora'));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    down = false;
+    await act(() => vi.advanceTimersByTimeAsync(RETRY_MS));
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(document.activeElement).toBe(document.body);
   });
 });

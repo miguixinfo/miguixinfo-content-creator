@@ -1,5 +1,5 @@
 // The page: where Miguel is, the menu and the library, which is what opens.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { PANEL_NAME } from '../shared/api.js';
 import type { Api, Result, Warning } from './api.js';
@@ -7,20 +7,26 @@ import { Icon } from './Icon.js';
 import { Library, Loading } from './Library.js';
 import { FailureNotice, ProblemNotice, WarningNotice } from './Notices.js';
 import { loadProjects, together, type Project, type Projects } from './projects.js';
+import { PROJECT_KEY } from './session.js';
 import { useFetch, type Ask } from './useFetch.js';
 
 function Band({ projects, current }: { projects: Project[]; current: Project | undefined }) {
-  const every = [...new Set(projects.flatMap((project) => project.handles))];
+  const every = projects.some((project) => project.handles === null)
+    ? null
+    : [...new Set(projects.flatMap((project) => project.handles ?? []))];
+  const mono = current ? current.letter : projects.length || null;
   return (
     <header className={`band ${current?.tone ?? 'pn'}`}>
-      {(current || projects.length > 0) && (
+      {mono !== null && (
         <span className="mono" aria-hidden="true">
-          {current?.letter ?? projects.length}
+          {mono}
         </span>
       )}
       <div className="donde">
         <strong>{current?.name ?? 'Todos los proyectos'}</strong>
-        {(current || projects.length > 0) && <span>{together(current?.handles ?? every)}</span>}
+        {(current || projects.length > 0) && (
+          <span>{together(current ? current.handles : every)}</span>
+        )}
       </div>
       {current?.paused && <span className="pausa">En pausa</span>}
     </header>
@@ -49,6 +55,22 @@ function Menu() {
   );
 }
 
+// The words of the design. Its button, «Reanudar el proyecto», changes things: not yet.
+function Paused({ project }: { project: Project }) {
+  const where = project.handles?.length
+    ? `No se publica nada en ${together(project.handles)} hasta que lo reanudes. `
+    : '';
+  return (
+    <div className="aviso ojo" role="status">
+      <Icon name="warning" />
+      <div>
+        <h2>{project.name} está en pausa</h2>
+        <p>{where}Puedes ver, recortar y aprobar vídeos.</p>
+      </div>
+    </div>
+  );
+}
+
 function Expired() {
   return (
     <div className="pad caducada">
@@ -69,7 +91,10 @@ export function App({ entering, api }: { entering: Promise<boolean>; api: Api })
   const [inside, setInside] = useState<boolean | null>(null);
   const [expired, setExpired] = useState(false);
   const [found, setFound] = useState<(Projects & { warnings: Warning[] }) | null>(null);
-  const [chosen, setChosen] = useState<string | null>(null);
+  const [chosen, setChosen] = useState(() => window.sessionStorage.getItem(PROJECT_KEY));
+  // Where the focus goes when what was being retried is there: the notice is gone.
+  const title = useRef<HTMLHeadingElement>(null);
+  const toTitle = useCallback(() => title.current?.focus(), []);
 
   useEffect(() => {
     void entering.then(setInside);
@@ -90,7 +115,13 @@ export function App({ entering, api }: { entering: Promise<boolean>; api: Api })
   const keep = useCallback((data: Projects, warnings: Warning[]) => {
     setFound({ ...data, warnings });
   }, []);
-  const { problem, retry } = useFetch(ask, keep);
+  const recovered = useCallback(
+    (data: Projects) => {
+      if (data.failures.length === 0) toTitle();
+    },
+    [toTitle],
+  );
+  const { problem, busy, retry } = useFetch(ask, keep, recovered);
 
   const projects = found?.projects ?? [];
   const current = projects.find((project) => project.id === chosen) ?? projects[0];
@@ -104,22 +135,26 @@ export function App({ entering, api }: { entering: Promise<boolean>; api: Api })
           <Expired />
         ) : (
           <div className="pad">
-            {problem && <ProblemNotice problem={problem} retry={retry} />}
+            {problem && <ProblemNotice problem={problem} retry={retry} busy={busy} />}
+            {current?.paused && <Paused project={current} />}
             {!found && !problem ? (
               <>
                 <h1>Cargando la biblioteca…</h1>
                 <Loading />
               </>
             ) : (
-              <h1>Biblioteca</h1>
+              <h1 ref={title} tabIndex={-1}>
+                Biblioteca
+              </h1>
             )}
             {found && (
               <>
-                {found.failures[0] && (
+                {found.failures.length > 0 && (
                   <FailureNotice
                     title="No se han podido leer las cuentas"
-                    failure={found.failures[0]}
+                    failures={found.failures}
                     retry={retry}
+                    busy={busy}
                   />
                 )}
                 <WarningNotice warnings={found.warnings} />
@@ -131,11 +166,16 @@ export function App({ entering, api }: { entering: Promise<boolean>; api: Api })
                       type="button"
                       className={`ver ${project.tone}`}
                       aria-pressed={project === current}
-                      onClick={() => setChosen(project.id)}
+                      onClick={() => {
+                        window.sessionStorage.setItem(PROJECT_KEY, project.id);
+                        setChosen(project.id);
+                      }}
                     >
-                      <span className="tag" aria-hidden="true">
-                        {project.letter}
-                      </span>
+                      {project.letter && (
+                        <span className="tag" aria-hidden="true">
+                          {project.letter}
+                        </span>
+                      )}
                       <span>
                         <strong>{project.name}</strong>
                         <span className="s">{together(project.handles)}</span>
@@ -143,7 +183,14 @@ export function App({ entering, api }: { entering: Promise<boolean>; api: Api })
                     </button>
                   ))}
                 </div>
-                {current && <Library key={current.id} api={guarded} project={current.id} />}
+                {current && (
+                  <Library
+                    key={current.id}
+                    api={guarded}
+                    project={current.id}
+                    recovered={toTitle}
+                  />
+                )}
               </>
             )}
           </div>

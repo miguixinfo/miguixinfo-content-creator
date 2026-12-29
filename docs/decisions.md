@@ -2179,8 +2179,8 @@ que decide Miguel.
     `review`, En revisión; `approved`, `rejected` y `archived`, Aprobado, Rechazado y Archivado.
   - **Filtro por estado:** en la página. Al elegir un estado se cargan antes las páginas que falten, así que no oculta
     vídeos; los números («Todos (8)») solo salen cuando están todos cargados. La API no gana `status`.
-  - **Cuentas:** dos rutas nuevas, `GET /api/project` y `GET /api/account`. La respuesta de `mcc` pasa entera, como
-    las demás: lleva el nombre de la credencial (nunca su valor) y la ruta de la carpeta.
+  - **Cuentas:** dos rutas nuevas, `GET /api/project` y `GET /api/account`. Su `data` sale recortado, como el de las
+    demás (abajo, cambios tras la revisión).
   - **Color y letra:** el color va con la cuenta, en el orden en que aparece en los proyectos (la primera, el color 1),
     y solo hay dos; la letra (A, B…) es la posición del proyecto. Cambian si se crea un proyecto que ordene antes.
     **Pendiente para el arquitecto:** guardar color y letra, si hacen falta fijos.
@@ -2190,8 +2190,7 @@ que decide Miguel.
     E10-REQ-01.1; sin render dice «Sin versión todavía», texto que el diseño no tiene. Tampoco tiene texto para el aviso
     de `mcc` («Aviso al leer la biblioteca»), para un filtro sin vídeos ni para un almacén sin proyectos. El error de
     una orden enseña además el mensaje, la pista y el código de salida (E10-REQ-01.8), y el de `video list` sale bajo
-    el selector. La franja dice «En pausa», pero faltan los avisos «en pausa» y «sin nube» y sus botones, que cambian
-    cosas.
+    el selector.
   - **Pendiente:** «Para volver a entrar, abre otra vez el icono del panel» describe el icono de la historia 10.7;
     hasta entonces se arranca con `npm start`.
   - **Dependencias de desarrollo nuevas, pendientes de que el arquitecto las confirme:** `@playwright/test` 1.63.0,
@@ -2201,6 +2200,22 @@ que decide Miguel.
   - **CI:** `dashboard-e2e` instala ffmpeg y usa el Chrome de la imagen (`MCC_E2E_CHROME`), como `studio`; no se
     descarga ningún navegador. Permiso de Miguel para `ci.yml` en esta historia, «solo lo que pide». El test de
     `tests/unit/test_ci_changes.py` que fija los pasos del trabajo sigue exigiendo la lista exacta, con esos dos.
-  - **Pendiente:** `ci_changes.py` no ejecuta `dashboard` si solo cambia `docs/design/dashboard/tokens.css`; el test
-    que compara los tokens falla en la siguiente PR que sí toque el panel.
-
+- 2026-12-29 — Historia 10.2, paso 2: cambios tras la revisión independiente.
+  - **`data` recortado en el servidor.** Cada ruta tiene en `src/server/orders.ts` la lista cerrada de campos de `data`
+    que salen: los que la página enseña (la lista, en contracts-outline.md). El resto del sobre no cambia, así que
+    `error.message`, `error.details` y los avisos de `mcc` pueden seguir llevando rutas del disco.
+  - **Cuentas sin leer.** Si falla `project show` o `account show`, ese proyecto dice «Cuentas sin leer», sin letra ni
+    color, y ningún proyecto tiene color hasta que se lean todas las cuentas. Salen todos los fallos, cada uno con
+    «Proyecto <nombre>» o «Cuenta <id>».
+  - **En pausa:** el aviso del diseño, sin «Reanudar el proyecto», que cambia cosas: **llega con la historia 10.4**. Si
+    el proyecto no tiene cuentas o no se han leído, se omite la frase que las nombra.
+  - **Pendiente:** el estado «sin nube» de `states.md` y su botón.
+  - El filtro pide lo que falta con `limit=500`. El proyecto elegido se guarda en `sessionStorage`. Hasta 300 px de
+    ancho (un móvil al 200 %) el menú va en dos filas al final de la página, sin quedarse fijo, y no sale el hueco de
+    la miniatura.
+  - **Pendiente del visto bueno del dueño**, textos propios de la pantalla que el diseño no tiene: «Sin versión
+    todavía», «Aviso al leer la biblioteca», «No hay vídeos en ese estado.», «Todavía no hay ningún proyecto.»,
+    «Cuentas sin leer», «Cargando…» (en «Volver a intentar», «Probar ahora» y «Cargar más»), y «Proyecto <nombre>» y
+    «Cuenta <id>» en el aviso de cuentas.
+  - **Decisión abierta, antes de la historia 10.4:** el color fijo por cuenta. Hoy se da por orden de aparición y solo
+    hay dos tonos; el diseño lo lleva al botón de aprobar.

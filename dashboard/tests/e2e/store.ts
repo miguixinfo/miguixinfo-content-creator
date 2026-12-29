@@ -143,6 +143,9 @@ export function makeStore(folder: string): Store {
 
   const old = join(folder, 'legacy');
   legacy(old);
+  // Before the migration, which keeps a project that is there: so it gets a name that does
+  // not read like its account.
+  mcc('project', 'create', FIRST, '--kind', 'generated', '--name', FIRST_NAME);
   mcc('migrate', 'legacy', '--from', old);
   const at = ['--project', FIRST];
   const imported = mcc<{ items: Listed[] }>('video', 'list', ...at).items;
@@ -150,10 +153,6 @@ export function makeStore(folder: string): Store {
   mcc('video', 'reject', idOf('Diez datos sobre Marte'), ...at, '--reason', 'Largo.');
   mcc('video', 'transition', idOf('En Venus, un día dura más que un año'), 'production', ...at);
   mcc('video', 'create', 'cometa', ...at, '--title', 'Qué hay dentro de un cometa');
-  // No order renames a project: only the name, so that it does not read like its account.
-  const manifest = join(content, 'projects', FIRST, 'project.yaml');
-  const named = readFileSync(manifest, 'utf8').replace(/^name: .*$/m, `name: ${FIRST_NAME}`);
-  writeFileSync(manifest, named);
 
   mcc('project', 'create', SECOND, '--kind', 'footage');
   mcc(
@@ -167,6 +166,7 @@ export function makeStore(folder: string): Store {
     ...['video', 'create', 'enlace', ...there, '--title', LINK],
   );
   mcc('video', 'transition', link.video.id, 'production', ...there);
+  mcc('project', 'pause', SECOND);
   return { env, content };
 }
 

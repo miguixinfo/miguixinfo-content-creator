@@ -2,6 +2,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { PANEL_ERRORS } from '../../src/server/errors.js';
+import { ROUTES } from '../../src/server/orders.js';
 import { fakeMcc } from '../support/fake.js';
 import { send, startPanel, type Panel, type Reply } from '../support/panel.js';
 
@@ -28,6 +29,9 @@ afterEach(() => {
 const untouched = () => mcc.calls().length === launched;
 const code = (reply: Reply) => (JSON.parse(reply.body) as { error: { code: string } }).error.code;
 
+// Every route of the list, so that a new one is covered by itself.
+const API = [...ROUTES, '/api/unknown'];
+
 describe('the session', () => {
   it.each([
     ['none', {}],
@@ -35,7 +39,7 @@ describe('the session', () => {
     ['a made up one', { 'x-mcc-session': 'a'.repeat(43) }],
     ['a cookie', { cookie: 'x-mcc-session=' }],
   ])('refuses with 401 a request with %s', async (_, headers) => {
-    for (const path of ['/api/projects', '/api/videos?project=uno', '/api/unknown']) {
+    for (const path of [...API, '/api/videos?project=uno']) {
       const reply = await panel.send(path, { headers });
 
       expect([reply.status, code(reply)]).toEqual([401, 'SESSION_EXPIRED']);
@@ -63,7 +67,7 @@ describe('Host', () => {
   ])('refuses %s with 403, session or not', async (given) => {
     const host = given.replace('PORT', String(panel.port));
 
-    for (const path of ['/', '/api/projects']) {
+    for (const path of ['/', ...API]) {
       const reply = await panel.send(path, { headers: { ...session, host } });
 
       expect([reply.status, code(reply)]).toEqual([403, 'FORBIDDEN_HOST']);
@@ -78,10 +82,12 @@ describe('Origin', () => {
   it.each(others)('refuses a request that comes from %s', async (given) => {
     const origin = given.replace('PORT', String(panel.port));
     for (const method of ['GET', 'POST', 'OPTIONS']) {
-      const reply = await panel.send('/api/projects', { method, headers: { ...session, origin } });
+      for (const path of [...API, '/api/session']) {
+        const reply = await panel.send(path, { method, headers: { ...session, origin } });
 
-      expect([reply.status, code(reply)]).toEqual([403, 'FORBIDDEN_ORIGIN']);
-      expect(reply.headers['access-control-allow-origin']).toBeUndefined();
+        expect([reply.status, code(reply)]).toEqual([403, 'FORBIDDEN_ORIGIN']);
+        expect(reply.headers['access-control-allow-origin']).toBeUndefined();
+      }
     }
     expect(untouched()).toBe(true);
   });
@@ -89,7 +95,7 @@ describe('Origin', () => {
   it.each(['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'])(
     'refuses a %s without it, also to enter',
     async (method) => {
-      for (const path of ['/api/projects', '/api/session']) {
+      for (const path of [...API, '/api/session']) {
         const reply = await panel.send(path, { method, headers: session });
 
         expect([reply.status, code(reply)]).toEqual([403, 'FORBIDDEN_ORIGIN']);
@@ -109,7 +115,7 @@ describe('Sec-Fetch-Site', () => {
   it.each(['cross-site', 'same-site', 'none', ''])('refuses «%s» in /api', async (site) => {
     const headers = { ...session, 'sec-fetch-site': site };
 
-    for (const path of ['/api/projects', '/api/unknown']) {
+    for (const path of [...API, '/api/session']) {
       const reply = await panel.send(path, { headers });
 
       expect([reply.status, code(reply)]).toEqual([403, 'FORBIDDEN_ORIGIN']);

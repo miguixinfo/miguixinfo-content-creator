@@ -1,6 +1,6 @@
 // The videos of one project, and only of that one: the page gives each project a library of
 // its own, so that nothing of another stays (E10-REQ-01.3).
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Page, VideoItem } from '../shared/api.js';
 import type { Api, Warning } from './api.js';
@@ -31,7 +31,7 @@ export function Loading() {
 function Card({ video }: { video: VideoItem }) {
   const state = STATES[stateOf(video)];
   return (
-    <li className="caja fila">
+    <li className="caja fila" tabIndex={-1}>
       <span className="mini" aria-hidden="true" />
       <div className="datos">
         <h2 className="clamp">{video.title}</h2>
@@ -45,7 +45,19 @@ function Card({ video }: { video: VideoItem }) {
   );
 }
 
-export function Library({ api, project }: { api: Api; project: string }) {
+// What `mcc` gives at most: a filter needs every video, in as few orders as it can.
+const ALL_AT_ONCE = '500';
+
+export function Library({
+  api,
+  project,
+  recovered,
+}: {
+  api: Api;
+  project: string;
+  /** Told when a retry asked by hand has worked. */
+  recovered: () => void;
+}) {
   const [held, setHeld] = useState(NOTHING);
   // Pages asked for so far. A filter asks for all: it has to see every video.
   const [wanted, setWanted] = useState(1);
@@ -53,12 +65,14 @@ export function Library({ api, project }: { api: Api; project: string }) {
 
   const more = held.pages === 0 || held.next !== null;
   const pending = more && held.pages < wanted;
+  const every = wanted === Number.POSITIVE_INFINITY;
   const ask = useMemo<Ask<Page<VideoItem>> | null>(() => {
     if (!pending) return null;
     const query = new URLSearchParams({ project });
+    if (every) query.set('limit', ALL_AT_ONCE);
     if (held.next !== null) query.set('cursor', held.next);
     return (signal) => api<Page<VideoItem>>(`/api/videos?${query}`, signal);
-  }, [api, project, pending, held.next]);
+  }, [api, project, pending, every, held.next]);
   const keep = useCallback((page: Page<VideoItem>, warnings: Warning[]) => {
     setHeld((last) => ({
       pages: last.pages + 1,
@@ -67,7 +81,16 @@ export function Library({ api, project }: { api: Api; project: string }) {
       warnings: [...last.warnings, ...warnings],
     }));
   }, []);
-  const { problem, retry } = useFetch(ask, keep);
+  const { problem, busy, retry, again } = useFetch(ask, keep, recovered);
+
+  // «Cargar más» leaves the focus on the first card that it brings.
+  const list = useRef<HTMLUListElement>(null);
+  const from = useRef<number | null>(null);
+  useEffect(() => {
+    if (from.current === null || held.items.length <= from.current) return;
+    (list.current?.children[from.current] as HTMLElement | undefined)?.focus();
+    from.current = null;
+  }, [held.items.length]);
 
   const counts = new Map<State, number>();
   for (const video of held.items) {
@@ -78,12 +101,20 @@ export function Library({ api, project }: { api: Api; project: string }) {
   const count = (total: number) => (complete ? ` (${total})` : '');
   const shown =
     filter === 'all' ? held.items : held.items.filter((video) => stateOf(video) === filter);
-  const loading = pending && !problem;
-  const waiting = loading && (held.pages === 0 || filter !== 'all');
+  const waiting = pending && !problem && (held.pages === 0 || filter !== 'all');
 
   return (
     <>
-      {problem && <ProblemNotice problem={problem} retry={retry} />}
+      {problem && (
+        <ProblemNotice
+          problem={problem}
+          busy={busy}
+          retry={() => {
+            from.current = null;
+            retry();
+          }}
+        />
+      )}
       <WarningNotice warnings={held.warnings} />
       {complete && held.items.length === 0 && (
         <div className="vacio">
@@ -103,6 +134,7 @@ export function Library({ api, project }: { api: Api; project: string }) {
             onChange={(event) => {
               const chosen = event.target.value as State | 'all';
               setFilter(chosen);
+              from.current = null;
               if (chosen !== 'all') setWanted(Number.POSITIVE_INFINITY);
             }}
           >
@@ -124,7 +156,7 @@ export function Library({ api, project }: { api: Api; project: string }) {
         <p>No hay vídeos en ese estado.</p>
       )}
       {shown.length > 0 && (
-        <ul className="rejilla" aria-label="Vídeos">
+        <ul className="rejilla" aria-label="Vídeos" ref={list}>
           {shown.map((video) => (
             <Card key={video.video_id} video={video} />
           ))}
@@ -134,10 +166,15 @@ export function Library({ api, project }: { api: Api; project: string }) {
         <button
           type="button"
           className="b mas"
-          aria-disabled={loading}
-          onClick={() => (problem ? retry() : setWanted(held.pages + 1))}
+          aria-disabled={busy}
+          onClick={() => {
+            if (busy) return;
+            from.current = held.items.length;
+            if (problem) again();
+            else setWanted(held.pages + 1);
+          }}
         >
-          {loading ? 'Cargando…' : 'Cargar más'}
+          {busy ? 'Cargando…' : 'Cargar más'}
         </button>
       )}
     </>

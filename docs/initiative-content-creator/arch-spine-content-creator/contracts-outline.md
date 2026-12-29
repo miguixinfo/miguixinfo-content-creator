@@ -1093,12 +1093,17 @@ clave" de "clave inyectada": en modo proxy informa `unknown` hasta usar `--onlin
 - **Sesión** (historia 10.2): `POST /api/session` con `{"token"}`, el del enlace `http://localhost:<puerto>/#t=…`
   (un uso, 60 s), devuelve `{"secret"}`. Las demás peticiones de `/api` lo llevan en `X-MCC-Session` (12 horas como
   mucho).
-- **Respuestas** (historia 10.2): el sobre de `mcc` sin cambios, con su código de salida en `X-MCC-Exit-Code`. Estado
-  HTTP: 0, 200; 2, 400; 3, 422; 4, 404; 5, 409; 6, 403; 7, 503; 8 y 9, 502; 1, 500. `GET /api/videos` exige `project`
-  y admite `limit` y `cursor`.
+- **Respuestas** (historia 10.2): el sobre de `mcc` con `data` recortado a los campos que usa la página y lo demás sin
+  cambios, con su código de salida en `X-MCC-Exit-Code`. Estado HTTP: 0, 200; 2, 400; 3, 422; 4, 404; 5, 409; 6, 403;
+  7, 503; 8 y 9, 502; 1, 500. `GET /api/videos` exige `project` y admite `limit` y `cursor`.
+- **Campos de `data`** (historia 10.2), lista cerrada:
+  - `/api/projects`: `items[]` con `project_id`, `name` y `status`; `next_cursor`.
+  - `/api/project`: `project.accounts`.
+  - `/api/account`: `account.handle`.
+  - `/api/videos`: `items[]` con `video_id`, `title`, `kind`, `status` y `latest_render` (`version` y `duration_s`, o
+    `null`); `next_cursor`.
 - **Cuentas** (historia 10.2): `GET /api/project?project=<p>` es `project show` y `GET /api/account?account=<c>` es
-  `account show`; los dos identificadores, en kebab-case. La página lee `data.project.accounts` y
-  `data.account.handle`.
+  `account show`; los dos identificadores, en kebab-case.
 - **Biblioteca** (historia 10.2): el estado se filtra en la página, que antes carga todas las páginas del proyecto;
   `GET /api/videos` no gana parámetro. «Programado» y «Publicado» no salen: ninguna orden los da todavía.
 - **Errores del panel** (historia 10.2): el mismo sobre, con `command: "panel"` y códigos propios: `FORBIDDEN_HOST` y

@@ -333,8 +333,15 @@ main {
 .b.t:hover {
   opacity: 0.88;
 }
+.b[aria-disabled='true'] {
+  cursor: default;
+}
 .mas {
   align-self: center;
+}
+/* As in the design, the focus of a row goes inside it. */
+.fila:focus-visible {
+  outline-offset: -3px;
 }
 .aviso {
   display: flex;
@@ -437,6 +444,37 @@ main {
   .rejilla {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--e3);
+  }
+}
+
+/* A phone at twice its text size: no room for three in a row, nor for the empty picture. */
+@media (max-width: 300px) {
+  .nav {
+    position: static;
+    flex-wrap: wrap;
+  }
+  .nav button {
+    flex: 1 1 6em;
+  }
+  .band {
+    flex-wrap: wrap;
+  }
+  .donde {
+    flex-basis: 8em;
+  }
+  .aviso,
+  .filtro {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .filtro .campo {
+    flex: none;
+  }
+  .selector {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mini {
+    display: none;
   }
 }
 

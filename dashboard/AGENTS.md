@@ -20,6 +20,8 @@ tests/e2e/        Playwright y axe: el panel compilado en un navegador, con un a
 - Escucha solo en `127.0.0.1`. No añadas una opción de dirección.
 - Toda orden nueva entra en la lista cerrada de `src/server/orders.ts`, con cada valor comprobado. Del navegador llegan
   identificadores, nunca rutas ni órdenes. Sus campos se anotan en `src/shared/api.ts` y en el test de contrato.
+- De `data` solo sale lo que la orden declara en `src/server/orders.ts`. Un campo nuevo que la página use se añade
+  ahí, en `src/shared/api.ts` y en el test de contrato; nunca rutas, permisos, topes ni credenciales.
 - El secreto de la sesión no se escribe en registros, errores, direcciones ni entornos. El enlace de entrada no va en
   los argumentos de ningún programa (se ven en `ps`): `browser.ts` lo escribe en un archivo temporal 0600 que se borra.
 - Del `stderr` de `mcc` solo se escribe en la terminal un trozo, pasado por `redact.ts`; nunca en una respuesta.
@@ -45,5 +47,5 @@ está instalado. Con `MCC_E2E_SHOTS=<carpeta fuera del repositorio>` dejan captu
 git). `playwright-core` va fijado a la versión de `@playwright/test`, para que `@axe-core/playwright` no traiga otra.
 
 Necesita Node 22.22.2 o más. El panel usa el `mcc` de `.venv/` del repositorio y las variables `MCC_*` de almacén y
-carpetas; `MCC_DASHBOARD_PORT` cambia el puerto (4180). `npm run test:contract` y `npm run test:smoke` (tras `npm run build`) necesitan además el `mcc` de `.venv/`; si
-falta, fallan.
+carpetas; `MCC_DASHBOARD_PORT` cambia el puerto (4180). `npm run test:contract` y `npm run test:smoke` (tras `npm run build`)
+necesitan además el `mcc` de `.venv/`; si falta, fallan.
