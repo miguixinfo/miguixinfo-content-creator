@@ -7,7 +7,7 @@ import base64
 import hashlib
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -15,7 +15,7 @@ from mcc.workspace.domain.project import is_project_id
 from mcc.workspace.domain.video import Aspect, LengthClass, VideoKind, VideoStatus
 
 # Raise it when the tables, what a row holds or what makes a manifest valid changes.
-INDEX_VERSION: Final = 1
+INDEX_VERSION: Final = 2
 DEFAULT_LIMIT: Final = 50
 MAX_LIMIT: Final = 500
 # It becomes part of the name of the index file.
@@ -31,8 +31,11 @@ _VIDEO_FIELDS: Final = (
     "reserve",
     "revision",
 )
+# What is said of the last render of a video (E10-REQ-01.4).
+_RENDER_FIELDS: Final = ("render_id", "kind", "version", "duration_s")
+_RENDER_KINDS: Final = ("preview", "final")
 # What a row of the index says of a video, besides its folder and accounts.
-SUMMARY_KEYS: Final = frozenset(("video_id", *_VIDEO_FIELDS))
+SUMMARY_KEYS: Final = frozenset(("video_id", "latest_render", *_VIDEO_FIELDS))
 
 # The project and the folder of a video.
 Key = tuple[str, str]
@@ -64,7 +67,32 @@ class Query:
 
 
 def video_summary(video: Mapping[str, Any]) -> dict[str, Any]:
-    return {"video_id": video["id"], **{name: video[name] for name in _VIDEO_FIELDS}}
+    return {
+        "video_id": video["id"],
+        **{name: video[name] for name in _VIDEO_FIELDS},
+        "latest_render": _latest_render(video["renders"]),
+    }
+
+
+def _latest_render(renders: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
+    """The one with the highest version; None if there is none."""
+    if not renders:
+        return None
+    latest = max(renders, key=lambda render: render["version"])
+    return {name: latest[name] for name in _RENDER_FIELDS}
+
+
+def _is_render(value: object) -> bool:
+    if value is None:
+        return True
+    if not isinstance(value, dict) or set(value) != set(_RENDER_FIELDS):
+        return False
+    return (
+        isinstance(value["render_id"], str)
+        and value["kind"] in _RENDER_KINDS
+        and type(value["version"]) is int
+        and type(value["duration_s"]) in (int, float)
+    )
 
 
 def is_summary(value: object) -> bool:
@@ -83,6 +111,7 @@ def is_summary(value: object) -> bool:
         and all(value[name] in tuple(allowed) for name, allowed in closed.items())
         and type(value["reserve"]) is bool
         and type(value["revision"]) is int
+        and _is_render(value["latest_render"])
     )
 
 
