@@ -58,6 +58,8 @@ _FILE_REFUSALS = {
     RENDER_UNREADABLE: rules.ApprovalRefusal.RENDER_UNREADABLE,
     RENDER_CHANGED: rules.ApprovalRefusal.RENDER_CHANGED,
 }
+# The most that is read of `renders/vNNN.json`.
+_PROVENANCE_LIMIT = 256 * 1024
 
 
 @dataclass(frozen=True)
@@ -90,6 +92,10 @@ class RenderFiles(Protocol):
         ...
 
     def locate(self, folder: str, path: str) -> str: ...
+
+    def read(self, folder: str, path: str, limit: int) -> bytes | None:
+        """A small file of `renders/`; None if it cannot be used. Never writes."""
+        ...
 
     def digest(self, folder: str, path: str) -> rules.HashedRender:
         """Its SHA-256 and path, refused if the file changes meanwhile. Never writes."""
@@ -424,15 +430,25 @@ class Approvals:
                 details={"project_id": project_id, "render_id": render_id},
             )
         folder, video, render = found[0]
+        path = self.files.locate(folder.path(""), render["path"])
+        facts = self._facts(folder.path(""), render["path"], render_id)
         data = {
             "render_id": render_id,
             "video_id": video["id"],
             "kind": render["kind"],
             "version": render["version"],
             "sha256": render["sha256"],
-            "path": self.files.locate(folder.path(""), render["path"]),
+            "path": path,
+            "created_at": facts.created_at,
+            "frame_rate": facts.frame_rate,
         }
         return CommandResult(data=data, text=data["path"])
+
+    def _facts(self, folder: str, path: str, render_id: str) -> rules.RenderFacts:
+        """What its provenance says; an imported render has none."""
+        record = rules.provenance_path(path)
+        content = None if record is None else self.files.read(folder, record, _PROVENANCE_LIMIT)
+        return rules.RenderFacts() if content is None else rules.render_facts(content, render_id)
 
     def _project(self, project_id: str) -> tuple[Manifests, Snapshot]:
         projects = self.videos.projects

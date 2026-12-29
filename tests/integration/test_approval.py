@@ -948,6 +948,9 @@ def test_resolving_a_render_gives_its_file(machine: Machine) -> None:
         "version": 1,
         "sha256": digest(CONTENT),
         "path": str(manifest(machine).parent / "renders" / "v001.mp4"),
+        # A render registered from a file has no provenance.
+        "created_at": None,
+        "frame_rate": None,
     }
     second = machine.ok("asset", "resolve", other, "--project", "uno")["data"]
     assert second["path"] == str(manifest(machine, "otro").parent / "renders" / "v001.mp4")
