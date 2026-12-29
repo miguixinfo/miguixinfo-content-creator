@@ -15,7 +15,8 @@
     "test": "vitest run --project unit",
     "test:coverage": "vitest run --project unit --coverage",
     "test:contract": "vitest run --project contract",
-    "test:smoke": "vitest run --project smoke"
+    "test:smoke": "vitest run --project smoke",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@hono/node-server": "2.2.0",
@@ -24,7 +25,9 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@eslint/js": "10.0.1",
+    "@playwright/test": "1.63.0",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
     "@types/node": "22.20.8",
@@ -36,6 +39,7 @@
     "eslint-plugin-react-hooks": "7.1.1",
     "jsdom": "31.3.0",
     "json-schema-to-typescript": "17.0.2",
+    "playwright-core": "1.63.0",
     "prettier": "3.10.3",
     "typescript": "6.0.3",
     "typescript-eslint": "8.79.0",

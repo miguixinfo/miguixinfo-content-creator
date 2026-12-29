@@ -7,7 +7,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { EXIT_CODE_HEADER, SESSION_HEADER, type SessionGrant } from '../shared/api.js';
 import { refusal, type Answer } from './errors.js';
 import type { RunMcc } from './mcc.js';
-import { orderFor } from './orders.js';
+import { orderFor, trimmed } from './orders.js';
 import type { Sessions } from './session.js';
 import type { Asset } from './static.js';
 
@@ -128,7 +128,9 @@ export function createApp({ port, sessions, runMcc, page, entered }: PanelOption
     }
     const url = new URL(c.req.url);
     const args = c.req.raw.method === 'GET' ? orderFor(url.pathname, url.searchParams) : null;
-    return send(args ? await runMcc(args, c.req.raw.signal) : refusal('BAD_REQUEST'));
+    if (!args) return send(refusal('BAD_REQUEST'));
+    const answer = await runMcc(args, c.req.raw.signal);
+    return send({ ...answer, body: trimmed(url.pathname, answer.body) });
   });
 
   app.all('*', (c) => {

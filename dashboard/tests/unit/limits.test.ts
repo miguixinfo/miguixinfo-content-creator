@@ -211,7 +211,7 @@ describe('the limits', () => {
   });
 
   it('keep the closed list of routes closed', () => {
-    expect(ROUTES).toEqual(['/api/projects', '/api/videos']);
+    expect(ROUTES).toEqual(['/api/projects', '/api/project', '/api/account', '/api/videos']);
   });
 
   it('allow a project of 64 characters', async () => {

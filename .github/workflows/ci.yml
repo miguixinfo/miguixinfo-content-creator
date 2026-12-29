@@ -134,7 +134,12 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: "22.24.0"
+      # The videos of the example store are drawn with ffmpeg.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      # The Chrome of the runner's image, for the browser tests.
       - run: make dashboard
+        env:
+          MCC_E2E_CHROME: /usr/bin/google-chrome
 
   # Run by hand there is no pull request: it checks origin/main..HEAD, empty on main.
   media-guard:

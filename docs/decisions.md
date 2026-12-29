@@ -2170,6 +2170,55 @@ que decide Miguel.
     porque borraría también el `sessionStorage` del panel.
   - **Errores nuevos del panel:** `PANEL_BUSY` y `CANCELLED`. **Dependencia de desarrollo nueva:**
     `eslint-plugin-react-hooks` 7.1.1, pendiente de que el arquitecto la confirme con las demás.
+- 2026-12-29 — Historia 10.2, paso 2: biblioteca, tokens y pruebas en navegador.
+  - **De la PO.** Sin archivo de letra: se usa la pila del diseño por nombre, con `system-ui` de reserva, porque
+    `media-guard` rechaza un `.woff2`. **Pendiente:** decidir de dónde salen los archivos de Atkinson Hyperlegible.
+  - **De la PO.** «Programado» y «Publicado» no salen: ninguna orden de `mcc` los da y `video list` no cambia más en
+    esta historia. **Pendiente para la historia 10.4**, que no debe dar por hecho que la biblioteca los enseña.
+  - **Estados**, como en el README del diseño: `idea` y `script`, Borrador; `production` y `render`, Cambiándose;
+    `review`, En revisión; `approved`, `rejected` y `archived`, Aprobado, Rechazado y Archivado.
+  - **Filtro por estado:** en la página. Al elegir un estado se cargan antes las páginas que falten, así que no oculta
+    vídeos; los números («Todos (8)») solo salen cuando están todos cargados. La API no gana `status`.
+  - **Cuentas:** dos rutas nuevas, `GET /api/project` y `GET /api/account`. Su `data` sale recortado, como el de las
+    demás (abajo, cambios tras la revisión).
+  - **Color y letra:** el color va con la cuenta, en el orden en que aparece en los proyectos (la primera, el color 1),
+    y solo hay dos; la letra (A, B…) es la posición del proyecto. Cambian si se crea un proyecto que ordene antes.
+    **Pendiente para el arquitecto:** guardar color y letra, si hacen falta fijos.
+  - **Menú:** «Por decidir» y «Conversación» están, apagados, con «No disponible aún». Sin contador.
+  - **Diferencias con el diseño.** La tarjeta no se pulsa (no hay pantalla de vídeo hasta la historia 10.3) y no tiene
+    «Abrir»; en lugar de miniatura lleva un hueco, porque ninguna orden da una imagen; añade el tipo, que pide
+    E10-REQ-01.1; sin render dice «Sin versión todavía», texto que el diseño no tiene. Tampoco tiene texto para el aviso
+    de `mcc` («Aviso al leer la biblioteca»), para un filtro sin vídeos ni para un almacén sin proyectos. El error de
+    una orden enseña además el mensaje, la pista y el código de salida (E10-REQ-01.8), y el de `video list` sale bajo
+    el selector.
+  - **Pendiente:** «Para volver a entrar, abre otra vez el icono del panel» describe el icono de la historia 10.7;
+    hasta entonces se arranca con `npm start`.
+  - **Dependencias de desarrollo nuevas, pendientes de que el arquitecto las confirme:** `@playwright/test` 1.63.0,
+    `playwright-core` 1.63.0 (fijado para que `@axe-core/playwright` no instale otra versión) y
+    `@axe-core/playwright` 4.14.1 (con `axe-core` 4.14, licencia MPL-2.0). Ninguna ejecuta guiones al instalar.
+  - **Icono:** `src/web/public/icon.svg`, texto, para que Chrome no pida un `/favicon.ico` que el panel rechaza.
+  - **CI:** `dashboard-e2e` instala ffmpeg y usa el Chrome de la imagen (`MCC_E2E_CHROME`), como `studio`; no se
+    descarga ningún navegador. Permiso de Miguel para `ci.yml` en esta historia, «solo lo que pide». El test de
+    `tests/unit/test_ci_changes.py` que fija los pasos del trabajo sigue exigiendo la lista exacta, con esos dos.
+- 2026-12-29 — Historia 10.2, paso 2: cambios tras la revisión independiente.
+  - **`data` recortado en el servidor.** Cada ruta tiene en `src/server/orders.ts` la lista cerrada de campos de `data`
+    que salen: los que la página enseña (la lista, en contracts-outline.md). El resto del sobre no cambia, así que
+    `error.message`, `error.details` y los avisos de `mcc` pueden seguir llevando rutas del disco.
+  - **Cuentas sin leer.** Si falla `project show` o `account show`, ese proyecto dice «Cuentas sin leer», sin letra ni
+    color, y ningún proyecto tiene color hasta que se lean todas las cuentas. Salen todos los fallos, cada uno con
+    «Proyecto <nombre>» o «Cuenta <id>».
+  - **En pausa:** el aviso del diseño, sin «Reanudar el proyecto», que cambia cosas: **llega con la historia 10.4**. Si
+    el proyecto no tiene cuentas o no se han leído, se omite la frase que las nombra.
+  - **Pendiente:** el estado «sin nube» de `states.md` y su botón.
+  - El filtro pide lo que falta con `limit=500`. El proyecto elegido se guarda en `sessionStorage`. Hasta 300 px de
+    ancho (un móvil al 200 %) el menú va en dos filas al final de la página, sin quedarse fijo, y no sale el hueco de
+    la miniatura.
+  - **Pendiente del visto bueno del dueño**, textos propios de la pantalla que el diseño no tiene: «Sin versión
+    todavía», «Aviso al leer la biblioteca», «No hay vídeos en ese estado.», «Todavía no hay ningún proyecto.»,
+    «Cuentas sin leer», «Cargando…» (en «Volver a intentar», «Probar ahora» y «Cargar más»), y «Proyecto <nombre>» y
+    «Cuenta <id>» en el aviso de cuentas.
+  - **Decisión abierta, antes de la historia 10.4:** el color fijo por cuenta. Hoy se da por orden de aparición y solo
+    hay dos tonos; el diseño lo lleva al botón de aprobar.
 - 2026-12-29 — Historia 10.3, parte de `mcc`: fecha y cadencia de una versión.
   - **Supuesto de la historia, pendiente de que el arquitecto lo confirme:** los campos nuevos de `asset resolve` y la
     retirada del proxy.
