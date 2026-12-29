@@ -7,6 +7,12 @@ const PROJECT_ID_LENGTH = 64;
 const LIMIT = /^[1-9][0-9]{0,2}$/;
 const MAX_LIMIT = 500;
 const CURSOR = /^[A-Za-z0-9][A-Za-z0-9_-]{0,399}={0,2}$/;
+// Identifiers as `mcc` makes them: a prefix and a ULID.
+const VIDEO_ID = /^vid_[0-9A-HJKMNP-TV-Z]{26}$/;
+const RENDER_ID = /^rnd_[0-9A-HJKMNP-TV-Z]{26}$/;
+// The only route with a part that changes, and the name it has in the list.
+const ONE_VIDEO = '/api/videos/:id';
+const ONE_VIDEO_PATH = /^\/api\/videos\/([^/]+)$/;
 
 type Parameters = Readonly<Record<string, string>>;
 
@@ -21,7 +27,11 @@ interface Order {
   data: Kept;
 }
 
-function isProjectId(value: string): boolean {
+export function isRenderId(value: string): boolean {
+  return RENDER_ID.test(value);
+}
+
+export function isProjectId(value: string): boolean {
   return value.length <= PROJECT_ID_LENGTH && PROJECT_ID.test(value);
 }
 
@@ -83,20 +93,59 @@ const ORDERS: ReadonlyMap<string, Order> = new Map<string, Order>([
       },
     },
   ],
+  [
+    ONE_VIDEO,
+    {
+      // `video show`; `versions.ts` turns its answer into these fields.
+      data: {
+        video_id: 'value',
+        title: 'value',
+        status: 'value',
+        versions: [
+          {
+            render_id: 'value',
+            version: 'value',
+            kind: 'value',
+            duration_s: 'value',
+            created_at: 'value',
+            frame_rate: 'value',
+            approved: 'value',
+            latest_final: 'value',
+          },
+        ],
+      },
+      parameters: ['project'],
+      args: ({ project, video }) =>
+        project !== undefined && isProjectId(project) && video !== undefined && VIDEO_ID.test(video)
+          ? ['video', 'show', video, '--project', project]
+          : null,
+    },
+  ],
 ]);
 
 export const ROUTES: readonly string[] = [...ORDERS.keys()];
 
+/** The order of a path, with what the path itself says. */
+function orderAt(path: string): { order: Order; inPath: Parameters } | null {
+  const video = ONE_VIDEO_PATH.exec(path)?.[1];
+  const order = ORDERS.get(video === undefined ? path : ONE_VIDEO);
+  return order ? { order, inPath: video === undefined ? {} : { video } } : null;
+}
+
+export function isVideoPath(path: string): boolean {
+  return ONE_VIDEO_PATH.test(path);
+}
+
 /** Null for an unknown route, an unknown or repeated parameter, or a bad value. */
 export function orderFor(path: string, query: URLSearchParams): string[] | null {
-  const order = ORDERS.get(path);
-  if (!order) return null;
+  const found = orderAt(path);
+  if (!found) return null;
   const given: Record<string, string> = {};
   for (const [name, value] of query) {
-    if (!order.parameters.includes(name) || Object.hasOwn(given, name)) return null;
+    if (!found.order.parameters.includes(name) || Object.hasOwn(given, name)) return null;
     given[name] = value;
   }
-  return order.args(given);
+  return found.order.args({ ...given, ...found.inPath });
 }
 
 const isValue = (value: unknown) => value === null || typeof value !== 'object';
@@ -122,7 +171,7 @@ function pick(value: unknown, kept: Kept): unknown {
 
 /** The envelope of a route with its `data` cut to what the page shows; the rest, as it was. */
 export function trimmed(path: string, body: string): string {
-  const order = ORDERS.get(path);
+  const order = orderAt(path)?.order;
   const envelope = JSON.parse(body) as { data: unknown };
   // The refusals of the panel have none.
   if (!order || envelope.data === null) return body;

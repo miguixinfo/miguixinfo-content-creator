@@ -12,6 +12,8 @@ export interface Plan {
   stderr?: string;
   /** A child that outlives `mcc` holding only stderr. */
   straggler?: boolean;
+  /** Other answers for some orders, by their first two words: `asset resolve`. */
+  answers?: Record<string, { exit?: number; stdout: string; waitMs?: number }>;
 }
 
 export interface Call {

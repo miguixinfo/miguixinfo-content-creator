@@ -2240,3 +2240,28 @@ que decide Miguel.
     nombra. Se comprueba en la CI y no con un permiso de Claude Code porque aquí integra un agente.
   - De `pyproject.toml` solo se protegen los contratos de import-linter. Las PR de versión y de dependencias que abren
     sus robots quedan fuera, como en la política de PR.
+- 2026-12-29 — Historia 10.3, parte del panel: vídeo, versiones y `/media`. **Pendiente de que el arquitecto confirme**
+  lo añadido a contracts-outline.md.
+  - **Versiones:** `GET /api/videos/:id?project=<p>`, el nombre que ya tenía el contrato. La marca «Aprobada» es el
+    render de `approval` de `video.json`: el panel no comprueba si una revocación la ha anulado. Con las reglas de
+    `mcc`, una final nueva retira la aprobación, así que «Aprobada» y «Última final» caen hoy en la misma versión.
+  - **Topes de las versiones:** un `render_id` de `video.json` solo llega a los argumentos de `mcc` si tiene la forma de
+    los de `mcc`. Se leen la fecha y la cadencia de las 20 versiones más nuevas; las demás salen sin ellas y con un aviso.
+  - **Pendiente:** que `video show` dé `created_at` y `frame_rate` de cada render, para no lanzar un proceso de `mcc` por
+    versión (es de `src/mcc/`; necesita su historia).
+  - **Cookie de medios:** `mcc-media-<puerto>`, porque las cookies no distinguen puertos. Se emite solo al crear la
+    sesión. **Riesgo residual:** otro servidor de este ordenador, en otro puerto, puede recibirla si la página de Miguel
+    le pide algo bajo `/media`; con ella solo se leen renders cuyo identificador ya se conozca, mientras dure la sesión.
+  - **Qué se sirve:** solo `.mp4` (el `Content-Type` es fijo). Un archivo cambiado corta la conexión; se compara
+    dispositivo, inodo, tamaño, `mtime` y `ctime` en nanosegundos antes de enviar cada trozo de 256 KiB. No se recalcula
+    la huella, así que un cambio anterior a la primera petición se sirve como está. Un render retirado de `video.json`
+    que siga en disco se sirve hasta que cambie el archivo o se cierre el panel.
+  - **Tope de envíos:** 16 cuerpos a la vez, para no acumular archivos abiertos; el siguiente recibe 503 `PANEL_BUSY`
+    con `Retry-After`, también con `HEAD`.
+  - **Errores nuevos del panel:** `MEDIA_NOT_FOUND` y `MEDIA_REFUSED`. Excepción a lo dicho en la historia 10.2: en
+    estas respuestas no pasa el sobre de `mcc`, que puede nombrar rutas. Lo que `mcc` escriba en `stderr` al fallar sin
+    sobre sigue yendo a la terminal, como en las demás órdenes.
+  - **Pendiente del visto bueno del dueño**, textos del servidor que el diseño no tiene: «No se ha podido leer el
+    archivo de la versión <n>.», «Solo se lee el archivo de las 20 versiones más nuevas: las demás salen sin fecha ni
+    cadencia.», y los de `MEDIA_NOT_FOUND` («El proyecto no tiene esa versión.») y `MEDIA_REFUSED` («El panel no puede
+    servir ese archivo.» y «Pide al agente que lo revise.»).

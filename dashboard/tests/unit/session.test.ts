@@ -67,6 +67,23 @@ describe('the entry link', () => {
     expect(sessions.accepts(secret)).toBe(false);
   });
 
+  it('has a second secret, for media, with the same end', () => {
+    const time = clock();
+    const sessions = createSessions(time.now);
+    expect(sessions.mediaSecret()).toBeNull();
+    expect(sessions.acceptsMedia('')).toBe(false);
+    const secret = sessions.exchange(sessions.linkToken) ?? '';
+    const media = sessions.mediaSecret() ?? '';
+
+    expect(media).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(media).not.toBe(secret);
+    expect(sessions.secrets()).toContain(media);
+    expect([sessions.acceptsMedia(media), sessions.accepts(media)]).toEqual([true, false]);
+    expect(sessions.acceptsMedia(secret)).toBe(false);
+    time.pass(12 * 3600);
+    expect(sessions.acceptsMedia(media)).toBe(false);
+  });
+
   it('is refused by the panel the second time', async () => {
     const panel = await startPanel();
 

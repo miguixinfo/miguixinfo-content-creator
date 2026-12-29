@@ -9,6 +9,8 @@ export const PANEL_ERRORS = {
   SESSION_EXPIRED: [401, 'La sesión no vale.', 'Arranca el panel otra vez.'],
   LINK_REFUSED: [401, 'El enlace de entrada ya no vale.', 'Arranca el panel otra vez.'],
   BAD_REQUEST: [400, 'El panel no admite esa petición.', 'Recarga la página.'],
+  MEDIA_NOT_FOUND: [404, 'El proyecto no tiene esa versión.', 'Recarga la página.'],
+  MEDIA_REFUSED: [403, 'El panel no puede servir ese archivo.', 'Pide al agente que lo revise.'],
   MCC_UNAVAILABLE: [503, 'No se puede lanzar mcc.', 'Ejecuta `make hooks` en el repositorio.'],
   MCC_TIMEOUT: [504, 'mcc no ha respondido a tiempo.', 'Espera un momento y vuelve a intentarlo.'],
   MCC_BAD_OUTPUT: [502, 'mcc ha respondido algo que no se entiende.', 'Ejecuta `mcc doctor`.'],
@@ -24,6 +26,8 @@ export interface Answer {
   status: number;
   body: string;
   exitCode: number | null;
+  /** Seconds after which it is worth asking again. */
+  retryAfterS?: number;
 }
 
 const RETRYABLE: readonly PanelErrorCode[] = ['MCC_TIMEOUT', 'PANEL_BUSY'];

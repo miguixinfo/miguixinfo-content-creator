@@ -22,6 +22,11 @@ tests/e2e/        Playwright y axe: el panel compilado en un navegador, con un a
   identificadores, nunca rutas ni órdenes. Sus campos se anotan en `src/shared/api.ts` y en el test de contrato.
 - De `data` solo sale lo que la orden declara en `src/server/orders.ts`. Un campo nuevo que la página use se añade
   ahí, en `src/shared/api.ts` y en el test de contrato; nunca rutas, permisos, topes ni credenciales.
+- `src/server/media.ts` es el único sitio que abre un archivo del almacén: solo el que da `mcc asset resolve`, solo en
+  `renders/`, sin enlaces y solo para leer. Ninguna ruta del disco sale en sus respuestas ni en la terminal.
+- Un `<video>` no manda la cabecera de la sesión: `/media` usa una cookie propia, de solo lectura. No la aceptes en
+  `/api`.
+- El panel nunca copia un medio: ni a su carpeta, ni a un `blob:`, ni a la caché, ni con un _service worker_.
 - El secreto de la sesión no se escribe en registros, errores, direcciones ni entornos. El enlace de entrada no va en
   los argumentos de ningún programa (se ven en `ps`): `browser.ts` lo escribe en un archivo temporal 0600 que se borra.
 - Del `stderr` de `mcc` solo se escribe en la terminal un trozo, pasado por `redact.ts`; nunca en una respuesta.

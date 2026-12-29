@@ -14,6 +14,7 @@ import type {
   Page,
   ProjectData,
   ProjectItem,
+  VideoDetail,
   VideoItem,
 } from '../../src/shared/api.js';
 import { startPanel, type Panel } from '../support/panel.js';
@@ -182,5 +183,85 @@ describe('what the panel reads', () => {
       message: expect.any(String),
       hint: expect.any(String),
     });
+  });
+});
+
+// Last, so that the project it adds is not in the lists of the tests above.
+describe('what the screen of a video reads', () => {
+  const CONTENT = 'bytes of a render';
+  const IMPORTED = `rnd_${'3'.repeat(26)}`;
+  const MADE = `rnd_${'4'.repeat(26)}`;
+  let id: string;
+  let cookie: string;
+
+  beforeAll(async () => {
+    mcc('project', 'create', 'medios', '--kind', 'generated');
+    const made = mcc('video', 'create', 'e', '--project', 'medios', '--date', '20261224');
+    id = (made.data['video'] as { id: string }).id;
+    const video = join(env.MCC_CONTENT_ROOT, 'projects/medios/videos/20261224-e');
+    const render = (render_id: string, version: number) => ({
+      render_id,
+      version,
+      kind: 'final',
+      path: `renders/v00${version}.mp4`,
+      sha256: '0'.repeat(64),
+      duration_s: 2,
+    });
+    const manifest = join(video, 'video.json');
+    const read = JSON.parse(readFileSync(manifest, 'utf8')) as Record<string, unknown>;
+    const renders = [render(IMPORTED, 1), render(MADE, 2)];
+    writeFileSync(manifest, JSON.stringify({ ...read, renders }));
+    mkdirSync(join(video, 'renders'), { recursive: true });
+    writeFileSync(join(video, 'renders/v001.mp4'), CONTENT);
+    writeFileSync(join(video, 'renders/v002.mp4'), CONTENT);
+    writeFileSync(
+      join(video, 'renders/v002.json'),
+      JSON.stringify({ render_id: MADE, created_at: '2026-12-24T10:00:00Z', fps: 30 }),
+    );
+    // A panel of its own: the link of the other one is spent.
+    await panel.close();
+    panel = await startPanel({ env });
+    const entered = await panel.exchange();
+    session = { 'x-mcc-session': (JSON.parse(entered.body) as { secret: string }).secret };
+    cookie = String(entered.headers['set-cookie']?.[0]).split(';')[0] ?? '';
+  }, 120_000);
+
+  it('of video show and asset resolve', async () => {
+    const { status, data } = await get<VideoDetail>(`/api/videos/${id}?project=medios`);
+
+    expect(status).toBe(200);
+    const version = { kind: 'final', duration_s: 2, approved: false };
+    expect(data).toStrictEqual({
+      video_id: id,
+      title: 'e',
+      status: 'idea',
+      versions: [
+        {
+          ...version,
+          render_id: MADE,
+          version: 2,
+          created_at: '2026-12-24T10:00:00Z',
+          frame_rate: '30',
+          latest_final: true,
+        },
+        {
+          ...version,
+          render_id: IMPORTED,
+          version: 1,
+          created_at: null,
+          frame_rate: null,
+          latest_final: false,
+        },
+      ],
+    });
+  });
+
+  it('of config show and asset resolve, to serve a render', async () => {
+    const reply = await panel.send(`/media/${MADE}?project=medios`, { headers: { cookie } });
+
+    expect([reply.status, reply.body]).toEqual([200, CONTENT]);
+    const elsewhere = await panel.send(`/media/${MADE}?project=uno`, { headers: { cookie } });
+    expect(elsewhere.status).toBe(404);
+    expect(elsewhere.body).toContain('MEDIA_NOT_FOUND');
   });
 });

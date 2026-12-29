@@ -1,5 +1,6 @@
 // Every request goes through here, in this order: headers of a closed page, `Host`,
-// request target, `Origin`, session and, only then, the closed list of orders.
+// request target, `Origin`, session and, only then, the closed list of orders. `/media` has
+// a permission of its own, which a `<video>` can send.
 import type { HttpBindings } from '@hono/node-server';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -7,9 +8,11 @@ import { bodyLimit } from 'hono/body-limit';
 import { EXIT_CODE_HEADER, SESSION_HEADER, type SessionGrant } from '../shared/api.js';
 import { refusal, type Answer } from './errors.js';
 import type { RunMcc } from './mcc.js';
-import { orderFor, trimmed } from './orders.js';
-import type { Sessions } from './session.js';
+import { createMedia } from './media.js';
+import { isProjectId, isRenderId, isVideoPath, orderFor, trimmed } from './orders.js';
+import { SESSION_LIFE_MS, type Sessions } from './session.js';
 import type { Asset } from './static.js';
+import { withVersions } from './versions.js';
 
 const CONTENT_SECURITY_POLICY = [
   "default-src 'none'",
@@ -17,6 +20,7 @@ const CONTENT_SECURITY_POLICY = [
   "style-src 'self'",
   "img-src 'self'",
   "font-src 'self'",
+  "media-src 'self'",
   "connect-src 'self'",
   "base-uri 'none'",
   "form-action 'none'",
@@ -57,9 +61,19 @@ export interface PanelOptions {
   entered?: () => void;
 }
 
+/** Whether the cookie of that name is there with a value that is accepted. */
+function carries(header: string, name: string, accepts: (value: string) => boolean): boolean {
+  // Another program of this computer may have planted one with the same name: any will do.
+  return header.split(';').some((pair) => {
+    const [key, value] = pair.trim().split('=', 2);
+    return key === name && accepts(value ?? '');
+  });
+}
+
 function send(answer: Answer): Response {
   const headers = new Headers({ 'Content-Type': 'application/json; charset=utf-8' });
   if (answer.exitCode !== null) headers.set(EXIT_CODE_HEADER, String(answer.exitCode));
+  if (answer.retryAfterS !== undefined) headers.set('Retry-After', String(answer.retryAfterS));
   return new Response(answer.body, { status: answer.status, headers });
 }
 
@@ -80,6 +94,9 @@ function tokenOf(body: string): string | null {
 export function createApp({ port, sessions, runMcc, page, entered }: PanelOptions) {
   const host = `localhost:${port}`;
   const origin = `http://${host}`;
+  // Cookies do not tell ports apart: each panel has a name of its own.
+  const mediaCookie = `mcc-media-${port}`;
+  const media = createMedia(runMcc);
   const app = new Hono<{ Bindings: HttpBindings }>();
 
   app.use(async (c, next) => {
@@ -118,6 +135,12 @@ export function createApp({ port, sessions, runMcc, page, entered }: PanelOption
       const secret = sessions.exchange(given);
       if (secret === null) return send(refusal('LINK_REFUSED'));
       entered?.();
+      // Read only, and never sent to `/api`: what an element of the page can show.
+      c.header(
+        'Set-Cookie',
+        `${mediaCookie}=${sessions.mediaSecret()}; Path=/media; ` +
+          `Max-Age=${SESSION_LIFE_MS / 1000}; HttpOnly; SameSite=Strict`,
+      );
       return c.json({ secret } satisfies SessionGrant);
     },
   );
@@ -129,8 +152,44 @@ export function createApp({ port, sessions, runMcc, page, entered }: PanelOption
     const url = new URL(c.req.url);
     const args = c.req.raw.method === 'GET' ? orderFor(url.pathname, url.searchParams) : null;
     if (!args) return send(refusal('BAD_REQUEST'));
-    const answer = await runMcc(args, c.req.raw.signal);
+    const { signal } = c.req.raw;
+    let answer = await runMcc(args, signal);
+    if (isVideoPath(url.pathname)) {
+      const project = url.searchParams.get('project') ?? '';
+      answer = await withVersions(answer, project, runMcc, signal);
+    }
     return send({ ...answer, body: trimmed(url.pathname, answer.body) });
+  });
+
+  app.all('/media/:render', async (c) => {
+    // Absent in some requests of a player; then the cookie alone says who asks.
+    const site = c.req.header('sec-fetch-site');
+    if (site !== undefined && site !== 'same-origin') return send(refusal('FORBIDDEN_ORIGIN'));
+    const cookies = c.req.header('cookie') ?? '';
+    if (!carries(cookies, mediaCookie, (value) => sessions.acceptsMedia(value))) {
+      return send(refusal('SESSION_EXPIRED'));
+    }
+    const { method, signal } = c.req.raw;
+    const [first, ...others] = new URL(c.req.url).searchParams;
+    const render = c.req.param('render');
+    if (
+      (method !== 'GET' && method !== 'HEAD') ||
+      first?.[0] !== 'project' ||
+      others.length > 0 ||
+      !isProjectId(first[1]) ||
+      !isRenderId(render)
+    ) {
+      return send(refusal('BAD_REQUEST'));
+    }
+    const served = await media({
+      project: first[1],
+      render,
+      range: c.req.header('range'),
+      head: method === 'HEAD',
+      gone: signal,
+      cut: () => c.env.outgoing.destroy(),
+    });
+    return served instanceof Response ? served : send(served);
   });
 
   app.all('*', (c) => {
