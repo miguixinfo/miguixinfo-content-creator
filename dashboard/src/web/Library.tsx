@@ -28,7 +28,10 @@ export function Loading() {
   );
 }
 
-function Card({ video }: { video: VideoItem }) {
+/** Opens a video; `from` is what was pressed, where the focus returns to. */
+type Open = (videoId: string, from: HTMLElement) => void;
+
+function Card({ video, open }: { video: VideoItem; open: Open }) {
   const state = STATES[stateOf(video)];
   return (
     <li className="caja fila" tabIndex={-1}>
@@ -41,6 +44,14 @@ function Card({ video }: { video: VideoItem }) {
         </p>
         <p className="s">{facts(video)}</p>
       </div>
+      <button
+        type="button"
+        className="b"
+        aria-label={`Abrir ${video.title}`}
+        onClick={(event) => open(video.video_id, event.currentTarget)}
+      >
+        Abrir
+      </button>
     </li>
   );
 }
@@ -52,9 +63,11 @@ export function Library({
   api,
   project,
   recovered,
+  open,
 }: {
   api: Api;
   project: string;
+  open: Open;
   /** Told when a retry asked by hand has worked. */
   recovered: () => void;
 }) {
@@ -158,7 +171,7 @@ export function Library({
       {shown.length > 0 && (
         <ul className="rejilla" aria-label="Vídeos" ref={list}>
           {shown.map((video) => (
-            <Card key={video.video_id} video={video} />
+            <Card key={video.video_id} video={video} open={open} />
           ))}
         </ul>
       )}

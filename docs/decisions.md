@@ -2265,3 +2265,23 @@ que decide Miguel.
     archivo de la versión <n>.», «Solo se lee el archivo de las 20 versiones más nuevas: las demás salen sin fecha ni
     cadencia.», y los de `MEDIA_NOT_FOUND` («El proyecto no tiene esa versión.») y `MEDIA_REFUSED` («El panel no puede
     servir ese archivo.» y «Pide al agente que lo revise.»).
+  - **Fotograma:** el que se ve es `floor(t * num / den)`; para moverse se va al principio del nuevo más 0,1 ms, para
+    que el redondeo del navegador no enseñe el anterior. El segundo se corta a milésimas, no se redondea. Desde el final
+    del vídeo se cuenta como si se viera el último fotograma.
+  - **Navegación:** la historia del navegador, con la misma dirección; «atrás» vuelve a la biblioteca, que sigue como
+    estaba, y una recarga se queda en el vídeo.
+  - **Diferencias con el diseño.** El reproductor usa los controles del navegador (sin «Reproducir» propio, ni barra de
+    instante). No salen la tira de imágenes, la entrada y la salida, «Repetir tramo» (historia 5), «Comprobaciones», la
+    barra de decidir, las notas por estado del vídeo, «Ver el título entero» ni el aviso de versión nueva. Cada versión
+    enseña además fecha y hora y las marcas «Aprobada» y «Última final». La tarjeta de la biblioteca gana «Abrir».
+  - **Otra diferencia con el diseño:** el diseño rotula cada versión con su motivo (por ejemplo, «Voz nueva»); la página
+    solo dice «Final» o «Prueba», porque ninguna orden da el motivo.
+  - **Vídeo que no carga:** la página pide las cabeceras (`HEAD`) del archivo. Si llegan, dice que este navegador no lo
+    puede abrir; si no llegan, o el fallo es de red, solo que no se ha podido cargar. En los dos casos se puede volver a
+    intentar.
+  - **Pendiente del visto bueno del dueño**, textos de la página que el diseño no tiene: «Volver a la biblioteca»,
+    «Aprobada», «Última final», «Sin fecha», «Prueba», «No se ha podido cargar la versión <n>.», «No se puede reproducir
+    la versión <n>.», «Este navegador no puede abrir su archivo.», «Las demás versiones siguen aquí.», «Volver a
+    intentar» en el reproductor, «Este vídeo todavía no tiene ninguna versión.», «Cuando el agente monte una, la verás
+    aquí.», «Esta versión no guarda su cadencia: no se puede avanzar fotograma a fotograma.», «No se ha podido leer el
+    vídeo» y «Aviso al leer el vídeo».

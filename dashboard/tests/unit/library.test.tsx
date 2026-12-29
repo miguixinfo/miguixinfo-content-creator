@@ -135,10 +135,11 @@ describe('a video', () => {
 
     await screen.findByRole('list', { name: 'Vídeos' });
     const [first, second] = cards();
-    expect(first?.textContent).toBe('Vídeo 1En revisiónGenerado · Versión 3 · 0:24');
-    expect(second?.textContent).toBe('Vídeo 2BorradorMaterial real · Sin versión todavía');
-    // There is no screen to open yet, so nothing of a card can be pressed.
-    expect(within(first as HTMLElement).queryByRole('button')).toBeNull();
+    expect(first?.textContent).toBe('Vídeo 1En revisiónGenerado · Versión 3 · 0:24Abrir');
+    expect(second?.textContent).toBe('Vídeo 2BorradorMaterial real · Sin versión todavíaAbrir');
+    // The only thing to press is the one that opens the video, named after it.
+    const buttons = within(first as HTMLElement).getAllByRole('button');
+    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(['Abrir Vídeo 1']);
   });
 
   it('writes a length as minutes and seconds', () => {
