@@ -114,6 +114,19 @@ class FileRenders:
             raise _outside(str(target))
         return target
 
+    def read(self, folder: str, path: str, limit: int) -> bytes | None:
+        """A small file beside the renders, opened as they are; None if it is not there, is
+        longer than `limit` or cannot be used."""
+        try:
+            with (
+                self._open(folder, path) as (_, handle),
+                os.fdopen(handle, "rb", closefd=False) as file,
+            ):
+                content = file.read(limit + 1)
+        except (CommandError, OSError):
+            return None
+        return content if len(content) <= limit else None
+
     def locate(self, folder: str, path: str) -> str:
         with self._open(folder, path) as (target, _):
             return str(target)
