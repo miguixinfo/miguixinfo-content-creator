@@ -350,10 +350,16 @@ def test_the_panel_has_its_two_jobs() -> None:
         "miguixinfo/miguixinfo-software-factory/.github/workflows/frontend-ci.yml@v1"
     )
     assert frontend["with"] == {"working-directory": "dashboard", "node-version": "22"}
-    # The same runner, actions and Node as the studio job, and nothing else.
+    # The same runner, actions and Node as the studio job, its ffmpeg and the Chrome of its
+    # image for the browser tests, and nothing else.
     assert e2e["runs-on"] == studio["runs-on"]
     assert e2e["steps"][:3] == studio["steps"][:3]
-    assert e2e["steps"][3:] == [{"run": "make dashboard"}]
+    ffmpeg = next(step for step in studio["steps"] if "ffmpeg" in step.get("run", ""))
+    chrome = next(step for step in studio["steps"] if step.get("run") == "make studio")
+    assert e2e["steps"][3:] == [
+        ffmpeg,
+        {"run": "make dashboard", "env": {"MCC_E2E_CHROME": chrome["env"]["MCC_CHROME_PATH"]}},
+    ]
 
 
 @pytest.mark.parametrize("name", ["changes", "media-guard", "security", "pr-policy"])

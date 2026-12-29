@@ -1,6 +1,6 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export interface Plan {
@@ -21,7 +21,8 @@ export interface Call {
   pid?: number;
 }
 
-const SCRIPT = fileURLToPath(new URL('fake-mcc.mjs', import.meta.url));
+// Not `new URL`: in a test with a page, that one is the page's.
+const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'fake-mcc.mjs');
 
 export function envelope(exit = 0, data: unknown = { items: [], next_cursor: null }): string {
   return JSON.stringify({

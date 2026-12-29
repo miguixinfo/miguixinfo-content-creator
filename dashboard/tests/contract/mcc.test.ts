@@ -8,7 +8,14 @@ import { fileURLToPath } from 'node:url';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import type { Envelope, Page, ProjectItem, VideoItem } from '../../src/shared/api.js';
+import type {
+  AccountData,
+  Envelope,
+  Page,
+  ProjectData,
+  ProjectItem,
+  VideoItem,
+} from '../../src/shared/api.js';
 import { startPanel, type Panel } from '../support/panel.js';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -91,6 +98,7 @@ beforeAll(async () => {
     mcc('video', 'create', slug, '--project', project, '--date', '20261224');
   }
   publish('uno', '20261224-a');
+  mcc('project', 'add-account', 'uno', 'cuenta-uno', '--actor', 'owner');
   // No `mccCommand`: the one the panel looks for by itself.
   panel = await startPanel({ env });
   session = await panel.enter();
@@ -109,6 +117,15 @@ describe('what the panel reads', () => {
     expect(data.next_cursor).toBeNull();
     expect(data.items.map((item) => item.project_id)).toEqual(['dos', 'uno', 'vacio']);
     expect(data.items[0]).toMatchObject({ name: 'dos', kind: 'generated', status: 'active' });
+  });
+
+  it('of the accounts of a project', async () => {
+    const project = await get<ProjectData>('/api/project?project=uno');
+    const account = await get<AccountData>('/api/account?account=cuenta-uno');
+
+    expect([project.status, account.status]).toEqual([200, 200]);
+    expect(project.data.project.accounts).toEqual(['cuenta-uno']);
+    expect(account.data.account.handle).toBe('prueba');
   });
 
   it('of video list, of one project and page by page', async () => {

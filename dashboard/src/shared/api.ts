@@ -27,6 +27,16 @@ export interface ProjectItem {
   status: ProjectStatus;
 }
 
+/** `data` of `mcc project show`, as far as the panel reads it. */
+export interface ProjectData {
+  project: { accounts: string[] };
+}
+
+/** `data` of `mcc account show`, as far as the panel reads it. */
+export interface AccountData {
+  account: { handle: string };
+}
+
 export interface LatestRender {
   render_id: string;
   kind: RenderModel['kind'];

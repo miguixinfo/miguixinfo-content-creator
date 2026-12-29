@@ -2170,3 +2170,37 @@ que decide Miguel.
     porque borraría también el `sessionStorage` del panel.
   - **Errores nuevos del panel:** `PANEL_BUSY` y `CANCELLED`. **Dependencia de desarrollo nueva:**
     `eslint-plugin-react-hooks` 7.1.1, pendiente de que el arquitecto la confirme con las demás.
+- 2026-12-29 — Historia 10.2, paso 2: biblioteca, tokens y pruebas en navegador.
+  - **De la PO.** Sin archivo de letra: se usa la pila del diseño por nombre, con `system-ui` de reserva, porque
+    `media-guard` rechaza un `.woff2`. **Pendiente:** decidir de dónde salen los archivos de Atkinson Hyperlegible.
+  - **De la PO.** «Programado» y «Publicado» no salen: ninguna orden de `mcc` los da y `video list` no cambia más en
+    esta historia. **Pendiente para la historia 10.4**, que no debe dar por hecho que la biblioteca los enseña.
+  - **Estados**, como en el README del diseño: `idea` y `script`, Borrador; `production` y `render`, Cambiándose;
+    `review`, En revisión; `approved`, `rejected` y `archived`, Aprobado, Rechazado y Archivado.
+  - **Filtro por estado:** en la página. Al elegir un estado se cargan antes las páginas que falten, así que no oculta
+    vídeos; los números («Todos (8)») solo salen cuando están todos cargados. La API no gana `status`.
+  - **Cuentas:** dos rutas nuevas, `GET /api/project` y `GET /api/account`. La respuesta de `mcc` pasa entera, como
+    las demás: lleva el nombre de la credencial (nunca su valor) y la ruta de la carpeta.
+  - **Color y letra:** el color va con la cuenta, en el orden en que aparece en los proyectos (la primera, el color 1),
+    y solo hay dos; la letra (A, B…) es la posición del proyecto. Cambian si se crea un proyecto que ordene antes.
+    **Pendiente para el arquitecto:** guardar color y letra, si hacen falta fijos.
+  - **Menú:** «Por decidir» y «Conversación» están, apagados, con «No disponible aún». Sin contador.
+  - **Diferencias con el diseño.** La tarjeta no se pulsa (no hay pantalla de vídeo hasta la historia 10.3) y no tiene
+    «Abrir»; en lugar de miniatura lleva un hueco, porque ninguna orden da una imagen; añade el tipo, que pide
+    E10-REQ-01.1; sin render dice «Sin versión todavía», texto que el diseño no tiene. Tampoco tiene texto para el aviso
+    de `mcc` («Aviso al leer la biblioteca»), para un filtro sin vídeos ni para un almacén sin proyectos. El error de
+    una orden enseña además el mensaje, la pista y el código de salida (E10-REQ-01.8), y el de `video list` sale bajo
+    el selector. La franja dice «En pausa», pero faltan los avisos «en pausa» y «sin nube» y sus botones, que cambian
+    cosas.
+  - **Pendiente:** «Para volver a entrar, abre otra vez el icono del panel» describe el icono de la historia 10.7;
+    hasta entonces se arranca con `npm start`.
+  - **Dependencias de desarrollo nuevas, pendientes de que el arquitecto las confirme:** `@playwright/test` 1.63.0,
+    `playwright-core` 1.63.0 (fijado para que `@axe-core/playwright` no instale otra versión) y
+    `@axe-core/playwright` 4.14.1 (con `axe-core` 4.14, licencia MPL-2.0). Ninguna ejecuta guiones al instalar.
+  - **Icono:** `src/web/public/icon.svg`, texto, para que Chrome no pida un `/favicon.ico` que el panel rechaza.
+  - **CI:** `dashboard-e2e` instala ffmpeg y usa el Chrome de la imagen (`MCC_E2E_CHROME`), como `studio`; no se
+    descarga ningún navegador. Permiso de Miguel para `ci.yml` en esta historia, «solo lo que pide». El test de
+    `tests/unit/test_ci_changes.py` que fija los pasos del trabajo sigue exigiendo la lista exacta, con esos dos.
+  - **Pendiente:** `ci_changes.py` no ejecuta `dashboard` si solo cambia `docs/design/dashboard/tokens.css`; el test
+    que compara los tokens falla en la siguiente PR que sí toque el panel.
+

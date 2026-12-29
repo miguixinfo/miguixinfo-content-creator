@@ -184,6 +184,19 @@ describe('only identifiers and known orders', () => {
     '/api/videos?project=Uno',
     `/api/videos?project=${'a'.repeat(65)}`,
     `${videos}&status=idea`,
+    // One project and one account, by identifier.
+    '/api/project',
+    '/api/project?project=--help',
+    '/api/project?project=../uno',
+    '/api/project?project=uno&limit=1',
+    '/api/account',
+    '/api/account?account=',
+    '/api/account?account=-uno',
+    '/api/account?account=..%2Funo',
+    '/api/account?account=Uno',
+    `/api/account?account=${'a'.repeat(65)}`,
+    '/api/account?account=uno&account=dos',
+    '/api/account?project=uno',
     `${videos}&project=dos`,
     `${videos}&limit=0`,
     `${videos}&limit=501`,
@@ -210,6 +223,17 @@ describe('only identifiers and known orders', () => {
 
     expect((await panel.send('/api/projects', { method, headers })).status).toBe(400);
     expect(untouched()).toBe(true);
+  });
+
+  it('asks for one project and one account', async () => {
+    await panel.send('/api/project?project=uno', { headers: session });
+    await panel.send('/api/account?account=cuenta-uno', { headers: session });
+
+    const args = mcc.calls().flatMap((call) => (call.event === 'start' ? [call.args] : []));
+    expect(args.slice(-2)).toEqual([
+      ['project', 'show', 'uno'],
+      ['account', 'show', 'cuenta-uno'],
+    ]);
   });
 
   it('turns a good request into the arguments of the order, and no others', async () => {
