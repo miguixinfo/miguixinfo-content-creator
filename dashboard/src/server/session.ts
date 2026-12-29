@@ -10,6 +10,12 @@ export interface Sessions {
   /** The session secret, or null if the link is wrong, used or too old. */
   exchange(token: string): string | null;
   accepts(secret: string): boolean;
+  /**
+   * The second secret of the session, or null before entering. It is what a `<video>` can
+   * send, in a cookie: it only reads media and is not accepted anywhere else.
+   */
+  mediaSecret(): string | null;
+  acceptsMedia(secret: string): boolean;
   /** What must never be written. */
   secrets(): string[];
 }
@@ -26,7 +32,7 @@ export function createSessions(now: () => number = Date.now): Sessions {
   const linkToken = random();
   const born = now();
   let used = false;
-  let session: { secret: string; since: number } | null = null;
+  let session: { secret: string; media: string; since: number } | null = null;
 
   // A clock that goes back does not make anything younger than new.
   const alive = (since: number, life: number) => {
@@ -36,16 +42,22 @@ export function createSessions(now: () => number = Date.now): Sessions {
 
   return {
     linkToken,
-    secrets: () => (session ? [linkToken, session.secret] : [linkToken]),
+    secrets: () => (session ? [linkToken, session.secret, session.media] : [linkToken]),
     exchange(token) {
       if (!same(token, linkToken) || used || !alive(born, LINK_LIFE_MS)) return null;
       used = true;
-      session = { secret: random(), since: now() };
+      session = { secret: random(), media: random(), since: now() };
       return session.secret;
     },
     accepts(secret) {
       return (
         session !== null && same(secret, session.secret) && alive(session.since, SESSION_LIFE_MS)
+      );
+    },
+    mediaSecret: () => session?.media ?? null,
+    acceptsMedia(secret) {
+      return (
+        session !== null && same(secret, session.media) && alive(session.since, SESSION_LIFE_MS)
       );
     },
   };

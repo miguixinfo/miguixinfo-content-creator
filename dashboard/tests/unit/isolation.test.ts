@@ -25,7 +25,9 @@ const ALLOWED = new Set([
 const ONLY: Readonly<Record<string, readonly string[]>> = {
   // `static.ts` takes the built page from the folder of the build. `browser.ts` writes and
   // removes the private file of the entry link. Neither is state of the store.
-  'node:fs': ['server/static.ts', 'server/browser.ts'],
+  // `media.ts` opens, only to read, the render that `mcc asset resolve` gives: a video is
+  // served by ranges, which no order of `mcc` can do (E10-REQ-02.1).
+  'node:fs': ['server/static.ts', 'server/browser.ts', 'server/media.ts'],
   // To launch `mcc` and the browser.
   'node:child_process': ['server/mcc.ts', 'server/browser.ts'],
 };

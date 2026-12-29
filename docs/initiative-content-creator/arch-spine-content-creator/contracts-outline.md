@@ -1095,7 +1095,7 @@ clave" de "clave inyectada": en modo proxy informa `unknown` hasta usar `--onlin
 ## Panel (E10)
 
 - **Rutas:** `GET /api/projects`, `/project`, `/account`, `/videos`, `/videos/:id`; `POST /api/videos/:id/{trim,approve,reject}`;
-  `GET /media/:render_id` con respuestas 206; `POST /api/agent/sessions/:id/messages`; `GET /api/events` por SSE.
+  `GET /media/:render_id?project=<p>` con respuestas 206; `POST /api/agent/sessions/:id/messages`; `GET /api/events` por SSE.
 - **Sesión** (historia 10.2): `POST /api/session` con `{"token"}`, el del enlace `http://localhost:<puerto>/#t=…`
   (un uso, 60 s), devuelve `{"secret"}`. Las demás peticiones de `/api` lo llevan en `X-MCC-Session` (12 horas como
   mucho).
@@ -1119,8 +1119,30 @@ clave" de "clave inyectada": en modo proxy informa `unknown` hasta usar `--onlin
   salida va en `error.details.exit_code` y en `X-MCC-Exit-Code`.
 - **Comprobaciones** (historia 10.2): en `/api`, un `Sec-Fetch-Site` distinto de `same-origin` es 403; una ruta con
   segmentos `.` o `..` es 400; una petición con `Service-Worker: script` recibe un guion que da de baja al *worker*.
-- **Vídeo:** el servidor pide la ruta a `mcc asset resolve <id>` y sirve el propio render (los renders salen en
-  H.264; no se crea `vNNN-proxy.mp4`). HEVC puede no reproducirse en el navegador.
+- **Vídeo y versiones** (historia 10.3): `GET /api/videos/:id?project=<p>` es `video show` y, por cada versión,
+  `asset resolve` (tres a la vez como mucho; solo las 20 versiones más nuevas, y solo con un `render_id` con la forma
+  de los de `mcc`). `data`: `video_id`, `title`, `status` y `versions[]`, la más nueva primero,
+  con `render_id`, `version`, `kind`, `duration_s`, `created_at` y `frame_rate` (texto o `null`), `approved` (es el
+  render de `approval`) y `latest_final` (el final de versión más alta). Sin `path` ni `sha256`. Si `asset resolve`
+  falla en una versión, sale con los dos campos a `null` y un aviso con el código de `mcc` y sin su mensaje; si el fallo
+  es del panel (`PANEL_BUSY`, `MCC_TIMEOUT`…), falla la ruta entera. Con un `render_id` de otra forma no se lanza
+  `asset resolve`: campos a `null` y aviso `BAD_RENDER_ID`. Pasadas las 20, campos a `null` y un solo aviso
+  `VERSIONS_NOT_READ`. Con error, `data` es `null`.
+- **Vídeo** (historia 10.3): el servidor pide la raíz a `mcc config show` y la ruta a `mcc asset resolve <id>`, y sirve
+  el propio render (los renders salen en H.264; no se crea `vNNN-proxy.mp4`). HEVC puede no reproducirse en el
+  navegador. Solo un `.mp4` de `projects/<p>/videos/<v>/renders/`, sin enlaces bajo la raíz y abierto una vez sin
+  seguirlos; lo resuelto se recuerda por proyecto y `render_id` mientras no cambien inodo, tamaño, fecha de
+  modificación ni fecha de cambio (`ctime`). Si cambian mientras se sirve, la conexión se corta. Se envían 16 cuerpos
+  a la vez como mucho.
+  - **Respuestas:** `GET` y `HEAD`. Un rango (`a-b`, `a-`, `-n`), 206 con `Content-Range`; sin rango o mal escrito, 200;
+    tras el final o varios rangos, 416 con `Content-Range: bytes */<tamaño>`. Siempre `Content-Type: video/mp4`,
+    `Accept-Ranges: bytes`, `Content-Length`, `Cache-Control: no-store` y `X-Content-Type-Options: nosniff`.
+  - **Errores:** `BAD_REQUEST` (400, sin lanzar `mcc`), `SESSION_EXPIRED` (401), `FORBIDDEN_*` (403),
+    `MEDIA_NOT_FOUND` (404), `MEDIA_REFUSED` (403) y, con 16 cuerpos en camino, `PANEL_BUSY` (503, con `Retry-After`;
+    también a `HEAD`). Ninguno lleva rutas ni el mensaje de `mcc`.
+  - **Permiso:** `POST /api/session` deja además la cookie `mcc-media-<puerto>` (`HttpOnly`, `SameSite=Strict`,
+    `Path=/media`, `Max-Age` de 12 horas), con un secreto distinto del de la sesión y su mismo final. Solo vale en
+    `/media`. Un `Sec-Fetch-Site` distinto de `same-origin` es 403; sin él, manda la cookie.
 - **Recorte:** la interfaz envía `in_s` y `out_s`. En material real, `mcc` cambia el EDL; en vídeo generado,
   `mcc video trim` recodifica desde la versión de origen. Ambos crean una versión y el vídeo vuelve a `review`.
 - **`AgentRunner`:** `start(sessionId, context)`, `send(message)`, `interrupt()`, `onEvent`, `resolvePermission`.

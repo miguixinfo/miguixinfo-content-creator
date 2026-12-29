@@ -51,6 +51,33 @@ export interface VideoItem {
   latest_render: LatestRender | null;
 }
 
+/**
+ * A version of a video, as `GET /api/videos/:id` gives it: an entry of `renders[]` of `mcc
+ * video show` with what `mcc asset resolve` says of it. Never its path nor its fingerprint.
+ */
+export interface Version {
+  render_id: string;
+  version: number;
+  kind: 'preview' | 'final';
+  duration_s: number;
+  /** ISO 8601 with its zone; null in an imported render. */
+  created_at: string | null;
+  /** Frames a second, exact: `30` or `30000/1001`; null in an imported render. */
+  frame_rate: string | null;
+  /** It is the render that the approval of the video names. */
+  approved: boolean;
+  /** It is the final render with the highest version. */
+  latest_final: boolean;
+}
+
+export interface VideoDetail {
+  video_id: string;
+  title: string;
+  status: VideoStatus;
+  /** The newest first. */
+  versions: Version[];
+}
+
 export interface Page<Item> {
   items: Item[];
   next_cursor: string | null;

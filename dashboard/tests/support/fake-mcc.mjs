@@ -5,7 +5,9 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const [folder, ...args] = process.argv.slice(2);
-const plan = JSON.parse(readFileSync(join(folder, 'plan.json'), 'utf8'));
+const written = JSON.parse(readFileSync(join(folder, 'plan.json'), 'utf8'));
+// An answer of its own for an order, by its first two words.
+const plan = { ...written, ...written.answers?.[args.slice(0, 2).join(' ')] };
 const record = (event) => appendFileSync(join(folder, 'calls.jsonl'), `${JSON.stringify(event)}\n`);
 
 record({ event: 'start', args, env: process.env });
