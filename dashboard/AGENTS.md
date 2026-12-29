@@ -48,8 +48,9 @@ npm start --prefix dashboard    # arranca el panel, ya compilado
 
 Las pruebas de navegador (`npm run test:e2e`, tras `npm run build`) necesitan ffmpeg, el `mcc` de `.venv/` y el
 Chromium de Playwright; `MCC_E2E_CHROME=<ruta>` usa otro Chrome, como la CI. No ejecutes `playwright install` si ya
-está instalado. Con `MCC_E2E_SHOTS=<carpeta fuera del repositorio>` dejan capturas de la biblioteca (INV-1: nunca en
-git). `playwright-core` va fijado a la versión de `@playwright/test`, para que `@axe-core/playwright` no traiga otra.
+está instalado. Con `MCC_E2E_SHOTS=<carpeta fuera del repositorio>` dejan capturas de la biblioteca y del vídeo
+(INV-1: nunca en git). Los vídeos de prueba los dibuja ffmpeg en cada ejecución. `playwright-core` va fijado a la
+versión de `@playwright/test`, para que `@axe-core/playwright` no traiga otra.
 
 Necesita Node 22.22.2 o más. El panel usa el `mcc` de `.venv/` del repositorio y las variables `MCC_*` de almacén y
 carpetas; `MCC_DASHBOARD_PORT` cambia el puerto (4180). `npm run test:contract` y `npm run test:smoke` (tras `npm run build`)

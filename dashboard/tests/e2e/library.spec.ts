@@ -448,7 +448,8 @@ test('does not say that there are no accounts when they cannot be read', async (
 async function tabToButton(page: Page, name: string) {
   const button = page.getByRole('button', { name });
   await expect(button).toBeVisible();
-  for (let presses = 0; presses < 30; presses += 1) {
+  // Each card has its own button, so there are many stops on the way.
+  for (let presses = 0; presses < 90; presses += 1) {
     await page.keyboard.press('Tab');
     if (await button.evaluate((element) => element === document.activeElement)) return;
   }

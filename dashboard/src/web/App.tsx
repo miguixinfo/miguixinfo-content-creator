@@ -1,4 +1,5 @@
-// The page: where Miguel is, the menu and the library, which is what opens.
+// The page: where Miguel is, the menu, the library, which is what opens, and the video that
+// is opened from it.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { PANEL_NAME } from '../shared/api.js';
@@ -9,6 +10,8 @@ import { FailureNotice, ProblemNotice, WarningNotice } from './Notices.js';
 import { loadProjects, together, type Project, type Projects } from './projects.js';
 import { PROJECT_KEY } from './session.js';
 import { useFetch, type Ask } from './useFetch.js';
+import { useOpenVideo } from './useOpenVideo.js';
+import { Video } from './Video.js';
 
 function Band({ projects, current }: { projects: Project[]; current: Project | undefined }) {
   const every = projects.some((project) => project.handles === null)
@@ -33,7 +36,7 @@ function Band({ projects, current }: { projects: Project[]; current: Project | u
   );
 }
 
-function Menu() {
+function Menu({ library }: { library: () => void }) {
   return (
     <nav className="nav" aria-label="Secciones">
       <div className="brand">{PANEL_NAME}</div>
@@ -42,7 +45,7 @@ function Menu() {
         Por decidir
         <small>No disponible aún</small>
       </button>
-      <button type="button" aria-current="page">
+      <button type="button" aria-current="page" onClick={library}>
         <Icon name="library" />
         Biblioteca
       </button>
@@ -123,80 +126,99 @@ export function App({ entering, api }: { entering: Promise<boolean>; api: Api })
   );
   const { problem, busy, retry } = useFetch(ask, keep, recovered);
 
+  const { opened, open, close } = useOpenVideo(toTitle);
+
   const projects = found?.projects ?? [];
   const current = projects.find((project) => project.id === chosen) ?? projects[0];
   const out = expired || inside === false;
+  const watched = opened && projects.find((project) => project.id === opened.project);
 
   return (
-    <div className={out ? 'shell fuera' : 'shell'}>
-      <Band projects={projects} current={out ? undefined : current} />
+    <div className={out ? 'shell fuera' : opened ? 'shell en-video' : 'shell'}>
+      <Band
+        projects={projects}
+        current={out ? undefined : opened ? (watched ?? undefined) : current}
+      />
       <main>
         {out ? (
           <Expired />
         ) : (
-          <div className="pad">
-            {problem && <ProblemNotice problem={problem} retry={retry} busy={busy} />}
-            {current?.paused && <Paused project={current} />}
-            {!found && !problem ? (
-              <>
-                <h1>Cargando la biblioteca…</h1>
-                <Loading />
-              </>
-            ) : (
-              <h1 ref={title} tabIndex={-1}>
-                Biblioteca
-              </h1>
+          <>
+            {opened && inside && (
+              <Video
+                key={`${opened.project}/${opened.video}`}
+                api={guarded}
+                project={opened.project}
+                videoId={opened.video}
+                back={close}
+              />
             )}
-            {found && (
-              <>
-                {found.failures.length > 0 && (
-                  <FailureNotice
-                    title="No se han podido leer las cuentas"
-                    failures={found.failures}
-                    retry={retry}
-                    busy={busy}
-                  />
-                )}
-                <WarningNotice warnings={found.warnings} />
-                {projects.length === 0 && <p>Todavía no hay ningún proyecto.</p>}
-                <div role="group" aria-label="Proyecto" className="selector">
-                  {projects.map((project) => (
-                    <button
-                      key={project.id}
-                      type="button"
-                      className={`ver ${project.tone}`}
-                      aria-pressed={project === current}
-                      onClick={() => {
-                        window.sessionStorage.setItem(PROJECT_KEY, project.id);
-                        setChosen(project.id);
-                      }}
-                    >
-                      {project.letter && (
-                        <span className="tag" aria-hidden="true">
-                          {project.letter}
+            {/* It stays as it was left, with its filter and its pages, to come back to it. */}
+            <div className="pad" hidden={opened !== null}>
+              {problem && <ProblemNotice problem={problem} retry={retry} busy={busy} />}
+              {current?.paused && <Paused project={current} />}
+              {!found && !problem ? (
+                <>
+                  <h1>Cargando la biblioteca…</h1>
+                  <Loading />
+                </>
+              ) : (
+                <h1 ref={title} tabIndex={-1}>
+                  Biblioteca
+                </h1>
+              )}
+              {found && (
+                <>
+                  {found.failures.length > 0 && (
+                    <FailureNotice
+                      title="No se han podido leer las cuentas"
+                      failures={found.failures}
+                      retry={retry}
+                      busy={busy}
+                    />
+                  )}
+                  <WarningNotice warnings={found.warnings} />
+                  {projects.length === 0 && <p>Todavía no hay ningún proyecto.</p>}
+                  <div role="group" aria-label="Proyecto" className="selector">
+                    {projects.map((project) => (
+                      <button
+                        key={project.id}
+                        type="button"
+                        className={`ver ${project.tone}`}
+                        aria-pressed={project === current}
+                        onClick={() => {
+                          window.sessionStorage.setItem(PROJECT_KEY, project.id);
+                          setChosen(project.id);
+                        }}
+                      >
+                        {project.letter && (
+                          <span className="tag" aria-hidden="true">
+                            {project.letter}
+                          </span>
+                        )}
+                        <span>
+                          <strong>{project.name}</strong>
+                          <span className="s">{together(project.handles)}</span>
                         </span>
-                      )}
-                      <span>
-                        <strong>{project.name}</strong>
-                        <span className="s">{together(project.handles)}</span>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-                {current && (
-                  <Library
-                    key={current.id}
-                    api={guarded}
-                    project={current.id}
-                    recovered={toTitle}
-                  />
-                )}
-              </>
-            )}
-          </div>
+                      </button>
+                    ))}
+                  </div>
+                  {current && (
+                    <Library
+                      key={current.id}
+                      api={guarded}
+                      project={current.id}
+                      recovered={toTitle}
+                      open={(video, from) => open({ project: current.id, video }, from)}
+                    />
+                  )}
+                </>
+              )}
+            </div>
+          </>
         )}
       </main>
-      {!out && <Menu />}
+      {!out && <Menu library={close} />}
     </div>
   );
 }

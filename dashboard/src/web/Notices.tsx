@@ -63,15 +63,13 @@ export function FailureNotice({
   );
 }
 
-export function ProblemNotice({ problem, ...again }: Retry & { problem: Problem }) {
+export function ProblemNotice({
+  problem,
+  title = 'No se ha podido leer la biblioteca',
+  ...again
+}: Retry & { problem: Problem; title?: string }) {
   if (problem.kind === 'failed') {
-    return (
-      <FailureNotice
-        title="No se ha podido leer la biblioteca"
-        failures={[{ failure: problem.failure }]}
-        {...again}
-      />
-    );
+    return <FailureNotice title={title} failures={[{ failure: problem.failure }]} {...again} />;
   }
   return (
     <div className="aviso mal" role="alert">
@@ -91,7 +89,13 @@ export function ProblemNotice({ problem, ...again }: Retry & { problem: Problem 
   );
 }
 
-export function WarningNotice({ warnings }: { warnings: Warning[] }) {
+export function WarningNotice({
+  warnings,
+  title = 'Aviso al leer la biblioteca',
+}: {
+  warnings: Warning[];
+  title?: string;
+}) {
   // The same warning comes with every page.
   const unique = new Map(warnings.map((one) => [`${one.code} ${one.message}`, one]));
   if (unique.size === 0) return null;
@@ -99,7 +103,7 @@ export function WarningNotice({ warnings }: { warnings: Warning[] }) {
     <div className="aviso ojo" role="status">
       <Icon name="warning" />
       <div>
-        <h2>Aviso al leer la biblioteca</h2>
+        <h2>{title}</h2>
         <ul>
           {[...unique].map(([key, warning]) => (
             <li key={key}>
