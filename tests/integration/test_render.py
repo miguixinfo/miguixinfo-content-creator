@@ -212,6 +212,16 @@ def test_the_provenance_says_what_the_version_was_made_from(ready: World) -> Non
     assert '"/' not in text.replace('"30/1"', "")
 
 
+def test_resolving_a_rendered_version_gives_its_date_and_rate(ready: World) -> None:
+    render_id = ready.render_ok()["render"]["render_id"]
+    record = video.read(ready.folder / "renders" / "v001.json")
+
+    data = ready.made.m.ok("asset", "resolve", render_id, "--project", "uno")["data"]
+
+    assert data["created_at"] == record["created_at"]
+    assert data["frame_rate"] == str(record["fps"])
+
+
 def test_progress_goes_to_stderr_as_the_contract_says(ready: World) -> None:
     ready.made.m.capsys.readouterr()
 

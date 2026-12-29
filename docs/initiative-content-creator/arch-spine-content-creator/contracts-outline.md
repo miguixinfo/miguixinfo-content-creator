@@ -156,8 +156,11 @@ Progreso en stderr: `{"type":"progress","stage":"render","pct":42,"request_id":"
 - `video reject <video_id> --reason`: solo en `review`; sin motivo, código 2. `data.changed` y `data.video`;
   `data.plan` con `from` y `to`.
 - `asset resolve <render_id> --project`: `data.render_id`, `video_id`, `kind`, `version`, `sha256` (la registrada,
-  sin recalcular) y `path`. Una ruta que sale de `renders/` o pasa por un enlace da `PATH_OUTSIDE_PROJECT`; un
-  archivo que no es corriente o no se puede leer, `RENDER_UNREADABLE`.
+  sin recalcular), `path`, `created_at` y `frame_rate` (cadencia exacta como texto, `"30"` o `"30000/1001"`). Los dos
+  últimos salen de `renders/vNNN.json` (`frame_rate` o, si no está, `fps`) y son `null` en un render importado o si
+  ese archivo no está, no dice el dato, es de otro render, es un enlace o no se puede leer. Una ruta que sale de
+  `renders/` o pasa por un enlace da `PATH_OUTSIDE_PROJECT`; un archivo que no es corriente o no se puede leer,
+  `RENDER_UNREADABLE`.
 - Sin orden propia, en `mcc.workspace.api`: `register_render` (lo llamarán E04 y E07; un render final en un vídeo
   `approved` lo devuelve a `review` y retira la aprobación) y `video_approval` (lo llamará E05): `allowed`,
   `reason` (`store_paused`, `project_paused`, `project_archived`, `already_published`, `not_approved`, `approval_mismatch`,
@@ -1103,8 +1106,8 @@ clave" de "clave inyectada": en modo proxy informa `unknown` hasta usar `--onlin
   salida va en `error.details.exit_code` y en `X-MCC-Exit-Code`.
 - **Comprobaciones** (historia 10.2): en `/api`, un `Sec-Fetch-Site` distinto de `same-origin` es 403; una ruta con
   segmentos `.` o `..` es 400; una petición con `Service-Worker: script` recibe un guion que da de baja al *worker*.
-- **Vídeo:** el servidor pide la ruta a `mcc asset resolve <id>` y sirve el proxy H.264. HEVC puede no
-  reproducirse en el navegador.
+- **Vídeo:** el servidor pide la ruta a `mcc asset resolve <id>` y sirve el propio render (los renders salen en
+  H.264; no se crea `vNNN-proxy.mp4`). HEVC puede no reproducirse en el navegador.
 - **Recorte:** la interfaz envía `in_s` y `out_s`. En material real, `mcc` cambia el EDL; en vídeo generado,
   `mcc video trim` recodifica desde la versión de origen. Ambos crean una versión y el vídeo vuelve a `review`.
 - **`AgentRunner`:** `start(sessionId, context)`, `send(message)`, `interrupt()`, `onEvent`, `resolvePermission`.

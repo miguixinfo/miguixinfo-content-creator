@@ -2170,3 +2170,9 @@ que decide Miguel.
     porque borraría también el `sessionStorage` del panel.
   - **Errores nuevos del panel:** `PANEL_BUSY` y `CANCELLED`. **Dependencia de desarrollo nueva:**
     `eslint-plugin-react-hooks` 7.1.1, pendiente de que el arquitecto la confirme con las demás.
+- 2026-12-29 — Historia 10.3, parte de `mcc`: fecha y cadencia de una versión.
+  - `mcc asset resolve` añade `created_at` y `frame_rate`, leídos de `renders/vNNN.json` (`frame_rate` o, si no está,
+    `fps`) con las mismas guardas que el render: dentro de `renders/`, sin seguir enlaces y solo archivos corrientes.
+  - Son `null` en un render importado y ante una procedencia ausente, ilegible, de más de 256 KiB, de otro
+    `render_id` o con un valor que no sea una fecha ISO o una cadencia exacta. No hay códigos ni avisos nuevos.
+  - No se crea `vNNN-proxy.mp4`: los renders salen en H.264 y el panel sirve el propio render.

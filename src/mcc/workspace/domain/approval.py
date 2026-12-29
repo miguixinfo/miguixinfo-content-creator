@@ -1,5 +1,6 @@
 """Renders, and the approval of exactly the one that was seen (E02-REQ-05, AD-9, INV-6)."""
 
+import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -11,6 +12,8 @@ from typing import Any, Final
 # The only folder of a video that holds renders (AD-18).
 RENDERS: Final = "renders"
 RENDER_ID_PATTERN: Final = r"^rnd_[0-9A-HJKMNP-TV-Z]{26}$"
+# A rate written exactly: `30` or `30000/1001`.
+_RATE: Final = r"[1-9][0-9]{0,8}(/[1-9][0-9]{0,8})?"
 
 
 class RenderKind(StrEnum):
@@ -77,6 +80,55 @@ def render_path(value: str) -> str | None:
     if len(path.parts) < 2 or path.parts[0] != RENDERS:
         return None
     return path.as_posix()
+
+
+def provenance_path(path: str) -> str | None:
+    """`renders/v001.json`, beside `renders/v001.mp4`; None if a render has no such file."""
+    return path.removesuffix(".mp4") + ".json" if path.endswith(".mp4") else None
+
+
+@dataclass(frozen=True)
+class RenderFacts:
+    """What the provenance of a version says about it; None where it does not say it."""
+
+    created_at: str | None = None
+    # Frames a second, exact: `30` or `30000/1001`.
+    frame_rate: str | None = None
+
+
+def render_facts(content: bytes, render_id: str) -> RenderFacts:
+    """Read from `renders/vNNN.json`, which is data: nothing it does not say well is taken,
+    and nothing at all if it is that of another render."""
+    try:
+        record = json.loads(content)
+    except (ValueError, RecursionError):
+        return RenderFacts()
+    if not isinstance(record, dict) or record.get("render_id") != render_id:
+        return RenderFacts()
+    rate = record.get("frame_rate")
+    return RenderFacts(
+        _date(record.get("created_at")),
+        _rate(record.get("fps") if rate is None else rate),
+    )
+
+
+def _date(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return value
+
+
+def _rate(value: object) -> str | None:
+    # `True` is an `int` too.
+    if type(value) is int and 0 < value < 10**9:
+        return str(value)
+    if isinstance(value, str) and re.fullmatch(_RATE, value):
+        return value
+    return None
 
 
 def current_final(renders: Sequence[Mapping[str, Any]]) -> Mapping[str, Any] | None:
