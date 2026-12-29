@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-// The page of this step: it enters with the link and shows the name of the panel.
+// How the page enters with the link, and what it shows before it has anything.
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { Api } from '../../src/web/api.js';
 import { App } from '../../src/web/App.js';
 import { enter, STORAGE_KEY, type Browser } from '../../src/web/session.js';
 
@@ -59,16 +60,22 @@ describe('entering', () => {
 });
 
 describe('the page', () => {
-  it('shows the name of the panel', () => {
-    render(<App entering={new Promise(() => {})} />);
+  const api: Api = async () => new Promise(() => {});
 
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Panel');
+  it('shows the name of the panel', () => {
+    render(<App entering={new Promise(() => {})} api={api} />);
+
+    expect(screen.getByRole('navigation').textContent).toContain('Panel');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Cargando');
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('says when there is no session', async () => {
-    render(<App entering={Promise.resolve(false)} />);
+    render(<App entering={Promise.resolve(false)} api={api} />);
 
-    expect((await screen.findByRole('alert')).textContent).toContain('No hay sesión');
+    expect((await screen.findByRole('heading', { level: 1 })).textContent).toBeTruthy();
+    expect(await screen.findByText('La sesión ha caducado')).toBeTruthy();
+    expect(screen.getByText('SESSION_EXPIRED')).toBeTruthy();
+    expect(screen.queryByRole('navigation')).toBeNull();
   });
 });

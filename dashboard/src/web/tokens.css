@@ -1,0 +1,75 @@
+/* Tokens del panel. Aprobados por Miguel el 2026-12-28 (spike 10.8). */
+:root {
+  --fondo: #F1F3F2; /* fondo de la página */
+  --sup: #FFFFFF; /* tarjetas, barras y diálogos */
+  --sup2: #E4E8E6; /* pulsado, huecos y mensaje propio */
+  --linea: #CBD2CE; /* separadores */
+  --borde: #737D78; /* borde de botones y campos */
+  --tx: #151A18; /* texto y botón principal */
+  --tx2: #4A544F; /* texto secundario */
+  --bien: #17633A; /* correcto */
+  --ojo: #7A4A00; /* aviso */
+  --mal: #A3241C; /* error y rechazar */
+  --velo: rgba(10,14,12,.55); /* velo detrás de un diálogo */
+
+  /* Cuentas: el mismo color en claro y en oscuro. */
+  --cuenta-1: #1F48A6;
+  --cuenta-1-texto: #FFFFFF;
+  --cuenta-2: #F2AE43;
+  --cuenta-2-texto: #231600;
+
+  /* Letra */
+  --letra: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+  --letra-codigo: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
+  --t-titulo: 700 24px/1.2 var(--letra);
+  --t-seccion: 700 18px/1.3 var(--letra);
+  --t-texto: 400 16px/1.4 var(--letra);
+  --t-apoyo: 400 14px/1.4 var(--letra);
+
+  /* Espacios */
+  --e1: 4px;
+  --e2: 8px;
+  --e3: 12px;
+  --e4: 16px;
+  --e5: 24px;
+  --e6: 32px;
+
+  /* Tamaños */
+  --toque: 44px; /* mínimo de todo lo que se pulsa */
+  --decidir: 50px; /* botones de la barra de decidir */
+  --radio: 8px;
+  --radio-caja: 12px;
+  --foco: 3px; /* contorno de foco, separado 2px */
+  --lateral: 216px; /* menú en ordenador */
+  /* A partir de 900px de ancho, el menú pasa de abajo a la izquierda. */
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tema="claro"]) {
+    --fondo: #101412;
+    --sup: #1A1F1D;
+    --sup2: #29302D;
+    --linea: #39423E;
+    --borde: #87928C;
+    --tx: #EDF1EF;
+    --tx2: #B0BAB5;
+    --bien: #7ED6A0;
+    --ojo: #F0BC66;
+    --mal: #FF9F95;
+    --velo: rgba(0,0,0,.7);
+  }
+}
+
+:root[data-tema="oscuro"] {
+  --fondo: #101412;
+  --sup: #1A1F1D;
+  --sup2: #29302D;
+  --linea: #39423E;
+  --borde: #87928C;
+  --tx: #EDF1EF;
+  --tx2: #B0BAB5;
+  --bien: #7ED6A0;
+  --ojo: #F0BC66;
+  --mal: #FF9F95;
+  --velo: rgba(0,0,0,.7);
+}
