@@ -253,6 +253,15 @@ class Videos:
         folder, snapshot = find(manifests, project_id, video_id, project["kind"])
         return _sheet_of(manifests, project, folder, snapshot.document)
 
+    def render_seconds(self, project_id: str, video_id: str, render_id: str) -> float | None:
+        """How long a registered render lasts; None if the video has none with that name."""
+        require_video_id(video_id)
+        manifests, _ = self.projects.open_project(project_id, writes=False)
+        project = self.projects.snapshot(manifests.project(project_id), project_id).document
+        _, snapshot = find(manifests, project_id, video_id, project["kind"])
+        renders = snapshot.document["renders"]
+        return next((r["duration_s"] for r in renders if r["render_id"] == render_id), None)
+
     def transition(self, order: Order, video_id: str, target: VideoStatus) -> CommandResult:
         def decide(reading: Reading) -> Change | None:
             video = reading.video

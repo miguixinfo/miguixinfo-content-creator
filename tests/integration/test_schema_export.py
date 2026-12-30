@@ -26,6 +26,7 @@ FILES = [
     "ingest.schema.json",
     "integration.schema.json",
     "knowledge-card.schema.json",
+    "metric-snapshot.schema.json",
     "project.schema.json",
     "publication.schema.json",
     "quality.schema.json",

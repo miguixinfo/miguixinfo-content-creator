@@ -1,5 +1,6 @@
 """What sending needs of a network (AD-14)."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
@@ -41,12 +42,16 @@ class Recent:
 
 
 class UploadFailed(Exception):
-    """Nothing was made public. `again` is whether uploading once more may work."""
+    """Nothing was made public. `again` is whether uploading once more may work, and `halt`
+    whether any other call would be refused too: a limit, or a rejected credential."""
 
-    def __init__(self, error: CommandError, *, again: bool) -> None:
+    def __init__(self, error: CommandError, *, again: bool, halt: bool = False) -> None:
         super().__init__(error.message)
         self.error = error
         self.again = again
+        self.halt = halt
+        # The permission that it found missing before failing, if so.
+        self.lacks: str | None = None
 
 
 class CommitRejected(Exception):
@@ -66,6 +71,25 @@ class CommitUnknown(Exception):
     def __init__(self, said: str, error: CommandError | None = None) -> None:
         super().__init__(said)
         self.error = error
+
+
+@dataclass(frozen=True)
+class Figures:
+    """What the network says today of one post, by our names; None is what it does not say."""
+
+    values: Mapping[str, int | float | None]
+    # The permission that the credential lacks to see those that only the owner sees.
+    lacks: str | None = None
+
+
+class Statistics(Protocol):
+    """What a network says of what was published. Both raise `UploadFailed`."""
+
+    def followers(self, target: Target) -> int | None: ...
+
+    def figures(self, target: Target, post_id: str, *, private: bool) -> Figures:
+        """In one call. Without `private` it does not ask for what needs its own permission."""
+        ...
 
 
 class Publisher(Protocol):

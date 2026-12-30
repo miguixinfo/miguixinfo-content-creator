@@ -111,7 +111,13 @@ from mcc.workspace.domain.permissions import (
 )
 from mcc.workspace.domain.project import PROJECT_FILE, NewProject, Status, store_document, ulid
 from mcc.workspace.domain.send_permission import SendPermission
-from mcc.workspace.domain.video import PUBLICATIONS, NewVideo, VideoSheet, VideoStatus
+from mcc.workspace.domain.video import (
+    METRICS,
+    PUBLICATIONS,
+    NewVideo,
+    VideoSheet,
+    VideoStatus,
+)
 
 CONFIG_FILE = Path(".config/mcc/config.toml")
 
@@ -650,10 +656,19 @@ def rehearsed_permission(
 
 def publication_folder(project_id: str, video_id: str, *, writes: bool) -> TextStore:
     """`publications/` of one video of the project (INV-13)."""
+    return _video_documents(project_id, video_id, PUBLICATIONS, writes)
+
+
+def metrics_folder(project_id: str, video_id: str, *, writes: bool) -> TextStore:
+    """`metrics/` of one video of the project (INV-13)."""
+    return _video_documents(project_id, video_id, METRICS, writes)
+
+
+def _video_documents(project_id: str, video_id: str, name: str, writes: bool) -> TextStore:
     folder = _videos().folder(project_id, video_id, writes)
     _, settings = _projects().open_project(project_id, writes)
     locks = FileLocks(_value(settings[STATE_DIR]))
-    return TextFolder(Path(folder) / PUBLICATIONS, locks)
+    return TextFolder(Path(folder) / name, locks)
 
 
 def account_publishing(account_id: str) -> AccountPublishing:
@@ -712,6 +727,11 @@ def video_records(project_id: str) -> VideoRecords:
 def render_file(project_id: str, video_id: str, render_id: str) -> HashedRender:
     """A registered render of a video, hashed at this moment. It is not an approval."""
     return _approvals().render_file(project_id, video_id, render_id)
+
+
+def render_seconds(project_id: str, video_id: str, render_id: str) -> float | None:
+    """How long a registered render lasts; None if the video has none with that name."""
+    return _videos().render_seconds(project_id, video_id, render_id)
 
 
 def publishing_approval(
