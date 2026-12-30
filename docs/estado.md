@@ -21,7 +21,9 @@ Decidido por Miguel el 2026-12-29:
 2. **En curso:** pasar a publicar: 5.1, 5.4, 5.5, 5.6, ensayo en paralelo (5.8) y relevo (5.10). El resto del panel va
    después.
 
-La historia 5.4 se construye por entregas, con un servidor falso y sin tocar la cuenta real.
+La historia 5.4 está construida y probada con un servidor falso: `mcc` sabe publicar una vez y resolver los envíos
+dudosos. La cuenta real sigue apagada en `mcc`. Ahora toca la 5.5. Antes de encender una cuenta hay que medir cuánto tarda
+el almacén en verse entre dos máquinas.
 
 ## Lo que espera a Miguel
 

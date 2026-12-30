@@ -5,7 +5,6 @@ Until that order, whatever fails leaves the publication `failed`, as it is known
 not go out. From it on, only a clear answer of the network says what happened.
 """
 
-import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -21,6 +20,7 @@ from mcc.publishing.application.ports import (
 )
 from mcc.publishing.application.preflight import EXPIRED, Examination, refusal
 from mcc.publishing.application.queue import DAILY_LIMIT, Queue, Turn
+from mcc.publishing.application.reconcile import Closed, comparable
 from mcc.publishing.application.upload import Uploading
 from mcc.publishing.domain.publication import FAILED, PUBLISHED, SENDING, UNKNOWN, Status
 from mcc.shared.api import (
@@ -50,11 +50,13 @@ from mcc.workspace.api import (
 # machines. The upload counts in it.
 SETTLE_S: Final = 480.0
 # An attempt counts as dead after 60 minutes (E05-REQ-07.4): none gives the order so late that
-# it could still be waiting for the answer by then.
-LAST_ORDER: Final = timedelta(minutes=55)
+# it could still be waiting for the answer by then, nor another machine not see it in time.
+LAST_ORDER: Final = timedelta(minutes=50)
 RECENT: Final = 10
 # How many times it looks when something changes under its eyes, and tries to write an ending.
 LOOKS: Final = 3
+# So that a store with a delay takes away the note of the order before it is given.
+NOTED_S: Final = 15.0
 _ERROR_LENGTH: Final = 500
 
 
@@ -108,12 +110,20 @@ class Sending:
     # The bytes of a render, only if they are those of the hash: (project, video, render, sha256).
     content: Callable[[str, str, str, str], bytes]
     uploading: Uploading
+    # Closes what a process that died left open in the account.
+    close: Callable[[str, Actor, str], Closed]
     now: Callable[[], datetime]
 
     def send(self, account_id: str, actor: Actor, request_id: str) -> CommandResult:
         self._require_this_machine(account_id)
+        closed = self.close(account_id, actor, request_id)
         turn = self.queue.turn(account_id)
-        data: dict[str, Any] = {"changed": False, "account": turn.facts, "plan": turn.plan()}
+        data: dict[str, Any] = {
+            "changed": bool(closed.publications),
+            "account": turn.facts,
+            "plan": turn.plan(),
+            "closed": closed.publications,
+        }
         if turn.open:
             open_one = turn.open[0].publication["publication_id"]
             raise CommandError(
@@ -124,15 +134,27 @@ class Sending:
                 data=data,
             )
         if turn.chosen is None or turn.found is None:
-            return CommandResult(data=data, text="No hay ninguna publicación vencida.")
+            text = "No hay ninguna publicación vencida."
+            return CommandResult(
+                data=data,
+                text=text + _told(closed),
+                warnings=closed.warnings,
+                executed=bool(closed.publications),
+            )
         # Not a failure: another day it will go out.
         if any(i["code"] == DAILY_LIMIT for i in turn.own):
             text = "La cuenta ya ha llegado a su límite de hoy. No se ha enviado nada."
-            return CommandResult(data=data, text=text)
+            return CommandResult(
+                data=data,
+                text=text + _told(closed),
+                warnings=closed.warnings,
+                executed=bool(closed.publications),
+            )
         if not turn.found.ready:
             raise refusal(turn.found, [code for code, _ in turn.found.impediments], data)
         attempt, content = self._begin(turn, account_id, actor, request_id, data)
         try:
+            attempt.warnings += closed.warnings
             return self._sent(attempt, turn, content, data)
         except CommandError as error:
             raise self._told(error, attempt, data) from None
@@ -232,7 +254,7 @@ class Sending:
         self._published(attempt, post_id)
         self._link(attempt, self.uploading.publisher.link(target, post_id))
         return CommandResult(
-            data=data | self._result(attempt),
+            data=data | self._result(attempt) | {"changed": True},
             text=f"Publicada: {attempt.document['url'] or post_id}.",
             warnings=tuple(attempt.warnings),
             executed=True,
@@ -255,14 +277,12 @@ class Sending:
         self._require_new(attempt, target)
         self._require_allowed(attempt, target)
         self._require_turn(attempt)
-        started = datetime.fromisoformat(attempt.last["started_at"])
-        if self.now() - started > LAST_ORDER:
-            raise CommandError(
-                INVALID_TRANSITION,
-                "El envío ha tardado demasiado y se ha dejado antes de publicar.",
-                "No se ha publicado nada. Programa la publicación de nuevo.",
-            )
+        self._require_time(attempt)
         self._order_noted(attempt, handle)
+        self.uploading.sleep(NOTED_S)
+        # The machine may have been asleep: the attempt may be closed, or the time gone.
+        self._require_own(attempt)
+        self._require_time(attempt)
         # INV-8.2: the last thing before the order.
         if (block := self.can_send(attempt.project_id).block) is not None:
             raise CommandError(
@@ -272,6 +292,15 @@ class Sending:
                 details={"impediments": [block.value]},
             )
         return handle
+
+    def _require_time(self, attempt: _Attempt) -> None:
+        started = datetime.fromisoformat(attempt.last["started_at"])
+        if self.now() - started > LAST_ORDER:
+            raise CommandError(
+                INVALID_TRANSITION,
+                "El envío ha tardado demasiado y se ha dejado antes de publicar.",
+                "No se ha publicado nada. Programa la publicación de nuevo.",
+            )
 
     def _require_own(self, attempt: _Attempt) -> None:
         if attempt.store.read(attempt.name) != attempt.content:
@@ -314,10 +343,10 @@ class Sending:
 
     def _require_new(self, attempt: _Attempt, target: Target) -> None:
         """INV-7.4: it may have been published by hand, or by an attempt that nobody knows of."""
-        recent = self.uploading.publisher.find_recent(target, RECENT)
-        wanted = _comparable(attempt.document["caption"])
+        recent = self.uploading.publisher.find_recent(target, RECENT).posts
+        wanted = comparable(attempt.document["caption"])
         for post in recent:
-            if _comparable(post.caption) == wanted:
+            if comparable(post.caption) == wanted:
                 said = f"La cuenta ya tiene una publicación con ese texto: {post.post_id}."
                 raise _Seen(said)
 
@@ -443,14 +472,13 @@ class Sending:
             error.message,
             error.hint,
             details=error.details,
-            data=data | self._result(attempt),
+            data=data | self._result(attempt) | {"changed": attempt.changed or data["changed"]},
         )
 
     def _result(self, attempt: _Attempt) -> dict[str, Any]:
         document = attempt.document
         fields = ("publication_id", "video_id", "status", "post_id", "url", "published_at")
         return {
-            "changed": attempt.changed,
             "publication": {
                 "project_id": attempt.project_id,
                 **{name: document[name] for name in fields},
@@ -466,9 +494,9 @@ def _content_of(store: TextStore, name: str) -> bytes | None:
         return None
 
 
-def _comparable(text: str) -> str:
-    """The network may give the spaces and the accents of a text back in another form."""
-    return " ".join(unicodedata.normalize("NFC", text).split())
+def _told(closed: Closed) -> str:
+    number = len(closed.publications)
+    return f" Envíos abandonados que se han cerrado: {number}." if number else ""
 
 
 def _abandoned() -> CommandError:
@@ -483,5 +511,5 @@ def _unknown(said: str) -> CommandError:
     return CommandError(
         PUBLICATION_UNKNOWN,
         f"{said} No se sabe si ha salido.",
-        "No la repitas. Hay que mirar en la cuenta si está, antes de cerrarla.",
+        "No la repitas. Ciérrala con `mcc publish reconcile`, que mira si está en la cuenta.",
     )

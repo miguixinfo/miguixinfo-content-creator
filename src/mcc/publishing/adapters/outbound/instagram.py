@@ -10,6 +10,7 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Final
 
 import httpx
@@ -19,6 +20,7 @@ from mcc.publishing.application.ports import (
     CommitRejected,
     CommitUnknown,
     Post,
+    Recent,
     Sent,
     Target,
     UploadFailed,
@@ -48,6 +50,7 @@ POLLING_S: Final = 300.0
 APP_BLOCKED: Final = 5258005
 # Error codes of Meta, from its public documentation, not all of them seen here.
 _TOKEN_REJECTED: Final = (102, 190)
+_NO_SUCH_OBJECT: Final = 100
 _LIMITED: Final = (4, 17, 32, 341, 368, 613)
 # What says for sure that the order to publish was not obeyed: a bad parameter, a rejected
 # credential, a missing permission and a video that is not ready.
@@ -89,14 +92,16 @@ class Instagram:
         self._wait(container, credential)
         return container
 
-    def find_recent(self, target: Target, limit: int) -> list[Sent]:
+    def find_recent(self, target: Target, limit: int) -> Recent:
         credential = self._credential(target.credential_ref)
-        fields = {"fields": "id,caption,permalink", "limit": str(limit)}
+        fields = {"fields": "id,caption,permalink,timestamp", "limit": str(limit)}
         answer = self._ask(f"{self._user(target, credential)}/media", fields, credential)
         posts = answer.get("data")
         if not isinstance(posts, list) or not all(isinstance(post, dict) for post in posts):
             raise _not_understood()
-        return [_sent(post) for post in posts]
+        paging = answer.get("paging")
+        more = isinstance(paging, dict) and bool(paging.get("next"))
+        return Recent([_sent(post) for post in posts], more or len(posts) >= limit)
 
     def commit(self, target: Target, handle: str) -> str:
         try:
@@ -121,6 +126,19 @@ class Instagram:
             said = f"Instagram ha respondido {answer.status} a la orden de publicar"
             raise CommitUnknown(f"{said}, y no aclara si la ha cumplido.") from None
         return post_id
+
+    def was_published(self, target: Target, handle: str) -> bool:
+        if not (handle.isascii() and handle.isdigit()):
+            return False
+        credential = self._credential(target.credential_ref)
+        try:
+            status = self._ask(handle, {"fields": "status_code"}, credential)
+        except UploadFailed as failure:
+            # It no longer exists: they last 24 hours.
+            if failure.error.details.get("code") == _NO_SUCH_OBJECT:
+                return False
+            raise
+        return status.get("status_code") == "PUBLISHED"
 
     def link(self, target: Target, post_id: str) -> str | None:
         try:
@@ -278,7 +296,16 @@ def _identifier(document: dict[str, Any]) -> str:
 
 def _sent(post: dict[str, Any]) -> Sent:
     caption = post.get("caption")
-    return Sent(_identifier(post), _link(post), caption if isinstance(caption, str) else "")
+    text = caption if isinstance(caption, str) else ""
+    return Sent(_identifier(post), _link(post), text, _moment(post.get("timestamp")))
+
+
+def _moment(value: object) -> datetime | None:
+    try:
+        moment = datetime.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+    return None if moment is None or moment.tzinfo is None else moment
 
 
 def _link(post: dict[str, Any]) -> str | None:

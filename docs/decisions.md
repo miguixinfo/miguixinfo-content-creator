@@ -824,10 +824,28 @@ posteriores están en
   - La espera es de 480 s: los 360 s de INV-7.3 más dos minutos para que una publicación se vea en la cuenta. Dos máquinas
     solo podrían publicar las dos si el almacén tarda en verse más que la espera menos ese tiempo (simulado, no medido).
     **Hay que medir dos máquinas de verdad antes de encender una cuenta** (historia 10).
-  - No se da la orden si el intento lleva más de 55 minutos, para que siga vivo al recibir la respuesta.
+  - No se da la orden si el intento lleva más de 50 minutos, para que siga vivo al recibir la respuesta. Entre
+    anotarla y darla pasan 15 s, para que el almacén se lleve la nota.
   - Si se publica y no se puede anotar, sale con `PUBLICATION_UNKNOWN` (9) y el identificador en `error.details`.
   - `published_at` es la hora en que contesta Meta. Si no da el enlace, `url` queda en `null`. El enlace se pide
     después de anotar la publicación.
+- 2026-12-30 — Historia 5.4, entrega (d): `publish reconcile` y los intentos abandonados. Probado solo contra un servidor
+  falso. **Pendiente de que el arquitecto confirme** lo añadido a contracts-outline.md.
+  - Un intento abierto más de 60 minutos lo cierra `queue tick --execute`, sin red, y después sigue con lo que toque. Sin
+    orden de publicar pasa a `failed`; con ella, a `unknown`. Si uno no se puede cerrar (por ejemplo, en un proyecto
+    archivado) avisa con `ATTEMPT_NOT_CLOSED` y no detiene la cola. `reconcile --execute` también lo cierra, pero antes
+    mira la cuenta: el aviso de la orden pudo no llegar desde la máquina que murió.
+  - `reconcile` mira las 50 últimas de la cuenta. Es la suya la que tiene el mismo texto, no es de otra publicación y
+    salió después de la orden (con 5 minutos de margen por los relojes). Si puede ser de otro envío en
+    duda con el mismo texto, sigue en duda y pide conciliar antes ese. Dos órdenes con el mismo texto a menos de 5 minutos
+    no se distinguen: hay que resolverlas a mano.
+  - Si no la encuentra, pregunta por el estado del contenedor. Si es `PUBLISHED`, es la única que salió en los 5 minutos
+    siguientes a la orden; si no hay una sola, sigue en duda. El estado consta en la referencia de Meta:
+    <https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-container>.
+  - `--not-published` y `--source` van juntos. Solo cierra si han pasado 60 minutos desde la orden y se ha podido mirar la
+    cuenta entera desde entonces; si está allí, manda la cuenta.
+  - Límite conocido: un envío dudoso de un proyecto archivado no se puede conciliar, porque ahí no se escribe.
+  - Solo concilia la máquina que publica (AD-13), también con la cuenta apagada o el proyecto en pausa: no envía nada.
 
 ## Resultados de spikes
 

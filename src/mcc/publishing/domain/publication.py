@@ -4,6 +4,7 @@ import math
 import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any, Final
 
@@ -21,6 +22,8 @@ FAILED: Final = "publication.failed"
 UNKNOWN: Final = "publication.unknown"
 # Far above what any network admits: its own limits are checked when scheduling.
 TEXT_LIMIT: Final = 10_000
+# An open attempt older than this is of a process that died.
+ATTEMPT_LIFE: Final = timedelta(minutes=60)
 
 
 class Status(StrEnum):
@@ -53,6 +56,33 @@ _SENT: Final = (Status.PUBLISHING, Status.PUBLISHED, Status.MEASURED)
 
 def can_move(current: Status, target: Status) -> bool:
     return target in TRANSITIONS[current]
+
+
+def is_dead(attempt: Mapping[str, Any], now: datetime) -> bool:
+    """E05-REQ-07.4: nobody is making it any more. One dated later than now is not."""
+    started = datetime.fromisoformat(attempt["started_at"])
+    return attempt["outcome"] == "pending" and now - started > ATTEMPT_LIFE
+
+
+def dead_closed(publication: Mapping[str, Any], now: datetime) -> dict[str, Any]:
+    """The publication with its dead attempts closed; equal to it if there is none.
+
+    Without the order to publish it is known that it did not go out; with it, nobody knows.
+    """
+    if publication["status"] != Status.PUBLISHING:
+        return dict(publication)
+    attempts = []
+    for attempt in publication["attempts"]:
+        if is_dead(attempt, now):
+            ordered = attempt["commit_started_at"] is not None
+            outcome = "unknown" if ordered else "rejected"
+            error = "El envío se cortó " + ("tras" if ordered else "antes de")
+            attempt = attempt | {"outcome": outcome, "error": f"{error} la orden de publicar."}
+        attempts.append(attempt)
+    closed = {**publication, "attempts": attempts}
+    if attempts != publication["attempts"] and all(a["outcome"] == "rejected" for a in attempts):
+        closed["status"] = Status.FAILED.value
+    return closed
 
 
 def may_have_gone_out(publication: Mapping[str, Any]) -> bool:
