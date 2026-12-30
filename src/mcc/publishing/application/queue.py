@@ -145,6 +145,13 @@ class Queue:
             "account": self._facts(account_id, account, entries, now),
             "items": waiting,
             "sending": unconfirmed,
+            "failed": [
+                _shown(e, account)
+                for e in entries
+                if e.own_file and e.publication["status"] == Status.FAILED
+            ],
+            # Copies of a file that two machines changed: which one is right is not known.
+            "copies": [_shown(e, account) for e in entries if not e.own_file],
         }
         lines = [
             f"{item['scheduled_at_local'] or item['scheduled_at']}  {item['project_id']}  "
@@ -153,6 +160,10 @@ class Queue:
         ]
         if unconfirmed:
             lines.append(f"Enviándose o sin confirmar: {len(unconfirmed)}.")
+        if data["failed"]:
+            lines.append(f"Fallidas: {len(data['failed'])}.")
+        if data["copies"]:
+            lines.append(f"Copias en conflicto: {len(data['copies'])}.")
         return CommandResult(data=data, text="\n".join(lines) or "La cola está vacía.")
 
     def plan(self, account_id: str) -> CommandResult:

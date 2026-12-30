@@ -149,16 +149,18 @@ def release_grant(grant: BudgetGrant) -> None:
     _gate().release(grant)
 
 
-def budget_commands() -> typer.Typer:
-    def status(project_id: str) -> CommandResult:
-        return _gate().status(project_id)
+def budget_status(project_id: str) -> CommandResult:
+    """The caps of a project and what is spent. Read only."""
+    return _gate().status(project_id)
 
+
+def budget_commands() -> typer.Typer:
     def approve(
         project_id: str, quote_id: str, source: str, actor: Actor, request_id: str, dry_run: bool
     ) -> CommandResult:
         return _gate().approve(project_id, quote_id, source, actor, request_id, dry_run)
 
-    return budget_app(status, approve)
+    return budget_app(budget_status, approve)
 
 
 def integration_commands(repository: Callable[[], Path]) -> typer.Typer:
