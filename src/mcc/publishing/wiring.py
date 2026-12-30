@@ -1,18 +1,24 @@
 """Builds the publishing adapters. Only `cli` calls this."""
 
+import time
 from datetime import UTC, datetime
 
 import typer
 
+from mcc.integrations.api import resolve_credential
 from mcc.media.api import VideoUnreadable, video_tool
 from mcc.publishing.adapters.inbound.commands import Operations, publish_app, queue_app
 from mcc.publishing.adapters.outbound.documents import JsonPublications, publication_schema
+from mcc.publishing.adapters.outbound.instagram import Instagram
+from mcc.publishing.adapters.outbound.render_bytes import read_checked
 from mcc.publishing.application.adopt import Adopting
 from mcc.publishing.application.checks import Files, measured
 from mcc.publishing.application.draft import Drafting, Order
+from mcc.publishing.application.ports import Publisher
 from mcc.publishing.application.preflight import Preflight
 from mcc.publishing.application.queue import Queue
 from mcc.publishing.application.schedule import Publications, Scheduling, Unscheduling
+from mcc.publishing.application.upload import Rehearsal, Uploading
 from mcc.publishing.domain.adoption import Adopted, Legacy
 from mcc.publishing.domain.publication import Draft, may_have_gone_out
 from mcc.publishing.domain.rules import INSTAGRAM, media_violations, text_violations
@@ -79,7 +85,31 @@ def publish_commands(control: RenderControl) -> typer.Typer:
     def preflight(project_id: str, video_id: str, account_id: str) -> CommandResult:
         return _preflight(control).preflight(project_id, video_id, account_id)
 
-    return publish_app(Operations(draft, schedule, unschedule, preflight))
+    def rehearse(project_id: str, video_id: str, account_id: str, execute: bool) -> CommandResult:
+        rehearsal = Rehearsal(
+            _preflight(control),
+            account_publishing,
+            declared_host_role,
+            _content,
+            Uploading(_publisher(), _sleep, time.monotonic),
+        )
+        return rehearsal.rehearse(project_id, video_id, account_id, execute)
+
+    return publish_app(Operations(draft, schedule, unschedule, preflight, rehearse))
+
+
+def _publisher() -> Publisher:
+    """Instagram itself; tests put a fake server here."""
+    return Instagram(resolve_credential)
+
+
+def _sleep(seconds: float) -> None:
+    time.sleep(seconds)
+
+
+def _content(project_id: str, video_id: str, render_id: str, sha256: str) -> bytes:
+    path = render_file(project_id, video_id, render_id).path
+    return read_checked(path, sha256, INSTAGRAM.max_bytes)
 
 
 def queue_commands(control: RenderControl) -> typer.Typer:

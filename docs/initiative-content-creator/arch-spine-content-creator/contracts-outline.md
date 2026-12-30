@@ -697,6 +697,11 @@ Errores (historia 5.3, pendientes de confirmar por el arquitecto): `PUBLICATION_
   `publication_not_found`, `publication_mismatch`, `publication_sent`, `publication_text`,
   `publication_render_not_approved`, `publication_file`, `duplicate_content`, `source_required`,
   `duplicate_identity`, `video_manifest_missing`, `not_scheduled` y `schedule_expired`.
+- `publish preflight … --upload [--execute]` (historia 5.4): ensaya la subida sin publicar. Añade `data.plan` (`uploads`,
+  `sha256`, `runs_here`) y `data.upload`, que es `null` sin `--execute` y con él lleva `remote_handle` y `attempts`.
+  Errores propios: `NOT_THE_RUNNER` (5), `ACCOUNT_NOT_FOUND` (4) si la credencial no alcanza la cuenta,
+  `CREDENTIAL_MISSING` (3), `RENDER_CHANGED` (5), y `AUTH_REJECTED` y `PROVIDER_UNAVAILABLE` (8). Los de la red llevan
+  `attempts` en `error.details` y, si hubo respuesta, `status`, `code` y `subcode`.
 - `queue list --account` (historia 5.4): `data.account` (`account_id`, `enabled`, `runner`, `host_role`, `max_per_day`,
   `sent_today`, `sent_undated`), `data.items[]` (lo programado, por orden de hora, con `project_id`, `publication_id`, `video_id`,
   `status`, `scheduled_at`, `scheduled_at_local` y `due`) y `data.sending[]` (lo que está en `publishing`).

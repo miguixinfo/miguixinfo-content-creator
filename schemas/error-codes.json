@@ -121,6 +121,9 @@
     "DUPLICATE_CONTENT": {
       "exit_code": 5
     },
+    "NOT_THE_RUNNER": {
+      "exit_code": 5
+    },
     "LEGACY_SOURCE_INVALID": {
       "exit_code": 3
     },

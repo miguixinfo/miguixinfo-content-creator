@@ -102,6 +102,9 @@ class AccountPublishing:
     max_per_day: int | None
     # None if it does not exist.
     timezone: str | None
+    # Its name on the network, and that of its credential.
+    handle: str
+    credential_ref: str
 
 
 def publishing_of(account: dict[str, Any]) -> AccountPublishing:
@@ -111,6 +114,8 @@ def publishing_of(account: dict[str, Any]) -> AccountPublishing:
         settings["runner"],
         settings["max_per_day"],
         zone if is_timezone(zone) else None,
+        account["handle"],
+        account["credential_ref"],
     )
 
 

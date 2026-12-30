@@ -783,6 +783,24 @@ posteriores están en
   - Si la zona de la cuenta no existe, `sent_today` es `null` y el plan lo señala con `timezone_invalid`.
   - Una publicación ilegible, de cualquier cuenta, detiene la cola con `MANIFEST_INVALID`: podría ser de esta (INV-7).
   - Una vencida que lleva más de `stale_after_h` se elige y sale con `schedule_expired`. Retirarla es de la historia 5.5.
+- 2026-12-30 — Historia 5.4, entrega (b): adaptador de Instagram y `publish preflight --upload`. Probado solo contra un
+  servidor falso. **Pendiente de que el arquitecto confirme** lo añadido a contracts-outline.md.
+  - Sin `--execute` enseña el plan y no usa la red. Con él sube el archivo y no lo publica; no escribe nada en el almacén.
+  - Solo lo toleran `account_disabled`, `not_scheduled` y `schedule_expired`. En pausa no se ensaya (INV-8).
+  - `NOT_THE_RUNNER` (5) es nuevo. También vale para el ensayo: AD-13 deja `prepare` a la máquina que publica.
+  - La cuenta se elige por `handle` entre las asignadas a la credencial.
+  - Se repite, hasta 5 intentos con 10 s entre ellos, un archivo rechazado sin motivo conocido, una respuesta perdida, un
+    5xx o un error transitorio. Cada intento crea un contenedor nuevo y vuelve a comprobar la pausa y los permisos.
+  - No se repite lo que Meta rechaza al crear el contenedor (un texto no válido, por ejemplo), un límite de llamadas (429
+    o códigos 4, 17, 32, 368 y 613) ni un vídeo que sigue procesándose a los 5 minutos: solo añadiría llamadas.
+  - Ningún intento empieza pasada media hora, para que la subida entera quede dentro de los 60 minutos de E05-REQ-07.4.
+  - 401, 403, los errores 10, 102, 190 y 200 a 299 y el subcódigo 5258005 paran en el primer intento con `AUTH_REJECTED`
+    (8). El mensaje distingue clave rechazada, permiso que falta y aplicación bloqueada. Un 403 con código de límite no
+    culpa a la clave. Guardar `credential_status` es de la historia 5.5.
+  - Los códigos 10 y 5258005 se han visto en esta aplicación. Los demás salen de lo que se sabe de la documentación de
+    Meta, que no se ha podido abrir desde la nube: **por contrastar**.
+  - Los bytes se leen una vez a memoria (100 MB como mucho) y se suben esos, si su huella es la aprobada (INV-7.2).
+  - De lo que responde Meta solo se repiten los números de error.
 
 ## Resultados de spikes
 
