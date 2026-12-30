@@ -1,0 +1,275 @@
+"""Instagram over plain HTTP (AD-10, AD-14). Uploads as the current system does.
+
+The addresses are fixed: no setting may send the credential or a video elsewhere; a test gives
+others when it builds the adapter. No redirect is followed, and no message repeats an address,
+a header or what the network says, only its error numbers.
+"""
+
+import json
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any, Final
+
+import httpx
+
+from mcc.integrations.api import Credential, Secret
+from mcc.publishing.application.ports import Post, Target, UploadFailed
+from mcc.shared.api import (
+    ACCOUNT_NOT_FOUND,
+    AUTH_REJECTED,
+    PROVIDER_UNAVAILABLE,
+    CommandError,
+    SocketDeadline,
+)
+
+VERSION: Final = "v25.0"
+GRAPH: Final = "https://graph.facebook.com"
+UPLOAD: Final = "https://rupload.facebook.com"
+TIMEOUT: Final = httpx.Timeout(connect=10.0, read=60.0, write=60.0, pool=10.0)
+DEADLINE_S: Final = 60.0
+UPLOAD_DEADLINE_S: Final = 600.0
+# It may take its time to answer a whole file: giving up sooner would upload it again.
+UPLOAD_TIMEOUT: Final = httpx.Timeout(connect=10.0, read=UPLOAD_DEADLINE_S, write=60.0, pool=10.0)
+MAX_RESPONSE_BYTES: Final = 1024 * 1024
+# How often, and how many times, it asks whether the video was processed: few calls, as Meta
+# blocked the application on 2026-12-23 after many.
+POLL_S: Final = 20.0
+POLLS: Final = 15
+POLLING_S: Final = 300.0
+APP_BLOCKED: Final = 5258005
+# Error codes of Meta, from its public documentation, not all of them seen here.
+_TOKEN_REJECTED: Final = (102, 190)
+_LIMITED: Final = (4, 17, 32, 368, 613)
+
+
+@dataclass(frozen=True)
+class _Answer:
+    status: int
+    # Empty when the body is not a JSON object.
+    body: dict[str, Any]
+
+
+class Instagram:
+    """The `Publisher` of Instagram."""
+
+    def __init__(
+        self,
+        credential: Callable[[str], Credential],
+        sleep: Callable[[float], None] = time.sleep,
+        transport: httpx.BaseTransport | None = None,
+        graph: str = GRAPH,
+        upload: str = UPLOAD,
+    ) -> None:
+        self._credential = credential
+        self._sleep = sleep
+        self._transport = transport
+        self._graph = f"{graph}/{VERSION}"
+        self._upload = f"{upload}/ig-api-upload/{VERSION}"
+
+    def prepare(self, target: Target, post: Post, content: bytes) -> str:
+        credential = self._credential(target.credential_ref)
+        user = self._user(target, credential)
+        container = self._container(user, post, credential)
+        self._send_file(container, content, credential)
+        self._wait(container, credential)
+        return container
+
+    def _user(self, target: Target, credential: Credential) -> str:
+        """The credential reaches every account assigned to it: the handle says which."""
+        answer = self._ask("me/assigned_instagram_accounts", {"fields": "id,username"}, credential)
+        wanted = target.handle.removeprefix("@").casefold()
+        accounts = answer.get("data")
+        if not isinstance(accounts, list):
+            raise _not_understood()
+        for account in accounts:
+            if isinstance(account, dict) and str(account.get("username")).casefold() == wanted:
+                return _identifier(account)
+        raise UploadFailed(
+            CommandError(
+                ACCOUNT_NOT_FOUND,
+                "La credencial no tiene asignada la cuenta de Instagram.",
+                "Revisa `handle` en `account.yaml`, o asigna la cuenta en el panel de Meta.",
+            ),
+            again=False,
+        )
+
+    def _container(self, user: str, post: Post, credential: Credential) -> str:
+        fields = {
+            "media_type": "REELS",
+            "upload_type": "resumable",
+            "caption": post.caption,
+            "share_to_feed": "true",
+        }
+        if post.ai_label:
+            fields["is_ai_generated"] = "true"
+        if post.cover_at_s is not None:
+            fields["thumb_offset"] = str(round(post.cover_at_s * 1000))
+        answer = self._request(
+            "POST", f"{self._graph}/{user}/media", credential, DEADLINE_S, data=fields
+        )
+        # What it refuses by itself it would refuse again.
+        return _identifier(_accepted(answer, again=False))
+
+    def _send_file(self, container: str, content: bytes, credential: Credential) -> None:
+        headers = {
+            "offset": "0",
+            "file_size": str(len(content)),
+            "content-type": "application/octet-stream",
+        }
+        url = f"{self._upload}/{container}"
+        answer = self._request(
+            "POST", url, credential, UPLOAD_DEADLINE_S, headers=headers, content=content
+        )
+        # It fails now and then with a 400 and no reason, and works when repeated.
+        if _accepted(answer, again=True).get("success") is False:
+            raise UploadFailed(_unavailable("Instagram no ha aceptado el archivo."), again=True)
+
+    def _wait(self, container: str, credential: Credential) -> None:
+        ends = time.monotonic() + POLLING_S
+        lost: CommandError | None = None
+        for _ in range(POLLS):
+            self._sleep(POLL_S)
+            if time.monotonic() > ends:
+                break
+            try:
+                status = self._ask(container, {"fields": "status_code"}, credential)
+            except UploadFailed as failure:
+                if not failure.again:
+                    raise
+                # The question failed, not the upload.
+                lost = failure.error
+                continue
+            lost = None
+            code = status.get("status_code")
+            if code == "FINISHED":
+                return
+            if code in ("ERROR", "EXPIRED"):
+                raise UploadFailed(
+                    _unavailable("Instagram no ha podido procesar el vídeo."), again=True
+                )
+        # Uploading once more what it is still working on would only add calls.
+        said = "Instagram sigue procesando el vídeo."
+        if lost is not None:
+            said = f"No se sabe si Instagram ha procesado el vídeo. {lost.message}"
+        raise UploadFailed(_unavailable(said, lost.details if lost else None), again=False)
+
+    def _ask(self, path: str, params: dict[str, str], credential: Credential) -> dict[str, Any]:
+        answer = self._request(
+            "GET", f"{self._graph}/{path}", credential, DEADLINE_S, params=params
+        )
+        return _accepted(answer, again=False)
+
+    def _request(
+        self,
+        method: str,
+        url: str,
+        credential: Credential,
+        deadline_s: float,
+        *,
+        headers: dict[str, str] | None = None,
+        **parts: Any,
+    ) -> _Answer:
+        sent = dict(headers or {})
+        if isinstance(credential, Secret):
+            scheme = "OAuth" if url.startswith(self._upload) else "Bearer"
+            sent["authorization"] = f"{scheme} {credential.reveal()}"
+        answer = None
+        timeout = UPLOAD_TIMEOUT if deadline_s == UPLOAD_DEADLINE_S else TIMEOUT
+        try:
+            with (
+                httpx.Client(transport=self._transport, timeout=timeout) as client,
+                SocketDeadline(deadline_s) as deadline,
+            ):
+                message = client.build_request(method, url, headers=sent, **parts)
+                message.extensions["trace"] = deadline.trace
+                response = client.send(message, stream=True)
+                try:
+                    answer = _Answer(response.status_code, _body(response, deadline.ends))
+                finally:
+                    response.close()
+        # What it says could hold the request: raised out here, without it.
+        except Exception:
+            answer = None
+        if answer is None:
+            raise UploadFailed(_unavailable("Instagram no ha respondido."), again=True)
+        return answer
+
+
+def _body(response: httpx.Response, ends: float) -> dict[str, Any]:
+    content = bytearray()
+    for chunk in response.iter_bytes():
+        content += chunk
+        if len(content) > MAX_RESPONSE_BYTES or time.monotonic() > ends:
+            raise ValueError("the answer is too long")
+    try:
+        document = json.loads(content)
+    except ValueError:
+        return {}
+    return document if isinstance(document, dict) else {}
+
+
+def _identifier(document: dict[str, Any]) -> str:
+    """It goes into an address: only digits."""
+    value = document.get("id")
+    if isinstance(value, str) and value.isascii() and value.isdigit():
+        return value
+    raise _not_understood()
+
+
+def _not_understood() -> UploadFailed:
+    error = _unavailable("Instagram ha respondido algo que no se entiende.")
+    return UploadFailed(error, again=True)
+
+
+def _accepted(answer: _Answer, *, again: bool) -> dict[str, Any]:
+    """The answer, or why not. `again` is for a refusal that does not say that it is passing."""
+    found = answer.body.get("error")
+    error = found if isinstance(found, dict) else {}
+    if answer.status == 200 and not error:
+        return answer.body
+    code, subcode = _number(error.get("code")), _number(error.get("error_subcode"))
+    details: dict[str, Any] = {"status": answer.status, "code": code, "subcode": subcode}
+    said = f"Instagram ha respondido {answer.status} (error {code}, subcódigo {subcode})."
+    if subcode == APP_BLOCKED:
+        raise _rejected(
+            f"{said} Meta ha bloqueado la aplicación.",
+            "Miguel tiene que revisar su aplicación en el panel de Meta. No repitas la orden, "
+            "ni crees otra clave u otra aplicación.",
+            details,
+        )
+    if answer.status == 429 or code in _LIMITED:
+        # Before the 403, which Meta also uses for its limits: the credential is good.
+        limited = CommandError(
+            PROVIDER_UNAVAILABLE,
+            f"{said} Meta limita las llamadas de la aplicación.",
+            "No se ha publicado nada. Espera unas horas antes de repetir la orden.",
+            details=details,
+        )
+        raise UploadFailed(limited, again=False)
+    if answer.status == 401 or code in _TOKEN_REJECTED:
+        raise _rejected(
+            f"{said} Rechaza la credencial de la cuenta.",
+            "Miguel tiene que renovarla; no repitas con la misma.",
+            details,
+        )
+    if answer.status == 403 or code == 10 or (code is not None and 200 <= code <= 299):
+        raise _rejected(
+            f"{said} La credencial no tiene permiso para esto.",
+            "Miguel tiene que revisar los permisos de la clave y la cuenta en el panel de Meta.",
+            details,
+        )
+    passing = answer.status >= 500 or error.get("is_transient") is True
+    raise UploadFailed(_unavailable(said, details), again=again or passing)
+
+
+def _rejected(message: str, hint: str, details: dict[str, Any]) -> UploadFailed:
+    return UploadFailed(CommandError(AUTH_REJECTED, message, hint, details=details), again=False)
+
+
+def _number(value: object) -> int | None:
+    return value if type(value) is int else None
+
+
+def _unavailable(message: str, details: dict[str, Any] | None = None) -> CommandError:
+    return CommandError(PROVIDER_UNAVAILABLE, message, "No se ha publicado nada.", details=details)

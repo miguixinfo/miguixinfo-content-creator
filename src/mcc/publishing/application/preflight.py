@@ -3,7 +3,7 @@
 It reads and never writes, and contacts no network (story 5.3, E05-REQ-06.2 and INV-6).
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Final
@@ -46,8 +46,8 @@ _UNCONFIRMED = "source_required"
 _UNIDENTIFIED = "unidentified_publication"
 _IDENTITY = "duplicate_identity"
 _ORPHAN = "video_manifest_missing"
-_NOT_SCHEDULED = "not_scheduled"
-_EXPIRED = "schedule_expired"
+NOT_SCHEDULED: Final = "not_scheduled"
+EXPIRED: Final = "schedule_expired"
 # `publishing.stale_after_h` of the account, or this (AD-15, E05-REQ-09).
 STALE_AFTER_H: Final = 20
 
@@ -95,15 +95,7 @@ class Preflight:
         }
         if found.ready:
             return CommandResult(data=data, text="Nada impide enviarla.")
-        codes = [code for code, _ in found.impediments] + [v.rule for v in found.violations]
-        stop = _stop(frozenset(code for code, _ in found.impediments))
-        raise CommandError(
-            stop.code,
-            f"No se puede enviar: {', '.join(codes)}.",
-            "Mira `data.impediments` y `data.violations`.",
-            details={"impediments": data["impediments"], "violations": data["violations"]},
-            data=data,
-        )
+        raise refusal(found, [code for code, _ in found.impediments], data)
 
     def examine(self, project_id: str, video_id: str, account_id: str) -> Examination:
         """Raises only for an unknown project or video, an unusable store or a missing tool."""
@@ -145,13 +137,13 @@ class Preflight:
         if may_have_gone_out(publication):
             found.append((_SENT, "ya se envió, o pudo enviarse"))
         if publication["status"] != Status.SCHEDULED:
-            found.append((_NOT_SCHEDULED, f"está en {publication['status']}"))
+            found.append((NOT_SCHEDULED, f"está en {publication['status']}"))
         else:
             hours = permission.stale_after_h
             limit = timedelta(hours=STALE_AFTER_H if hours is None else hours)
             if self.now() - datetime.fromisoformat(publication["scheduled_at"]) > limit:
                 detail = f"su hora pasó hace más de {limit // timedelta(hours=1)} h"
-                found.append((_EXPIRED, detail))
+                found.append((EXPIRED, detail))
         if field := unfit_text(publication):
             found.append((_TEXT, f"`{field}` no se puede usar"))
         approved = (permission.render_id, permission.sha256)
@@ -191,6 +183,19 @@ class Preflight:
         return violations
 
 
+def refusal(found: Examination, stopping: Sequence[str], data: dict[str, Any]) -> CommandError:
+    """The error of the impediments that stop this order; `data` still lists every one."""
+    codes = [*stopping, *(v.rule for v in found.violations)]
+    listed = found.document()
+    return CommandError(
+        _stop(frozenset(stopping)).code,
+        f"No se puede enviar: {', '.join(codes)}.",
+        "Mira `data.impediments` y `data.violations`.",
+        details={"impediments": listed["impediments"], "violations": listed["violations"]},
+        data=data,
+    )
+
+
 def _stop(codes: frozenset[str]) -> Stop:
     """One code for the exit status; every impediment is listed apart. The most serious first."""
     if codes & {_UNREADABLE, MISMATCH, _IDENTITY, _ORPHAN}:
@@ -204,7 +209,7 @@ def _stop(codes: frozenset[str]) -> Stop:
         Stop(RENDER_CHANGED, (_RENDER, _FILE)),
         Stop(PUBLICATION_INVALID, (_TEXT,)),
         # What only stops sending.
-        Stop(INVALID_TRANSITION, (*Impediment, _NOT_SCHEDULED, _EXPIRED)),
+        Stop(INVALID_TRANSITION, (*Impediment, NOT_SCHEDULED, EXPIRED)),
     )
     for stop in others:
         if codes & set(stop.impediments):

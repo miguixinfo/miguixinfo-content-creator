@@ -8,7 +8,7 @@ import typer
 
 from mcc.publishing.application.draft import Order
 from mcc.publishing.domain.publication import Draft, Privacy
-from mcc.shared.api import Actor, CommandResult
+from mcc.shared.api import USAGE_ERROR, Actor, CommandError, CommandResult
 
 Video = Annotated[str, typer.Argument(help="Identificador `vid_…` del vídeo.")]
 Project = Annotated[str, typer.Option("--project", help="Proyecto del vídeo.")]
@@ -24,6 +24,8 @@ class Operations:
     schedule: Callable[[Order, str, str | None], CommandResult]
     unschedule: Callable[[Order], CommandResult]
     preflight: Callable[[str, str, str], CommandResult]
+    # The last one is `--execute`.
+    rehearse: Callable[[str, str, str, bool], CommandResult]
 
 
 def _order(
@@ -103,9 +105,23 @@ def publish_app(operations: Operations) -> typer.Typer:
 
     @app.command("preflight")
     def preflight_command(
-        video_id: Video, project_id: Project, account_id: Account
+        video_id: Video,
+        project_id: Project,
+        account_id: Account,
+        upload: Annotated[
+            bool, typer.Option("--upload", help="Ensaya también la subida, sin publicar.")
+        ] = False,
+        execute: Annotated[
+            bool, typer.Option("--execute", help="Con `--upload`: sube el archivo de verdad.")
+        ] = False,
     ) -> CommandResult:
-        """Enseña todo lo que impediría enviar, sin escribir y sin red."""
+        """Enseña todo lo que impediría enviar. Solo usa la red con `--upload --execute`."""
+        if execute and not upload:
+            raise CommandError(
+                USAGE_ERROR, "`--execute` solo vale con `--upload`.", "Añade `--upload`."
+            )
+        if upload:
+            return operations.rehearse(project_id, video_id, account_id, execute)
         return operations.preflight(project_id, video_id, account_id)
 
     return app
