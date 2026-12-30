@@ -846,6 +846,23 @@ posteriores están en
     cuenta entera desde entonces; si está allí, manda la cuenta.
   - Límite conocido: un envío dudoso de un proyecto archivado no se puede conciliar, porque ahí no se escribe.
   - Solo concilia la máquina que publica (AD-13), también con la cuenta apagada o el proyecto en pausa: no envía nada.
+- 2026-12-30 — Historia 5.5, entrega (a): credencial rechazada y `mcc doctor --online --account`. Probado solo contra un
+  servidor falso. **Pendiente de que lo confirme el arquitecto:**
+  - `credential_status: invalid` se guarda con el mismo criterio que da `AUTH_REJECTED` en el adaptador, al enviar, al
+    ensayar la subida y al conciliar. Un corte de red o un límite no lo cambian, ni un 403 sin error de Meta, pasajero o
+    con los códigos 1, 2 o 9. Si la orden de publicar recibe un 401 que no es un no claro, la publicación queda en duda
+    (`PUBLICATION_UNKNOWN`) y la cuenta se detiene igualmente.
+  - Solo se detiene si la cuenta sigue con la credencial rechazada. Si no se puede escribir, se dice, y el error sigue
+    siendo el rechazo. El evento `account.credential_rejected` va al proyecto de la
+    publicación, porque las cuentas no tienen historial propio.
+  - Con la cuenta detenida, `queue tick --execute` termina con código 8 en cada ejecución, haya o no algo vencido, para
+    que se vea. Antes cierra los intentos abandonados, que no usa la red. `publish reconcile` sí puede preguntar.
+  - `doctor --account --execute` solo vale en la máquina ejecutora: la credencial de otra máquina no dice nada de la que
+    envía. No anota evento, porque no actúa sobre un proyecto.
+  - Una cuenta de otra red se rechaza con `PUBLICATION_INVALID` antes de leer su credencial.
+  - `doctor` solo demuestra que la clave ve la cuenta. Si no puede publicar, la dará por buena y el envío siguiente
+    volverá a pararla. Probar más pediría una segunda llamada, y la historia fija una.
+  - Si no se encuentra el perfil, el estado no cambia: la red ha contestado, pero no ha rechazado la credencial.
 
 ## Resultados de spikes
 
@@ -2363,3 +2380,47 @@ que decide Miguel.
     intentar» en el reproductor, «Este vídeo todavía no tiene ninguna versión.», «Cuando el agente monte una, la verás
     aquí.», «Esta versión no guarda su cadencia: no se puede avanzar fotograma a fotograma.», «No se ha podido leer el
     vídeo» y «Aviso al leer el vídeo».
+
+### SP-1 — Acceso a Meta con la cuenta actual (2026-12-30)
+
+**Alcance:** solo @gravedad.opcional, por decisión de Miguel ese día, y solo lecturas. No se ha subido ni publicado nada.
+La segunda cuenta sigue **abierta** (OQ-6): no se ha probado si la misma credencial puede subir a dos.
+
+**Método.** Tres peticiones `GET` a `graph.facebook.com`, API v25.0, con la credencial que añade el proxy de la nube
+(`INSTAGRAM_PRINCIPAL`) y fuera de las horas de la rutina. Tres llamadas de las 10 permitidas, a las 09:42 UTC.
+
+| Llamada | Resultado |
+|---|---|
+| Cuentas asignadas a la credencial (`me/assigned_instagram_accounts`) | 200: solo @gravedad.opcional, con 10 publicaciones |
+| Última publicación (`media`, límite 1) | 200: un `REELS`, con me gusta y comentarios |
+| Estadísticas de esa publicación (`insights`) | 400: `OAuthException`, código 10, sin subcódigo |
+
+El recuento de publicaciones es de antes de la prueba. No se ha repetido después: ninguna de las tres llamadas escribe.
+
+| Métrica | ¿La da hoy? |
+|---|---|
+| Me gusta y comentarios | Sí, al leer la publicación |
+| Visitas, alcance, compartidos, guardados y tiempo medio de visionado | No: falta el permiso `instagram_manage_insights` |
+
+| Situación | Cómo la distingue Meta | ¿Visto aquí? |
+|---|---|---|
+| Permiso que falta | 400 o 403 con código 10, o 200 a 299 | Sí, el código 10 |
+| Aplicación bloqueada | Subcódigo 5258005 | Sí, el 2026-12-23 |
+| Clave no válida o caducada | 401 o código 190 | No |
+
+**Nivel de acceso.** Para cuentas propias basta el acceso estándar, sin revisión de la aplicación, también con
+`instagram_manage_insights`
+([revisión](https://developers.facebook.com/documentation/instagram-platform/app-review) e
+[insights](https://developers.facebook.com/docs/instagram-platform/insights/), consultados el 2026-12-30).
+
+**Caducidad.** La clave de un usuario del sistema puede no caducar nunca o durar 60 días renovables; Meta recomienda lo
+segundo
+([fuente](https://developers.facebook.com/docs/business-management-apis/system-users/install-apps-and-generate-tokens),
+consultada el 2026-12-30). La actual, según el panel que vio Miguel, no caduca.
+
+La nube no puede abrir esas páginas: lo anterior sale de los resúmenes de un buscador que las cita.
+
+**Consecuencias.** AD-10 y AD-22 se mantienen con una cuenta. `mcc` elige la cuenta por su `handle` entre las asignadas a
+la credencial. La historia 4 no espera a nada de esto. La historia 6 necesita que Miguel añada el permiso; mientras, se
+miden me gusta y comentarios. Antes de dar de alta otra cuenta hay que repetir la primera llamada y un ensayo de subida
+con ella.

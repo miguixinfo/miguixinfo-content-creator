@@ -16,6 +16,8 @@ def build_app(
     export_schemas: Callable[[Path], CommandResult],
     doctor: Callable[[str], CommandResult],
     diagnose_integration: Callable[[str, bool], CommandResult],
+    # The account, and whether to use the network.
+    diagnose_account: Callable[[str, bool], CommandResult],
     lint_skills: Callable[[], CommandResult],
     modules: Mapping[str, typer.Typer],
 ) -> typer.Typer:
@@ -55,13 +57,33 @@ def build_app(
         ] = None,
         online: Annotated[
             bool,
-            typer.Option("--online", help="Con `--integration`: prueba si se llega a sus sitios."),
+            typer.Option(
+                "--online",
+                help="Con `--integration`: prueba si se llega a sus sitios. Con `--account`: "
+                "prueba su credencial.",
+            ),
+        ] = False,
+        account: Annotated[
+            str | None,
+            typer.Option("--account", help="Con `--online`: la cuenta cuya credencial se prueba."),
+        ] = None,
+        execute: Annotated[
+            bool,
+            typer.Option(
+                "--execute", help="Con `--account`: hace la lectura y guarda lo que dice."
+            ),
         ] = False,
     ) -> CommandResult:
         """Comprueba el entorno y dice cómo instalar lo que falte."""
+        if account is not None:
+            if not online or integration is not None or profile is not None:
+                raise typer.BadParameter("--account necesita --online y no admite otro perfil")
+            return diagnose_account(account, execute)
+        if execute:
+            raise typer.BadParameter("--execute necesita --account")
         if integration is None:
             if online:
-                raise typer.BadParameter("--online necesita --integration")
+                raise typer.BadParameter("--online necesita --integration o --account")
             return doctor(DEFAULT_PROFILE if profile is None else profile)
         if profile is not None:
             raise typer.BadParameter("--profile no se combina con --integration")

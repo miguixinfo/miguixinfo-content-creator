@@ -268,6 +268,8 @@ def test_a_clear_refusal_is_known_not_to_have_gone_out(
     assert str(fault[1]) in ended(machine, "failed", "rejected")["error"]
     assert network.calls["publish"] == 1
     # It does not count in the limit, and nothing sends it by itself.
+    if code == "AUTH_REJECTED":  # which stops the account (story 5.5)
+        sending.account_file(machine, lambda a: a.update(credential_status="valid"))
     data = machine.ok(*TICK)["data"]
     assert (data["account"]["sent_today"], data["plan"]["publication"]) == (0, None)
 

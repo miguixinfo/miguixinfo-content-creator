@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Final
 
+from mcc.publishing.application.credential import Rejected, Use, target_of
 from mcc.publishing.application.draft import Codec, Order
 from mcc.publishing.application.ports import Publisher, Sent, Target, UploadFailed
 from mcc.publishing.application.queue import Queue
@@ -23,6 +24,7 @@ from mcc.publishing.domain.publication import (
 )
 from mcc.publishing.domain.queue import Entry
 from mcc.shared.api import (
+    AUTH_REJECTED,
     INVALID_TRANSITION,
     NOT_THE_RUNNER,
     PUBLICATION_INVALID,
@@ -72,6 +74,8 @@ class Reconciling:
     note: Callable[[str, ProjectChange], tuple[WarningInfo, ...]]
     codec: Codec
     publisher: Publisher
+    # Stops the account if the network rejected its credential.
+    rejected: Rejected
     now: Callable[[], datetime]
 
     def close_dead(self, account_id: str, actor: Actor, request_id: str) -> Closed:
@@ -129,15 +133,17 @@ class Reconciling:
                 details={"runner": account.runner, "host_role": role},
                 data=data,
             )
-        target = Target(account.handle, account.credential_ref)
+        target = target_of(account)
         try:
             seen = self._look(target, entries, after)
         except UploadFailed as failure:
-            error = failure.error
+            use = Use(target, order.account_id, order.project_id, order.actor, order.request_id)
+            error = self.rejected(failure.error, use)
+            how = error.hint if error.code == AUTH_REJECTED else "Repite la orden más tarde."
             raise CommandError(
                 error.code,
                 f"{error.message} No se ha podido mirar en la cuenta.",
-                "La publicación sigue en duda. Resuelve la causa y repite la orden.",
+                f"La publicación sigue en duda. {how}",
                 details=error.details,
                 data=data,
             ) from None

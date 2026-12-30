@@ -188,8 +188,11 @@ def test_a_rejected_credential_or_a_blocked_application_stops_at_once(
     video_id = schedules.ready(machine, video)
     network.faults[kind] = lambda number: error(*answer)
 
-    document = drafts.refused(machine, 8, "AUTH_REJECTED", rehearse(video_id, "--execute"))
+    exit_code, document = machine.run(*rehearse(video_id, "--execute"))
 
+    assert (exit_code, document["error"]["code"]) == (8, "AUTH_REJECTED")
+    account = machine.ok("account", "show", "insta")["data"]["account"]
+    assert account["credential_status"] == "invalid"
     assert network.calls[kind] == 1
     details = {"status": answer[0], "code": answer[1], "subcode": answer[2], "attempts": 1}
     assert document["error"]["details"] == details
@@ -274,8 +277,8 @@ def test_the_credential_goes_only_in_the_header_and_never_with_the_proxy(
     key = permissions.SECRET
     monkeypatch.setenv("MCC_SECRET_INSTAGRAM_MAIN", key)
     caplog.set_level(1)
-    faults = {"ok": None, "rejected": lambda number: error(401, 190), "lost": first(9, lost)}
-    for fault in faults.values():
+    # The rejection is the last one: it stops the account.
+    for fault in (None, first(9, lost), lambda number: error(401, 190)):
         network.calls.clear()
         network.faults = {} if fault is None else {"upload": fault}
         machine.capsys.readouterr()
@@ -354,6 +357,9 @@ def test_a_pause_that_arrives_between_attempts_is_obeyed(
 def test_no_attempt_starts_after_half_an_hour() -> None:
     class Failing:
         calls = 0
+
+        def check(self, target: Target) -> None:
+            raise AssertionError
 
         def prepare(self, target: Target, post: Post, content: bytes) -> str:
             self.calls += 1
