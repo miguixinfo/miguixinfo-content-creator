@@ -15,6 +15,10 @@ VIDEO_ID_PATTERN: Final = r"^vid_[0-9A-HJKMNP-TV-Z]{26}$"
 DRAFTED: Final = "publication.drafted"
 SCHEDULED: Final = "publication.scheduled"
 UNSCHEDULED: Final = "publication.unscheduled"
+SENDING: Final = "publication.sending"
+PUBLISHED: Final = "publication.published"
+FAILED: Final = "publication.failed"
+UNKNOWN: Final = "publication.unknown"
 # Far above what any network admits: its own limits are checked when scheduling.
 TEXT_LIMIT: Final = 10_000
 

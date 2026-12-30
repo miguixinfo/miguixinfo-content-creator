@@ -32,7 +32,13 @@ from mcc.shared.api import (
     CommandError,
     CommandResult,
 )
-from mcc.workspace.api import Impediment, SendPermission, StoredPublications, TextStore
+from mcc.workspace.api import (
+    Impediment,
+    SendPermission,
+    StoredPublications,
+    TextStore,
+    before_attempt,
+)
 
 _UNREADABLE = "publication_unreadable"
 _MISSING = "publication_not_found"
@@ -76,7 +82,8 @@ class Examination:
 @dataclass(frozen=True)
 class Preflight:
     folder: Callable[[str, str, bool], TextStore]
-    permission: Callable[[str, str, str], SendPermission]
+    # The last one is the attempt of whoever is sending.
+    permission: Callable[[str, str, str, str | None], SendPermission]
     files: Files
     others: Callable[[], StoredPublications]
     codec: Codec
@@ -97,9 +104,13 @@ class Preflight:
             return CommandResult(data=data, text="Nada impide enviarla.")
         raise refusal(found, [code for code, _ in found.impediments], data)
 
-    def examine(self, project_id: str, video_id: str, account_id: str) -> Examination:
-        """Raises only for an unknown project or video, an unusable store or a missing tool."""
-        permission = self.permission(project_id, video_id, account_id)
+    def examine(
+        self, project_id: str, video_id: str, account_id: str, attempt_id: str | None = None
+    ) -> Examination:
+        """Raises only for an unknown project or video, an unusable store or a missing tool.
+
+        With `attempt_id`, the publication is judged as it was before that attempt."""
+        permission = self.permission(project_id, video_id, account_id, attempt_id)
         found: list[tuple[str, str]] = [
             (b.code.value, b.detail or "") for b in permission.impediments
         ]
@@ -118,7 +129,7 @@ class Preflight:
             found.append((_UNREADABLE, error.message))
         if publication is not None:
             violations = self._judge(
-                found, permission, project_id, video_id, account_id, publication
+                found, permission, project_id, video_id, account_id, publication, attempt_id
             )
         return Examination(tuple(dict.fromkeys(found)), tuple(violations), publication)
 
@@ -129,8 +140,10 @@ class Preflight:
         project_id: str,
         video_id: str,
         account_id: str,
-        publication: dict[str, Any],
+        stored_as: dict[str, Any],
+        attempt_id: str | None,
     ) -> list[Violation]:
+        publication = before_attempt(stored_as, attempt_id)
         if (publication["video_id"], publication["account_id"]) != (video_id, account_id):
             found.append((MISMATCH, "el archivo es de otro vídeo o de otra cuenta"))
             return []
@@ -163,7 +176,10 @@ class Preflight:
             found.append((_FILE, error.message))
         try:
             stored = self.others()
-            others = [(o.project_id, self.codec.parse(o.path, o.content)) for o in stored.files]
+            others = [
+                (o.project_id, before_attempt(self.codec.parse(o.path, o.content), attempt_id))
+                for o in stored.files
+            ]
         except CommandError as error:
             found.append((_UNREADABLE, error.message))
             return violations

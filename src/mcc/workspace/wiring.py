@@ -90,7 +90,13 @@ from mcc.workspace.application.videos import (
     stored_publications,
 )
 from mcc.workspace.domain.approval import Approver, HashedRender, VideoApproval
-from mcc.workspace.domain.config import CONTENT_ROOT, STATE_DIR, Setting, default_folders
+from mcc.workspace.domain.config import (
+    CONTENT_ROOT,
+    HOST_ID,
+    STATE_DIR,
+    Setting,
+    default_folders,
+)
 from mcc.workspace.domain.index import Query
 from mcc.workspace.domain.permissions import (
     Mode,
@@ -598,10 +604,12 @@ def send_permission(
     account_id: str,
     control: RenderControl | None = None,
     now: Callable[[], datetime] | None = None,
+    attempt_id: str | None = None,
 ) -> SendPermission:
+    """`attempt_id` only for the process that is making that attempt."""
     clock = now or (lambda: datetime.now(UTC))
     permissions = SendPermissions(_approvals(), read_history, clock)
-    return permissions.ask(project_id, video_id, account_id, control)
+    return permissions.ask(project_id, video_id, account_id, control, attempt_id)
 
 
 def publication_folder(project_id: str, video_id: str, *, writes: bool) -> TextStore:
@@ -617,6 +625,12 @@ def account_publishing(account_id: str) -> AccountPublishing:
     require_account_identifier(account_id)
     manifests, _ = _projects().open_store(writes=False)
     return publishing_of(require_account(manifests, account_id))
+
+
+def writing_host(project_id: str) -> str:
+    """The identity of this machine in what it writes in that project."""
+    _, settings = _projects().open_project(project_id, writes=True)
+    return _value(settings[HOST_ID])
 
 
 def account_publications(account_id: str) -> StoredPublications:

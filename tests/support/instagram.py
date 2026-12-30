@@ -29,11 +29,14 @@ def lost() -> httpx.Response:
 
 @dataclass
 class FakeInstagram:
-    """Records every request by kind: accounts, container, upload, status and publish."""
+    """Records every request by kind: accounts, container, upload, status, recent, publish
+    and link."""
 
     faults: dict[str, Fault] = field(default_factory=dict)
     # What the container answers at each question; the last one repeats.
     statuses: tuple[str, ...] = ("IN_PROGRESS", "FINISHED")
+    # The texts of what the account already has, the newest first.
+    captions: list[str] = field(default_factory=list)
     requests: list[tuple[str, httpx.Request]] = field(default_factory=list)
     calls: Counter[str] = field(default_factory=Counter)
 
@@ -54,6 +57,12 @@ class FakeInstagram:
         if kind == "status":
             number = min(self.calls["status"], len(self.statuses))
             return {"status_code": self.statuses[number - 1], "id": "1"}
+        if kind == "recent":
+            return {"data": [_post(str(500 + n), text) for n, text in enumerate(self.captions)]}
+        if kind == "publish":
+            return {"id": "9001"}
+        if kind == "link":
+            return _post("9001", "")
         if kind == "upload":
             return {"success": True}
         return {"id": str(1000 + self.calls[kind])}
@@ -63,6 +72,11 @@ class FakeInstagram:
 
     def sent(self, kind: str) -> list[httpx.Request]:
         return [request for name, request in self.requests if name == kind]
+
+
+def _post(post_id: str, caption: str) -> dict[str, Any]:
+    link = f"https://www.instagram.com/reel/P{post_id}/"
+    return {"id": post_id, "caption": caption, "permalink": link}
 
 
 def form(request: httpx.Request) -> dict[str, str]:
@@ -79,4 +93,8 @@ def _kind(request: httpx.Request) -> str:
     known = {"assigned_instagram_accounts": "accounts", "media_publish": "publish"}
     if request.method == "POST" and path == f"/v25.0/{USER}/media":
         return "container"
+    if path == f"/v25.0/{USER}/media":
+        return "recent"
+    if request.url.params.get("fields") == "permalink":
+        return "link"
     return known.get(last, "status")

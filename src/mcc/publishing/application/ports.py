@@ -21,6 +21,15 @@ class Post:
     cover_at_s: float | None
 
 
+@dataclass(frozen=True)
+class Sent:
+    """What is on the account: `caption` as the network gives it, empty if it has none."""
+
+    post_id: str
+    url: str | None
+    caption: str = ""
+
+
 class UploadFailed(Exception):
     """Nothing was made public. `again` is whether uploading once more may work."""
 
@@ -30,12 +39,39 @@ class UploadFailed(Exception):
         self.again = again
 
 
+class CommitRejected(Exception):
+    """The network said no: it is known that nothing was made public."""
+
+    def __init__(self, error: CommandError) -> None:
+        super().__init__(error.message)
+        self.error = error
+
+
+class CommitUnknown(Exception):
+    """Nobody knows whether it was made public. Its text can be stored."""
+
+
 class Publisher(Protocol):
     def prepare(self, target: Target, post: Post, content: bytes) -> str:
         """Uploads without making it public, once, and gives the handle to publish it with.
 
         Raises `UploadFailed`.
         """
+        ...
+
+    def find_recent(self, target: Target, limit: int) -> list[Sent]:
+        """The last ones of the account. Raises `UploadFailed` if it cannot be asked."""
+        ...
+
+    def commit(self, target: Target, handle: str) -> str:
+        """Makes it public, and gives its identifier. The order goes out at most once (AD-14).
+
+        Raises `CommitRejected` only when the network says no, and `CommitUnknown` otherwise.
+        """
+        ...
+
+    def link(self, target: Target, post_id: str) -> str | None:
+        """Where it can be seen; None if the network does not say. It never raises."""
         ...
 
 

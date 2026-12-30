@@ -801,6 +801,33 @@ posteriores están en
     Meta, que no se ha podido abrir desde la nube: **por contrastar**.
   - Los bytes se leen una vez a memoria (100 MB como mucho) y se suben esos, si su huella es la aprobada (INV-7.2).
   - De lo que responde Meta solo se repiten los números de error.
+- 2026-12-30 — Historia 5.4, entrega (c): `queue tick --execute`. Probado solo contra un servidor falso. **Pendiente de que
+  el arquitecto confirme** lo añadido a contracts-outline.md.
+  - Con el límite diario alcanzado sale con 0 y `changed: false`: no es un fallo, otro día saldrá. Con la cuenta apagada
+    sale con 6; con otro impedimento, con el código que da `preflight`.
+  - Un intento abierto, de cualquier edad, detiene la cola de su cuenta con `SEND_IN_PROGRESS` (5). Cerrar los de más de
+    60 minutos llega con la entrega (d). Uno dudoso (`unknown`) no detiene a las demás, pero cuenta en el límite de su día.
+  - Lo que falla antes de la orden de publicar deja la publicación en `failed` y el intento en `rejected`, también una
+    pausa o una retirada del permiso: la tabla de estados no permite volver a `scheduled`.
+  - Mientras envía, las comprobaciones juzgan la publicación como estaba antes de su propio intento. Que su hora caduque
+    durante la espera no la detiene.
+  - Ya está en la cuenta si alguna de las 10 últimas tiene el mismo texto, sin contar diferencias de espacios ni de forma
+    de los acentos. Dos vídeos con el mismo texto se frenan: queda `unknown` (9) y lo cierra una persona.
+  - Consta que Meta rechazó la orden de publicar solo con un 4xx no transitorio cuyo código está en una lista cerrada (10,
+    100, 102, 190, 200 a 299, 9007 y el subcódigo 5258005). Todo lo demás es dudoso, también un código desconocido o un
+    límite de llamadas. La lista está **por contrastar** con la documentación de Meta.
+  - Entre el intento y `commit_started_at` no se escribe nada: taparía el intento de otra máquina que aún no se ve. Por eso
+    `remote_handle` se guarda con `commit_started_at`, y no antes como dice la secuencia de la arquitectura.
+  - Antes de la orden se vuelven a mirar la máquina que publica, la cuenta de destino, el límite del día y los demás envíos
+    abiertos. De dos a la vez sigue el que empezó antes.
+  - Si `commit_started_at` no queda asegurado en disco, no se publica.
+  - La espera es de 480 s: los 360 s de INV-7.3 más dos minutos para que una publicación se vea en la cuenta. Dos máquinas
+    solo podrían publicar las dos si el almacén tarda en verse más que la espera menos ese tiempo (simulado, no medido).
+    **Hay que medir dos máquinas de verdad antes de encender una cuenta** (historia 10).
+  - No se da la orden si el intento lleva más de 55 minutos, para que siga vivo al recibir la respuesta.
+  - Si se publica y no se puede anotar, sale con `PUBLICATION_UNKNOWN` (9) y el identificador en `error.details`.
+  - `published_at` es la hora en que contesta Meta. Si no da el enlace, `url` queda en `null`. El enlace se pide
+    después de anotar la publicación.
 
 ## Resultados de spikes
 

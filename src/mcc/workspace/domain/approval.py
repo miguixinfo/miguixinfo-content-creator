@@ -224,6 +224,23 @@ def _is_instant(value: object) -> bool:
         return False
 
 
+def before_attempt(publication: Mapping[str, Any], attempt_id: str | None) -> Mapping[str, Any]:
+    """The publication as it was before that attempt, for the process that is making it.
+
+    Only while it is the last one, still open and without the order to publish; any other
+    publication comes back as it is.
+    """
+    attempts = publication.get("attempts") or []
+    if attempt_id is None or publication.get("status") != "publishing" or not attempts:
+        return publication
+    last = attempts[-1]
+    if (last.get("attempt_id"), last.get("outcome")) != (attempt_id, "pending"):
+        return publication
+    if last.get("commit_started_at") is not None:
+        return publication
+    return {**publication, "status": "scheduled", "attempts": attempts[:-1]}
+
+
 def decided_by_publication(
     publication: Mapping[str, Any] | None,
     account_id: str,

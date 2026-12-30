@@ -18,6 +18,7 @@ from mcc.publishing.application.ports import Publisher
 from mcc.publishing.application.preflight import Preflight
 from mcc.publishing.application.queue import Queue
 from mcc.publishing.application.schedule import Publications, Scheduling, Unscheduling
+from mcc.publishing.application.send import Sending
 from mcc.publishing.application.upload import Rehearsal, Uploading
 from mcc.publishing.domain.adoption import Adopted, Legacy
 from mcc.publishing.domain.publication import Draft, may_have_gone_out
@@ -35,6 +36,7 @@ from mcc.workspace.api import (
     TextStore,
     account_publications,
     account_publishing,
+    can_send,
     declared_host_role,
     every_publication,
     new_identifier,
@@ -43,6 +45,7 @@ from mcc.workspace.api import (
     render_file,
     require_account_identifier,
     send_permission,
+    writing_host,
 )
 
 
@@ -91,7 +94,7 @@ def publish_commands(control: RenderControl) -> typer.Typer:
             account_publishing,
             declared_host_role,
             _content,
-            Uploading(_publisher(), _sleep, time.monotonic),
+            Uploading(_publisher(), _sleep, _clock),
         )
         return rehearsal.rehearse(project_id, video_id, account_id, execute)
 
@@ -105,6 +108,10 @@ def _publisher() -> Publisher:
 
 def _sleep(seconds: float) -> None:
     time.sleep(seconds)
+
+
+def _clock() -> float:
+    return time.monotonic()
 
 
 def _content(project_id: str, video_id: str, render_id: str, sha256: str) -> bytes:
@@ -122,15 +129,34 @@ def queue_commands(control: RenderControl) -> typer.Typer:
             account_publishing, every_publication, examine, declared_host_role, codec, _now
         )
 
+    def send(account_id: str, actor: Actor, request_id: str) -> CommandResult:
+        sending = Sending(
+            queue(),
+            _preflight(control).examine,
+            can_send,
+            _folder,
+            note_change,
+            JsonPublications(),
+            writing_host,
+            lambda: new_identifier("att"),
+            _content,
+            Uploading(_publisher(), _sleep, _clock),
+            _now,
+        )
+        return sending.send(account_id, actor, request_id)
+
     return queue_app(
         lambda account_id: queue().list_queue(account_id),
         lambda account_id: queue().plan(account_id),
+        send,
     )
 
 
 def _preflight(control: RenderControl) -> Preflight:
-    def permission(project_id: str, video_id: str, account_id: str) -> SendPermission:
-        return send_permission(project_id, video_id, account_id, control)
+    def permission(
+        project_id: str, video_id: str, account_id: str, attempt_id: str | None
+    ) -> SendPermission:
+        return send_permission(project_id, video_id, account_id, control, attempt_id=attempt_id)
 
     files = Files(render_file, video_tool().probe)
     return Preflight(_folder, permission, files, every_publication, JsonPublications(), _now)

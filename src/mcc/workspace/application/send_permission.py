@@ -49,10 +49,17 @@ class SendPermissions:
     now: Callable[[], datetime]
 
     def ask(
-        self, project_id: str, video_id: str, account_id: str, control: RenderControl | None
+        self,
+        project_id: str,
+        video_id: str,
+        account_id: str,
+        control: RenderControl | None,
+        attempt_id: str | None = None,
     ) -> SendPermission:
         """Raises for a bad identifier or an unusable store; anything else unclear is an
-        impediment. Without `control` nothing proves the quality, so it did not pass."""
+        impediment. Without `control` nothing proves the quality, so it did not pass.
+
+        `attempt_id` is the one of whoever is sending: its own attempt does not stop it."""
         require_video_id(video_id)
         require_account_identifier(account_id)
         try:
@@ -89,7 +96,7 @@ class SendPermissions:
             detail = "algo cambió mientras se comprobaba: repite la orden"
             found.append(Blocker(Impediment.STATE_CHANGED, detail))
         found += now.failures
-        found += self._judge(now, project_id, video_id, account_id)
+        found += self._judge(now, project_id, video_id, account_id, attempt_id)
 
         video = now.video
         verified = None
@@ -159,7 +166,12 @@ class SendPermissions:
         )
 
     def _judge(
-        self, reading: _Reading, project_id: str, video_id: str, account_id: str
+        self,
+        reading: _Reading,
+        project_id: str,
+        video_id: str,
+        account_id: str,
+        attempt_id: str | None,
     ) -> list[Blocker]:
         project, history, now = reading.project, reading.history, self.now()
         found = []
@@ -182,6 +194,8 @@ class SendPermissions:
             origin = approvals.legacy_account(project_id)
             try:
                 record = _publication(reading, project_id, origin)
+                if record is not None:
+                    record = approvals.before_attempt(record, attempt_id)
             except (CommandError, ValueError, RecursionError):
                 detail = f"publications/{origin}.json no se puede leer"
                 found.append(Blocker(Impediment.PUBLICATION_UNREADABLE, detail))

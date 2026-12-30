@@ -1,10 +1,10 @@
-"""`mcc queue list` and the plan of `mcc queue tick` (story 5.4, part a).
+"""`mcc queue list` and the plan of `mcc queue tick` (story 5.4).
 
-Neither contacts a network nor writes. Sending arrives with the next parts of the story.
+Neither contacts a network nor writes.
 """
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final
@@ -16,7 +16,9 @@ from mcc.publishing.domain.publication import VIDEO_ID_PATTERN
 from mcc.publishing.domain.queue import (
     DEFAULT_PER_DAY,
     Entry,
+    began_after,
     day_of,
+    in_progress,
     is_due,
     local_time,
     queued,
@@ -35,6 +37,31 @@ from mcc.workspace.api import AccountPublishing, StoredPublications
 
 NOT_THE_RUNNER: Final = "not_the_runner"
 DAILY_LIMIT: Final = "daily_limit_reached"
+IN_PROGRESS: Final = "send_in_progress"
+
+
+@dataclass(frozen=True)
+class Turn:
+    """What a run would do now."""
+
+    account: AccountPublishing
+    facts: dict[str, Any]
+    # The ones with an attempt that has not ended.
+    open: list[Entry]
+    # The due one, or None, and what was found in it.
+    chosen: Entry | None
+    found: Examination | None
+    # The impediments of the account, apart from those of the publication.
+    own: list[dict[str, str]]
+
+    def plan(self) -> dict[str, Any]:
+        if self.chosen is None or self.found is None:
+            return {"ready": False, "publication": None, "impediments": [], "violations": []}
+        plan = self.found.document()
+        plan["impediments"] = [*self.own, *plan["impediments"]]
+        plan["ready"] = self.found.ready and not self.own
+        plan["publication"] = _shown(self.chosen, self.account)
+        return plan
 
 
 @dataclass(frozen=True)
@@ -70,45 +97,71 @@ class Queue:
 
     def plan(self, account_id: str) -> CommandResult:
         """E05-REQ-04.1: what a run would send now, and everything that would stop it."""
+        turn = self.turn(account_id)
+        plan = turn.plan()
+        data: dict[str, Any] = {"changed": False, "account": turn.facts, "plan": plan}
+        if turn.chosen is None:
+            return CommandResult(data=data, text="No hay ninguna publicación vencida.")
+        name = turn.chosen.publication["publication_id"]
+        if plan["ready"]:
+            text = f"Saldría {name}. No se ha enviado nada."
+        else:
+            codes = [i["code"] for i in plan["impediments"]]
+            codes += [v["rule"] for v in plan["violations"]]
+            text = f"No saldría {name}: {', '.join(codes)}."
+        return CommandResult(data=data, text=text)
+
+    def turn(self, account_id: str) -> Turn:
         account, now = self.account(account_id), self.now()
         entries = self._entries(account_id)
         facts = self._facts(account_id, account, entries, now)
         due = [e for e in queued(entries) if is_due(e, now)]
-        data: dict[str, Any] = {"changed": False, "account": facts}
-        if not due:
-            nothing: dict[str, Any] = {
-                "ready": False,
-                "publication": None,
-                "impediments": [],
-                "violations": [],
-            }
-            return CommandResult(
-                data=data | {"plan": nothing}, text="No hay ninguna publicación vencida."
-            )
-        chosen = due[0]
-        found = self._examined(chosen, account_id)
-        plan = found.document()
+        chosen = due[0] if due else None
+        unfinished = in_progress(entries)
         own = []
         if facts["host_role"] != account.runner:
             this = facts["host_role"]
             here = f"es `{this}`" if this else "no declara `MCC_HOST_ROLE`"
             detail = f"publica la máquina `{account.runner}` y esta {here}"
             own.append({"code": NOT_THE_RUNNER, "detail": detail})
+        if unfinished:
+            detail = f"no ha terminado {unfinished[0].publication['publication_id']}"
+            own.append({"code": IN_PROGRESS, "detail": detail})
         if facts["sent_today"] is not None and facts["sent_today"] >= facts["max_per_day"]:
             detail = (
                 f"hoy salieron o pudieron salir {facts['sent_today']} de {facts['max_per_day']}"
             )
             own.append({"code": DAILY_LIMIT, "detail": detail})
-        plan["impediments"] = [*own, *plan["impediments"]]
-        plan["ready"] = found.ready and not own
-        plan["publication"] = _shown(chosen, account)
-        if plan["ready"]:
-            text = f"Saldría {chosen.publication['publication_id']}. No se ha enviado nada."
-        else:
-            codes = [i["code"] for i in plan["impediments"]]
-            codes += [v["rule"] for v in plan["violations"]]
-            text = f"No saldría {chosen.publication['publication_id']}: {', '.join(codes)}."
-        return CommandResult(data=data | {"plan": plan}, text=text)
+        found = None if chosen is None else self._examined(chosen, account_id)
+        return Turn(account, facts, unfinished, chosen, found, own)
+
+    def taken_from(
+        self,
+        account_id: str,
+        project_id: str,
+        publication: Mapping[str, Any],
+        attempt: Mapping[str, Any],
+    ) -> str | None:
+        """What stops that open attempt because of the other sends of the account, if anything.
+
+        Of two attempts at once the first one goes on, so that they do not stop each other.
+        """
+        account, now = self.account(account_id), self.now()
+        others = [
+            e
+            for e in self._entries(account_id)
+            if (e.project_id, e.publication["publication_id"], e.publication["video_id"])
+            != (project_id, publication["publication_id"], publication["video_id"])
+        ]
+        open_ones = in_progress(others)
+        if any(not began_after(e, attempt) for e in open_ones):
+            return IN_PROGRESS
+        if account.timezone is None:
+            return DAILY_LIMIT
+        zone = ZoneInfo(account.timezone)
+        limit = DEFAULT_PER_DAY if account.max_per_day is None else account.max_per_day
+        settled = [e for e in others if e not in open_ones]
+        return DAILY_LIMIT if sent_on(settled, day_of(now, zone), zone) >= limit else None
 
     def _entries(self, account_id: str) -> list[Entry]:
         """One that cannot be read stops the queue: it could be of this account (INV-7)."""

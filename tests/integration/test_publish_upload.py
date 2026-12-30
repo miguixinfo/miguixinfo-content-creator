@@ -13,7 +13,7 @@ from mcc.integrations.api import ProxyInjected, resolve_credential
 from mcc.publishing import wiring
 from mcc.publishing.adapters.outbound.instagram import POLLS, Instagram
 from mcc.publishing.adapters.outbound.render_bytes import read_checked
-from mcc.publishing.application.ports import Post, Target, UploadFailed
+from mcc.publishing.application.ports import Post, Sent, Target, UploadFailed
 from mcc.publishing.application.upload import WAIT_S, Uploading
 from mcc.shared.api import CommandError
 from tests.integration import test_permissions as permissions
@@ -359,6 +359,15 @@ def test_no_attempt_starts_after_half_an_hour() -> None:
             self.calls += 1
             now[0] += 1000
             raise UploadFailed(CommandError("PROVIDER_UNAVAILABLE", "m", "h"), again=True)
+
+        def find_recent(self, target: Target, limit: int) -> list[Sent]:
+            raise AssertionError
+
+        def commit(self, target: Target, handle: str) -> str:
+            raise AssertionError
+
+        def link(self, target: Target, post_id: str) -> str | None:
+            raise AssertionError
 
     now = [0.0]
     publisher = Failing()

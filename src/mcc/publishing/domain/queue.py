@@ -34,6 +34,31 @@ def sending(entries: Sequence[Entry]) -> list[Entry]:
     return sorted(found, key=lambda e: str(e.publication["publication_id"]))
 
 
+def in_progress(entries: Sequence[Entry]) -> list[Entry]:
+    """What is being sent now, or was left halfway: whoever sends waits for it to be closed.
+
+    What is in doubt does not stop the others: it counts in the limit of its day.
+    """
+    return [
+        e
+        for e in sending(entries)
+        if not e.publication["attempts"]
+        or any(a["outcome"] == "pending" for a in e.publication["attempts"])
+    ]
+
+
+def began_after(entry: Entry, attempt: Mapping[str, Any]) -> bool:
+    """Whether every open attempt of the entry is later than that one, and gave no order yet."""
+    found = [a for a in entry.publication["attempts"] if a["outcome"] == "pending"]
+    return bool(found) and all(
+        a["commit_started_at"] is None and _began(a) > _began(attempt) for a in found
+    )
+
+
+def _began(attempt: Mapping[str, Any]) -> tuple[datetime, str]:
+    return datetime.fromisoformat(attempt["started_at"]), attempt["attempt_id"]
+
+
 def scheduled_time(entry: Entry) -> datetime:
     # The model requires it in `scheduled`.
     return datetime.fromisoformat(entry.publication["scheduled_at"])
