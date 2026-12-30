@@ -12,7 +12,7 @@ import stat
 import tempfile
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 from typing import Any, Final
 
@@ -837,3 +837,31 @@ def repository_brain_folder(repository: Path) -> Path:
             details={"path": str(folder)},
         )
     return folder
+
+
+@dataclass(frozen=True)
+class RehearsedManifests(FileManifests):
+    """The store as it is, except that one account is on: only for a rehearsal (E05-REQ-02)."""
+
+    rehearsed: str = ""
+
+    def account(self, account_id: str) -> "ManifestFolder":
+        if account_id != self.rehearsed:
+            return super().account(account_id)
+        return _AccountOn(Path(super().account(account_id).path("")), self.disk)
+
+
+class _AccountOn(ManifestFolder):
+    def load(self, name: str) -> Snapshot | None:
+        snapshot = super().load(name)
+        if snapshot is None or "publishing" not in snapshot.document:
+            return snapshot
+        seen = snapshot.document
+        seen = seen | {"publishing": seen["publishing"] | {"enabled": True}}
+        return replace(snapshot, document=seen)
+
+    def replace(self, name: str, document: Mapping[str, Any], fingerprint: str) -> Written:
+        raise RuntimeError("a rehearsal writes no account")
+
+    def create(self, name: str, document: Mapping[str, Any]) -> Written:
+        raise RuntimeError("a rehearsal writes no account")

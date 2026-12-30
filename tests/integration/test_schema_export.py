@@ -31,6 +31,7 @@ FILES = [
     "quality.schema.json",
     "render.schema.json",
     "script.schema.json",
+    "shadow-entry.schema.json",
     "spend-entry.schema.json",
     "store.schema.json",
     "sync-base.schema.json",

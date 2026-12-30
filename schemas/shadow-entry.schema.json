@@ -1,0 +1,239 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "ShadowImpediment": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "minLength": 1,
+          "title": "Code",
+          "type": "string"
+        },
+        "detail": {
+          "title": "Detail",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "detail"
+      ],
+      "title": "ShadowImpediment",
+      "type": "object"
+    },
+    "ShadowLeftOut": {
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "title": "Source",
+          "type": "string"
+        },
+        "publication_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Publication Id"
+        },
+        "reasons": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Reasons",
+          "type": "array"
+        }
+      },
+      "required": [
+        "source",
+        "publication_id",
+        "reasons"
+      ],
+      "title": "ShadowLeftOut",
+      "type": "object"
+    },
+    "ShadowPublication": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "queue",
+            "reserve"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "project_id": {
+          "minLength": 1,
+          "title": "Project Id",
+          "type": "string"
+        },
+        "publication_id": {
+          "minLength": 1,
+          "title": "Publication Id",
+          "type": "string"
+        },
+        "video_id": {
+          "minLength": 1,
+          "title": "Video Id",
+          "type": "string"
+        },
+        "scheduled_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Scheduled At"
+        },
+        "caption": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Caption"
+        },
+        "sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sha256"
+        }
+      },
+      "required": [
+        "kind",
+        "project_id",
+        "publication_id",
+        "video_id",
+        "scheduled_at",
+        "caption",
+        "sha256"
+      ],
+      "title": "ShadowPublication",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "type": {
+      "const": "decision",
+      "title": "Type",
+      "type": "string"
+    },
+    "account_id": {
+      "minLength": 1,
+      "title": "Account Id",
+      "type": "string"
+    },
+    "day": {
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "title": "Day",
+      "type": "string"
+    },
+    "at": {
+      "title": "At",
+      "type": "string"
+    },
+    "decided_at": {
+      "title": "Decided At",
+      "type": "string"
+    },
+    "late": {
+      "title": "Late",
+      "type": "boolean"
+    },
+    "imported": {
+      "title": "Imported",
+      "type": "boolean"
+    },
+    "problem": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Problem"
+    },
+    "publishes": {
+      "title": "Publishes",
+      "type": "boolean"
+    },
+    "publication": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ShadowPublication"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "impediments": {
+      "items": {
+        "$ref": "#/$defs/ShadowImpediment"
+      },
+      "title": "Impediments",
+      "type": "array"
+    },
+    "ignored": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "title": "Ignored",
+      "type": "array"
+    },
+    "left_out": {
+      "items": {
+        "$ref": "#/$defs/ShadowLeftOut"
+      },
+      "title": "Left Out",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "type",
+    "account_id",
+    "day",
+    "at",
+    "decided_at",
+    "late",
+    "imported",
+    "problem",
+    "publishes",
+    "publication",
+    "impediments",
+    "ignored",
+    "left_out"
+  ],
+  "title": "DecisionModel",
+  "type": "object"
+}

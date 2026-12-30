@@ -88,7 +88,7 @@ Progreso en stderr: `{"type":"progress","stage":"render","pct":42,"request_id":"
 | Material real | `media ingest, probe, telemetry, proxies, analyze, sheets`; `edl validate, render, frames, export` | E07 |
 | Tendencias | `trends collect, list` | E08 |
 | Extensión | `integrations list, validate`; `skills lint` | E01 (lint), E09 |
-| Migración | `migrate legacy, studio, shadow-report, export-registry` | E02 a E05 |
+| Migración | `migrate legacy, studio, shadow-run, shadow-report, export-registry` | E02 a E05 |
 
 ## Almacén (E02)
 
@@ -736,6 +736,23 @@ Errores (historia 5.3, pendientes de confirmar por el arquitecto): `PUBLICATION_
 **Medición (JSONL)**: `publication_id`, `window_day` (2, 7 o 28), `age_days`, `fetched_at`, `views`, `reach`, `likes`,
 `comments`, `shares`, `saves`, `avg_watch_s`, `retention_pct`, `followers`, `missing` (campo y motivo) y `source`
 (de dónde sale; sin ella o sin `fetched_at` la línea no es un hecho, INV-9).
+
+## Ensayo en paralelo (E05)
+
+`mcc migrate shadow-run --from <carpeta> --project --account --at HH:MM` (historia 5.8): repite `migrate legacy` sobre
+ese proyecto y decide como si fuera esa hora de hoy en la zona de la cuenta. No usa la red ni crea intentos.
+`data.changed` y `data.decision`, que es la línea que añade a `projects/<p>/shadow/<yyyymm>-<host_id>.jsonl`. Cumple
+`schemas/shadow-entry.schema.json`:
+
+- `day`, `at` (la hora ensayada), `decided_at` y `late` (el ensayo acabó después de esa hora; aviso `SHADOW_LATE`).
+- `imported` y `problem`: si la importación falla, el día no vale.
+- `publishes`, `publication` (`kind` es `queue` o `reserve`) e `impediments[]` (`code`, `detail`).
+- `ignored[]`: lo que se aparta por ser un ensayo (`quality_not_passed` de un vídeo importado).
+- `left_out[]` (`source`, `publication_id`, `reasons`): lo que la rutina antigua podría publicar y aquí no está en la
+  cola, porque quedó en borrador o no se pudo leer o emparejar.
+
+Si la importación falla, la línea se guarda y la orden sale con su error y el mismo `data`. Errores: `ACCOUNT_ENABLED` (5) con
+la cuenta encendida, `LEGACY_SOURCE_INVALID` (3) también si la carpeta es de otro proyecto o cuenta, `USAGE_ERROR` (2).
 
 ## Sincronización (E06)
 

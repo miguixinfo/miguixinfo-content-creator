@@ -64,7 +64,7 @@ def create_app() -> typer.Typer:
             "media": editing.media_commands(),
             "index": workspace.index_commands(),
             "integrations": integrations.integration_commands(project_root),
-            "migrate": migration.migrate_commands(project_root),
+            "migrate": migration.migrate_commands(project_root, studio.render_control),
             "project": workspace.project_commands(),
             "publish": publishing.publish_commands(studio.render_control),
             "queue": publishing.queue_commands(studio.render_control),
@@ -91,6 +91,7 @@ def _module_documents() -> tuple[SchemaDocument, ...]:
         *voice.contract_documents(),
         *studio.contract_documents(),
         *publishing.contract_documents(),
+        *migration.contract_documents(),
         *editing.contract_documents(),
     )
 
