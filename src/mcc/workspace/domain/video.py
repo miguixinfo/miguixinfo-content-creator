@@ -93,6 +93,7 @@ STATUS_EVENTS: Final[Mapping[VideoStatus, str]] = {
 }
 FACT_ADDED: Final = "video.fact_added"
 HYPOTHESIS_SET: Final = "video.hypothesis_set"
+RESERVE_SET: Final = "video.reserve_set"
 RENDER_REGISTERED: Final = "video.render_registered"
 
 

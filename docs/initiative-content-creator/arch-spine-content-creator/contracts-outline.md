@@ -79,8 +79,8 @@ Progreso en stderr: `{"type":"progress","stage":"render","pct":42,"request_id":"
 | Grupo | Órdenes | Épica |
 |---|---|---|
 | Sistema | `doctor`, `status`, `config show`, `schema export`, `index rebuild` | E01, E02 |
-| Proyecto | `project create, list, show, validate, add-account, authorize [--revoke], set-budget, set-sync, set-cleanup, pause, resume, archive`; `account create, show` | E02, E05 |
-| Vídeo | `video create, list, show, transition, set-hypothesis, add-fact, approve, reject, archive`; `asset resolve` | E02 |
+| Proyecto | `project create, list, show, validate, add-account, authorize [--revoke], set-budget, set-sync, set-cleanup, pause, resume, archive`; `account create, show, set-limits` | E02, E05 |
+| Vídeo | `video create, list, show, transition, set-hypothesis, set-reserve, add-fact, approve, reject, archive`; `asset resolve` | E02 |
 | Cerebro | `brain context, index, compare, grade, new` | E03 |
 | Estudio | `script validate`; `voice take, review`; `video compose, frames, render, trim`; `budget status, approve` | E04 |
 | Publicación | `publish draft, schedule, unschedule, preflight, reconcile`; `queue list, tick`; `metrics collect` | E05 |
@@ -145,6 +145,11 @@ Progreso en stderr: `{"type":"progress","stage":"render","pct":42,"request_id":"
   `from` y `to`. `INVALID_TRANSITION` lleva `details.from`, `to`, `allowed` y, hacia `approved` o `rejected`,
   `command`. `EVIDENCE_MISSING` lleva `details.evidence` (`hypothesis`, `valid_script`, `reviewed_frames`,
   `valid_edl`, `quality_passed`, `quality_failed` o `new_final_render`), `from` y `to`.
+- `video set-reserve <video_id> --project [--off] [--actor] [--dry-run]` (historia 5.5): marca o desmarca `reserve`, con el
+  evento `video.reserve_set`. Repetir da `changed: false`. No autoriza a publicar.
+- `account set-limits <account_id>` (historia 5.5) con `--max-per-day` (0 a 50), `--stale-after-h` (1 a 8760) y
+  `--reserve-after` (`HH:MM`, hasta las 23:30); solo cambia lo que se indica y `none` lo vacía. Devuelve `data.account`. Evento
+  `account.limits_set` en cada proyecto que usa la cuenta. No cambia `publishing.enabled`.
 - `video set-hypothesis <video_id> --learning-id --variable`: solo en `idea` (si no, `INVALID_TRANSITION`); conserva
   `format` y `hook`. `data.changed` y `data.video`; `data.plan.experiment` en el ensayo.
 - `video approve <video_id> --render <render_id> --by owner|standing [--source]`: solo en `review` (si no,
@@ -719,6 +724,10 @@ Errores (historia 5.3, pendientes de confirmar por el arquitecto): `PUBLICATION_
   `publication.unknown`. Una caducada vuelve a `draft` con el evento `publication.expired` y el aviso
   `PUBLICATION_EXPIRED`, o `PUBLICATION_NOT_RETIRED` si no se puede escribir; en la misma ejecución sigue la siguiente.
   Los errores llevan los códigos de los avisos en `error.details.warnings`.
+- Reserva en `queue tick` (historia 5.5): si no hay nada vencido, ya es `reserve_after` y ese día no hay nada enviado,
+  dudoso ni pendiente, sale la reserva más antigua que esté lista. Sin `--execute` se anuncia en `data.plan.reserve`
+  (`project_id`, `video_id` y `not_ready[]`, con `impediments[]`), que es `null` si no hay hueco. Avisos: `RESERVE_USED`,
+  `RESERVE_MISSING`, `RESERVE_NOT_READY`, `RESERVE_UNREADABLE` y `RESERVE_NOT_CLEARED`.
 - `publish reconcile <video_id> --project --account [--execute] [--not-published --source] [--actor]` (historia 5.4):
   `data.changed`, `data.publication` y `data.plan` (`closes_abandoned` y `asks_the_account`, solo sin `--execute`).
   Sigue en duda: `PUBLICATION_UNKNOWN` (9). Otros errores: `SEND_IN_PROGRESS`, `INVALID_TRANSITION`, `NOT_THE_RUNNER` y

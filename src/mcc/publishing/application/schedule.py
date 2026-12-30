@@ -151,7 +151,10 @@ class Scheduling:
 
     def schedule(self, order: Order, at: str, source: str | None) -> CommandResult:
         # Before reading anything: what is refused here is never repeated nor stored.
-        moment = parse_time(at, self.now())
+        return self.schedule_for(order, parse_time(at, self.now()), source)
+
+    def schedule_for(self, order: Order, moment: datetime, source: str | None) -> CommandResult:
+        """The same with a moment that is known to be right, as now for a reserve."""
         if source is not None and (not source.strip() or text_problem(source)):
             raise CommandError(
                 PUBLICATION_INVALID,

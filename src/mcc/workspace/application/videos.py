@@ -47,6 +47,7 @@ from mcc.workspace.domain.video import (
     FACT_ADDED,
     HYPOTHESIS_SET,
     PUBLICATIONS,
+    RESERVE_SET,
     STATUS_EVENTS,
     TRANSITIONS,
     VIDEO_FILE,
@@ -334,6 +335,32 @@ class Videos:
         text = "Hipótesis registrada." if data["changed"] else "No se ha escrito nada."
         return CommandResult(data=data, text=text, warnings=warnings)
 
+    def set_reserve(self, order: Order, video_id: str, reserve: bool) -> CommandResult:
+        """E05-REQ-10.4. It gives no permission: a reserve goes out as any other video."""
+
+        def decide(reading: Reading) -> Change | None:
+            video = reading.video
+            if video["reserve"] is reserve:
+                return None
+            status = video["status"]
+            if status == VideoStatus.ARCHIVED and reserve:
+                raise CommandError(
+                    INVALID_TRANSITION,
+                    "El vídeo está archivado y no puede ser reserva.",
+                    "Elige otro vídeo.",
+                    details={"from": status, "allowed": []},
+                )
+            before, after = ("no", "yes") if reserve else ("yes", "no")
+            return Change(video | {"reserve": reserve}, RESERVE_SET, before, after)
+
+        data, warnings, _ = self.change(order, video_id, decide)
+        if order.dry_run:
+            data["plan"] = {"reserve": reserve}
+        text = "No se ha escrito nada."
+        if data["changed"]:
+            text = "Marcado como reserva." if reserve else "Ya no es reserva."
+        return CommandResult(data=data, text=text, warnings=warnings)
+
     def add_fact(self, order: Order, video_id: str, fact: Fact) -> CommandResult:
         entry = _fact_entry(fact, datetime.now(UTC))
 
@@ -485,6 +512,40 @@ def stored_publications(manifests: Manifests, account_id: str | None) -> StoredP
                 path = folder.path(f"{PUBLICATIONS}/{stem}.json")
                 files.append(StoredPublication(project_id, path, content))
     return StoredPublications(tuple(files), tuple(orphans))
+
+
+@dataclass(frozen=True)
+class ReserveVideos:
+    # (project, video), the oldest first.
+    videos: tuple[tuple[str, str], ...]
+    # How many projects and videos could not be read: they may be a reserve or not.
+    unreadable: int
+
+
+def reserves(manifests: Manifests, account_id: str) -> ReserveVideos:
+    """Every reserve in the projects of the account."""
+    found: list[tuple[str, str]] = []
+    unreadable = 0
+    for project_id in manifests.project_ids():
+        try:
+            project = manifests.project(project_id).read(PROJECT_FILE)
+            if project is None or account_id not in project["accounts"]:
+                continue
+            names = manifests.video_folders(project_id)
+        except CommandError:
+            unreadable += 1
+            continue
+        for name in names:
+            try:
+                _, snapshot = load_video(manifests, project_id, name, project["kind"])
+            except CommandError:
+                unreadable += 1
+                continue
+            video = snapshot.document
+            if video["reserve"] and video["status"] != VideoStatus.ARCHIVED:
+                found.append((project_id, video["id"]))
+    # The identifiers of the videos follow the order in which they were created.
+    return ReserveVideos(tuple(sorted(found, key=lambda each: each[1])), unreadable)
 
 
 def find(

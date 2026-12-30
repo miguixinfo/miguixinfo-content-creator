@@ -870,6 +870,22 @@ posteriores están en
     cuenta apagada, detenida o de otra máquina no se escribe.
   - Si no se puede escribir, como en un proyecto archivado, avisa y sigue con la siguiente.
   - Pierde la hora, la copia del experimento y la confirmación para otra cuenta, igual que con `publish unschedule`.
+- 2026-12-30 — Historia 5.5, entrega (c): la reserva, `video set-reserve` y `account set-limits`. **Pendiente de que lo
+  confirme el arquitecto:**
+  - Una reserva es un vídeo con `reserve: true` y un borrador válido para la cuenta. Pasa las comprobaciones de `publish
+    schedule` y se programa en la misma escritura que abre su intento: así ninguna se queda en la cola para otro día. El
+    historial dice los dos pasos.
+  - Justo antes de abrir el intento se vuelve a mirar si el día sigue vacío (`REVISION_CONFLICT`), y antes de la orden de
+    publicar, que nada más haya salido hoy, aunque `max_per_day` lo permita, y que no se haya acabado el día.
+  - Un intento de reserva por día y cuenta: un fallo que se repite gastaría todas. No se usa en los 15 últimos minutos del
+    día, y `set-limits` no admite una hora de reserva posterior a las 23:30.
+  - Se busca en todos los proyectos que usan la cuenta. Sale la más antigua que esté lista; de las anteriores se avisa.
+  - Sin reserva lista, `queue tick` sale con 0 y un aviso en cada ejecución: no es un fallo de la cola.
+  - Deja de ser reserva cualquier vídeo marcado que salga, también si se programó a mano o lo confirma `publish reconcile`.
+    Si el envío falla con un no claro, sigue marcada, pero su publicación queda en `failed` y no se repite sola.
+  - Una publicación normal fallada ese día no cuenta como enviada: la reserva puede salir.
+  - Las cuentas no tienen historial: `account.limits_set` se anota en cada proyecto que usa la cuenta.
+  - Máximos de `set-limits`: 50 envíos al día y un año de retraso, con un mínimo de 1 hora. Son topes contra errores de escritura, no de Meta.
 
 ## Resultados de spikes
 

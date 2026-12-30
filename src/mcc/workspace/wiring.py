@@ -55,6 +55,7 @@ from mcc.workspace.application.accounts import (
     AccountPublishing,
     Accounts,
     CredentialChange,
+    LimitsOrder,
     publishing_of,
     require_account,
     require_account_identifier,
@@ -84,10 +85,12 @@ from mcc.workspace.application.videos import (
     FramesProof,
     QualityProof,
     RecordedEvidence,
+    ReserveVideos,
     ScriptProof,
     StoredPublications,
     Videos,
     check_videos,
+    reserves,
     stored_publications,
 )
 from mcc.workspace.domain.approval import Approver, HashedRender, VideoApproval
@@ -357,6 +360,10 @@ def _projects() -> Projects:
     return Projects(_workspace(), FileManifests, _new_store, FileLocks, check_videos)
 
 
+def _accounts() -> Accounts:
+    return Accounts(_projects(), note_change)
+
+
 def _project_status() -> ProjectStatus:
     return ProjectStatus(_projects(), FileEventLog, _new_event_id, _now)
 
@@ -562,6 +569,9 @@ def video_commands(proofs: Proofs) -> typer.Typer:
     ) -> CommandResult:
         return _videos().set_hypothesis(order, video_id, learning_id, variable)
 
+    def set_reserve(order: Order, video_id: str, reserve: bool) -> CommandResult:
+        return _videos().set_reserve(order, video_id, reserve)
+
     def approve(
         order: Order, video_id: str, render_id: str, approver: Approver, source: str | None
     ) -> CommandResult:
@@ -574,7 +584,15 @@ def video_commands(proofs: Proofs) -> typer.Typer:
         return _video_index().list_videos(query, cursor)
 
     return video_app(
-        create, show, transition, add_fact, set_hypothesis, approve, reject, list_videos
+        create,
+        show,
+        transition,
+        add_fact,
+        set_hypothesis,
+        set_reserve,
+        approve,
+        reject,
+        list_videos,
     )
 
 
@@ -636,7 +654,7 @@ def writing_host(project_id: str) -> str:
 
 def set_credential_status(account_id: str, status: str, credential_ref: str) -> CredentialChange:
     """Only for what the network says of the credential of the account."""
-    return Accounts(_projects()).set_credential_status(account_id, status, credential_ref)
+    return _accounts().set_credential_status(account_id, status, credential_ref)
 
 
 def account_publications(account_id: str) -> StoredPublications:
@@ -655,6 +673,18 @@ def every_publication() -> StoredPublications:
     """
     manifests, _ = _projects().open_store(writes=False)
     return stored_publications(manifests, None)
+
+
+def reserve_videos(account_id: str) -> ReserveVideos:
+    """Every reserve that the account could use. Read only."""
+    manifests, _ = _projects().open_store(writes=False)
+    return reserves(manifests, account_id)
+
+
+def reserve_used(project_id: str, video_id: str, *, actor: Actor, request_id: str) -> CommandResult:
+    """A video that went out is no longer a reserve (E05-REQ-10.3)."""
+    order = Order(project_id, actor, request_id, dry_run=False)
+    return _videos().set_reserve(order, video_id, False)
 
 
 def video_records(project_id: str) -> VideoRecords:
@@ -679,12 +709,15 @@ def spending_limit(project_id: str, provider: str, unit: str) -> SpendingLimit:
 
 def account_commands() -> typer.Typer:
     def create(new: NewAccount, dry_run: bool) -> CommandResult:
-        return Accounts(_projects()).create(new, dry_run)
+        return _accounts().create(new, dry_run)
 
     def show(account_id: str) -> CommandResult:
-        return Accounts(_projects()).show(account_id)
+        return _accounts().show(account_id)
 
-    return account_app(create, show)
+    def set_limits(order: LimitsOrder, limits: Mapping[str, int | str | None]) -> CommandResult:
+        return _accounts().set_limits(order, limits)
+
+    return account_app(create, show, set_limits)
 
 
 def project_commands() -> typer.Typer:
