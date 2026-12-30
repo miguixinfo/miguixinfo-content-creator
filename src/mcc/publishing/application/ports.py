@@ -1,6 +1,7 @@
 """What sending needs of a network (AD-14)."""
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Protocol
 
 from mcc.shared.api import CommandError
@@ -28,6 +29,15 @@ class Sent:
     post_id: str
     url: str | None
     caption: str = ""
+    at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class Recent:
+    """The last ones of an account, the newest first, and whether it has more."""
+
+    posts: list[Sent]
+    more: bool
 
 
 class UploadFailed(Exception):
@@ -59,7 +69,7 @@ class Publisher(Protocol):
         """
         ...
 
-    def find_recent(self, target: Target, limit: int) -> list[Sent]:
+    def find_recent(self, target: Target, limit: int) -> Recent:
         """The last ones of the account. Raises `UploadFailed` if it cannot be asked."""
         ...
 
@@ -68,6 +78,11 @@ class Publisher(Protocol):
 
         Raises `CommitRejected` only when the network says no, and `CommitUnknown` otherwise.
         """
+        ...
+
+    def was_published(self, target: Target, handle: str) -> bool:
+        """Whether the network says that what was uploaded is public. A no only means
+        that it does not say so. Raises `UploadFailed` if it cannot be asked."""
         ...
 
     def link(self, target: Target, post_id: str) -> str | None:

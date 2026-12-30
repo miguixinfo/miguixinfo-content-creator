@@ -26,6 +26,8 @@ class Operations:
     preflight: Callable[[str, str, str], CommandResult]
     # The last one is `--execute`.
     rehearse: Callable[[str, str, str, bool], CommandResult]
+    # Whether somebody confirms that it did not go out, and where.
+    reconcile: Callable[[Order, bool, str | None], CommandResult]
 
 
 def _order(
@@ -123,6 +125,27 @@ def publish_app(operations: Operations) -> typer.Typer:
         if upload:
             return operations.rehearse(project_id, video_id, account_id, execute)
         return operations.preflight(project_id, video_id, account_id)
+
+    @app.command("reconcile")
+    def reconcile_command(
+        context: typer.Context,
+        video_id: Video,
+        project_id: Project,
+        account_id: Account,
+        execute: Annotated[
+            bool, typer.Option("--execute", help="Mira en la cuenta y escribe el resultado.")
+        ] = False,
+        not_published: Annotated[
+            bool, typer.Option("--not-published", help="Alguien ha comprobado que no salió.")
+        ] = False,
+        source: Annotated[
+            str | None, typer.Option("--source", help="Mensaje en el que lo confirma.")
+        ] = None,
+        actor: By = Actor.AGENT,
+    ) -> CommandResult:
+        """Cierra un envío dudoso mirando si está en la cuenta. Nunca publica."""
+        order = _order(context, project_id, video_id, account_id, actor, not execute)
+        return operations.reconcile(order, not_published, source)
 
     return app
 

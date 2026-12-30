@@ -5,14 +5,14 @@ Neither contacts a network nor writes.
 
 import re
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Final
 from zoneinfo import ZoneInfo
 
 from mcc.publishing.application.draft import Codec
 from mcc.publishing.application.preflight import MISMATCH, Examination
-from mcc.publishing.domain.publication import VIDEO_ID_PATTERN
+from mcc.publishing.domain.publication import VIDEO_ID_PATTERN, dead_closed
 from mcc.publishing.domain.queue import (
     DEFAULT_PER_DAY,
     Entry,
@@ -48,6 +48,8 @@ class Turn:
     facts: dict[str, Any]
     # The ones with an attempt that has not ended.
     open: list[Entry]
+    # The ones left halfway by a process that died.
+    abandoned: list[Entry]
     # The due one, or None, and what was found in it.
     chosen: Entry | None
     found: Examination | None
@@ -78,7 +80,7 @@ class Queue:
 
     def list_queue(self, account_id: str) -> CommandResult:
         account, now = self.account(account_id), self.now()
-        entries = self._entries(account_id)
+        entries = self.entries(account_id)
         waiting = [_shown(e, account) | {"due": is_due(e, now)} for e in queued(entries)]
         unconfirmed = [_shown(e, account) for e in sending(entries)]
         data: dict[str, Any] = {
@@ -98,7 +100,7 @@ class Queue:
     def plan(self, account_id: str) -> CommandResult:
         """E05-REQ-04.1: what a run would send now, and everything that would stop it."""
         turn = self.turn(account_id)
-        plan = turn.plan()
+        plan = turn.plan() | {"abandoned": [_shown(e, turn.account) for e in turn.abandoned]}
         data: dict[str, Any] = {"changed": False, "account": turn.facts, "plan": plan}
         if turn.chosen is None:
             return CommandResult(data=data, text="No hay ninguna publicación vencida.")
@@ -113,7 +115,10 @@ class Queue:
 
     def turn(self, account_id: str) -> Turn:
         account, now = self.account(account_id), self.now()
-        entries = self._entries(account_id)
+        stored = self.entries(account_id)
+        # As they will be once the abandoned attempts are closed, which a run does first.
+        entries = [replace(e, publication=dead_closed(e.publication, now)) for e in stored]
+        abandoned = [e for e, closed in zip(stored, entries, strict=True) if e != closed]
         facts = self._facts(account_id, account, entries, now)
         due = [e for e in queued(entries) if is_due(e, now)]
         chosen = due[0] if due else None
@@ -133,7 +138,7 @@ class Queue:
             )
             own.append({"code": DAILY_LIMIT, "detail": detail})
         found = None if chosen is None else self._examined(chosen, account_id)
-        return Turn(account, facts, unfinished, chosen, found, own)
+        return Turn(account, facts, unfinished, abandoned, chosen, found, own)
 
     def taken_from(
         self,
@@ -148,8 +153,8 @@ class Queue:
         """
         account, now = self.account(account_id), self.now()
         others = [
-            e
-            for e in self._entries(account_id)
+            replace(e, publication=dead_closed(e.publication, now))
+            for e in self.entries(account_id)
             if (e.project_id, e.publication["publication_id"], e.publication["video_id"])
             != (project_id, publication["publication_id"], publication["video_id"])
         ]
@@ -163,7 +168,7 @@ class Queue:
         settled = [e for e in others if e not in open_ones]
         return DAILY_LIMIT if sent_on(settled, day_of(now, zone), zone) >= limit else None
 
-    def _entries(self, account_id: str) -> list[Entry]:
+    def entries(self, account_id: str) -> list[Entry]:
         """One that cannot be read stops the queue: it could be of this account (INV-7)."""
         found = []
         for stored in self.publications().files:

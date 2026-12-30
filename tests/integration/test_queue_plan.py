@@ -154,14 +154,14 @@ def test_nothing_due_is_correct_and_changes_nothing(machine: Machine, video: byt
         ({"status": "measured", "published_at": "2027-01-14T23:30:00+00:00"}, 1),
         (DOUBTFUL, 1),
         ({"status": "publishing", "attempts": []}, 1),
-        # Started before midnight and not ordered yet.
-        ({"status": "publishing", "attempts": [ATTEMPT | EARLY]}, 1),
+        # Abandoned before the order: it did not go out.
+        ({"status": "publishing", "attempts": [ATTEMPT | EARLY]}, 0),
         ({"status": "publishing", "attempts": [ATTEMPT | EARLY | {"outcome": "unknown"}]}, 0),
         ({"status": "failed", "attempts": [ATTEMPT]}, 1),
         ({"status": "failed", "attempts": [ATTEMPT | {"outcome": "rejected"}]}, 0),
         ({"status": "draft"}, 0),
     ],
-    ids=["today", "yesterday", "local day", "doubtful", "undated", "over midnight",
+    ids=["today", "yesterday", "local day", "doubtful", "undated", "abandoned",
          "yesterday in doubt",
          "failed in doubt", "rejected",
          "draft"],
@@ -183,6 +183,21 @@ def test_the_daily_limit_counts_every_project_and_what_is_in_doubt(
     assert "daily_limit_reached" not in codes(tick(machine))
     settings(machine, max_per_day=0)
     assert "daily_limit_reached" in codes(tick(machine))
+
+
+def test_one_that_is_being_sent_over_midnight_counts_today(
+    machine: Machine, video: bytes, surroundings: Callable[[datetime], None]
+) -> None:
+    add(machine, video, "vencida", -12)
+    add(machine, video + b"\0", "anterior", -13)
+    change(machine, "anterior", status="publishing", attempts=[ATTEMPT | EARLY])
+    # 00:05 of the 15th in Madrid; it began at 23:57 and has not been ordered.
+    surroundings(datetime(2027, 1, 14, 23, 5, tzinfo=UTC))
+
+    data = ask(machine, "tick")
+
+    assert data["account"]["sent_today"] == 1
+    assert codes(data["plan"]) == ["send_in_progress", "daily_limit_reached"]
 
 
 def test_the_limit_is_free_again_after_local_midnight(

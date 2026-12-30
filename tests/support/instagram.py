@@ -37,6 +37,10 @@ class FakeInstagram:
     statuses: tuple[str, ...] = ("IN_PROGRESS", "FINISHED")
     # The texts of what the account already has, the newest first.
     captions: list[str] = field(default_factory=list)
+    # When they were posted, all of them; None if it does not say.
+    posted: str | None = None
+    # Whether the account has more than those.
+    more: bool = False
     requests: list[tuple[str, httpx.Request]] = field(default_factory=list)
     calls: Counter[str] = field(default_factory=Counter)
 
@@ -58,7 +62,9 @@ class FakeInstagram:
             number = min(self.calls["status"], len(self.statuses))
             return {"status_code": self.statuses[number - 1], "id": "1"}
         if kind == "recent":
-            return {"data": [_post(str(500 + n), text) for n, text in enumerate(self.captions)]}
+            posts = [_post(str(500 + n), text) for n, text in enumerate(self.captions)]
+            data = [post | {"timestamp": self.posted} for post in posts]
+            return {"data": data} | ({"paging": {"next": "https://x.test/"}} if self.more else {})
         if kind == "publish":
             return {"id": "9001"}
         if kind == "link":

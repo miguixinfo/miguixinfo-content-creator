@@ -17,6 +17,7 @@ from mcc.publishing.application.draft import Drafting, Order
 from mcc.publishing.application.ports import Publisher
 from mcc.publishing.application.preflight import Preflight
 from mcc.publishing.application.queue import Queue
+from mcc.publishing.application.reconcile import Reconciling
 from mcc.publishing.application.schedule import Publications, Scheduling, Unscheduling
 from mcc.publishing.application.send import Sending
 from mcc.publishing.application.upload import Rehearsal, Uploading
@@ -98,7 +99,10 @@ def publish_commands(control: RenderControl) -> typer.Typer:
         )
         return rehearsal.rehearse(project_id, video_id, account_id, execute)
 
-    return publish_app(Operations(draft, schedule, unschedule, preflight, rehearse))
+    def reconcile(order: Order, not_published: bool, source: str | None) -> CommandResult:
+        return _reconciling(control).reconcile(order, not_published, source)
+
+    return publish_app(Operations(draft, schedule, unschedule, preflight, rehearse, reconcile))
 
 
 def _publisher() -> Publisher:
@@ -123,11 +127,7 @@ def queue_commands(control: RenderControl) -> typer.Typer:
     """`control` proves that a render passed its quality control."""
 
     def queue() -> Queue:
-        examine = _preflight(control).examine
-        codec = JsonPublications()
-        return Queue(
-            account_publishing, every_publication, examine, declared_host_role, codec, _now
-        )
+        return _queue(control)
 
     def send(account_id: str, actor: Actor, request_id: str) -> CommandResult:
         sending = Sending(
@@ -141,6 +141,7 @@ def queue_commands(control: RenderControl) -> typer.Typer:
             lambda: new_identifier("att"),
             _content,
             Uploading(_publisher(), _sleep, _clock),
+            _reconciling(control).close_dead,
             _now,
         )
         return sending.send(account_id, actor, request_id)
@@ -149,6 +150,18 @@ def queue_commands(control: RenderControl) -> typer.Typer:
         lambda account_id: queue().list_queue(account_id),
         lambda account_id: queue().plan(account_id),
         send,
+    )
+
+
+def _queue(control: RenderControl) -> Queue:
+    examine = _preflight(control).examine
+    codec = JsonPublications()
+    return Queue(account_publishing, every_publication, examine, declared_host_role, codec, _now)
+
+
+def _reconciling(control: RenderControl) -> Reconciling:
+    return Reconciling(
+        _queue(control), _folder, note_change, JsonPublications(), _publisher(), _now
     )
 
 

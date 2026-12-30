@@ -481,7 +481,7 @@ def test_if_the_account_cannot_be_asked_there_is_no_order(
     assert network.calls["publish"] == 0
 
 
-@pytest.mark.parametrize("minutes", [0, 59, 61])
+@pytest.mark.parametrize("minutes", [0, 59])
 @pytest.mark.parametrize("ordered", [False, True])
 def test_an_open_attempt_stops_every_other_send(
     machine: Machine, video: bytes, network: FakeInstagram, minutes: int, ordered: bool
