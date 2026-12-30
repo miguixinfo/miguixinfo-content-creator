@@ -6,7 +6,7 @@ decision down. It contacts no network and publishes nothing; the account has to 
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, time
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
@@ -54,7 +54,9 @@ class ShadowRun:
 
     def run(self, order: ShadowOrder) -> CommandResult:
         began = self.now()
-        at = self._time(order, self._off(order.account_id), began)
+        clock = routine_time(order.at)
+        zone = account_zone(order.account_id, self._off(order.account_id))
+        at = datetime.combine(began.astimezone(zone).date(), clock, zone)
         line: dict[str, Any] = {
             "schema_version": 1,
             "type": DECISION,
@@ -125,22 +127,23 @@ class ShadowRun:
             )
         return account
 
-    @staticmethod
-    def _time(order: ShadowOrder, account: AccountPublishing, now: datetime) -> datetime:
-        clock = local_clock(order.at)
-        if clock is None:
-            raise CommandError(
-                USAGE_ERROR, "`--at` no es una hora `HH:MM`.", "Escríbela como `20:48`."
-            )
-        if account.timezone is None:
-            raise CommandError(
-                MANIFEST_INVALID,
-                f"La zona horaria de «{order.account_id}» no existe.",
-                "Corrige `timezone` en `account.yaml`.",
-                details={"field": "timezone"},
-            )
-        zone = ZoneInfo(account.timezone)
-        return datetime.combine(now.astimezone(zone).date(), clock, zone)
+
+def routine_time(written: str) -> time:
+    clock = local_clock(written)
+    if clock is None:
+        raise CommandError(USAGE_ERROR, "`--at` no es una hora `HH:MM`.", "Escríbela como `20:48`.")
+    return clock
+
+
+def account_zone(account_id: str, account: AccountPublishing) -> ZoneInfo:
+    if account.timezone is None:
+        raise CommandError(
+            MANIFEST_INVALID,
+            f"La zona horaria de «{account_id}» no existe.",
+            "Corrige `timezone` en `account.yaml`.",
+            details={"field": "timezone"},
+        )
+    return ZoneInfo(account.timezone)
 
 
 def _left_out(brought: Mapping[str, Any]) -> list[dict[str, Any]]:

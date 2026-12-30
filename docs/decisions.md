@@ -897,6 +897,15 @@ posteriores están en
     el test de arquitectura que lista quién puede usarlo lo recoge.
   - **Tarde:** un ensayo que acaba después de su hora se guarda con `late: true`; la rutina ya habría publicado y el día no
     sirve para comparar.
+- 2026-12-30 — Historia 5.8 (b): `migrate shadow-report`. Por confirmar por el arquitecto: `DIFFERENCE_NOT_FOUND` y que las
+  explicaciones vayan en `shadow/` con las decisiones. Decidido por la PO:
+  - **Lo publicado** sale del registro antiguo y el texto, del archivo que nombra su cola, no de lo que `mcc` importó.
+  - **Emparejar:** el mismo archivo es el mismo vídeo; el resto, por orden de hora.
+  - **Horas de la rutina:** se dicen en la orden; si falta el ensayo de una, el día está incompleto. De varios ensayos de
+    la misma hora vale el último bueno. Un vídeo que saldría a dos horas cuenta la primera; si entre medias ya lo publicó
+    la rutina, es una diferencia (`repeated`): `mcc` no lo reconoció. Un ensayo a una hora que no es de la rutina deja
+    ese día incompleto sin remedio: hay que cuidar el `--at` de la tarea programada.
+  - **`left_out`** solo se enseña: puede ser de otro día.
 
 ## Resultados de spikes
 
