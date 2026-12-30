@@ -24,8 +24,8 @@ class Operations:
     schedule: Callable[[Order, str, str | None], CommandResult]
     unschedule: Callable[[Order], CommandResult]
     preflight: Callable[[str, str, str], CommandResult]
-    # The last one is `--execute`.
-    rehearse: Callable[[str, str, str, bool], CommandResult]
+    # A dry run is the lack of `--execute`.
+    rehearse: Callable[[Order], CommandResult]
     # Whether somebody confirms that it did not go out, and where.
     reconcile: Callable[[Order, bool, str | None], CommandResult]
 
@@ -107,6 +107,7 @@ def publish_app(operations: Operations) -> typer.Typer:
 
     @app.command("preflight")
     def preflight_command(
+        context: typer.Context,
         video_id: Video,
         project_id: Project,
         account_id: Account,
@@ -116,6 +117,7 @@ def publish_app(operations: Operations) -> typer.Typer:
         execute: Annotated[
             bool, typer.Option("--execute", help="Con `--upload`: sube el archivo de verdad.")
         ] = False,
+        actor: By = Actor.AGENT,
     ) -> CommandResult:
         """Enseña todo lo que impediría enviar. Solo usa la red con `--upload --execute`."""
         if execute and not upload:
@@ -123,7 +125,8 @@ def publish_app(operations: Operations) -> typer.Typer:
                 USAGE_ERROR, "`--execute` solo vale con `--upload`.", "Añade `--upload`."
             )
         if upload:
-            return operations.rehearse(project_id, video_id, account_id, execute)
+            order = _order(context, project_id, video_id, account_id, actor, not execute)
+            return operations.rehearse(order)
         return operations.preflight(project_id, video_id, account_id)
 
     @app.command("reconcile")

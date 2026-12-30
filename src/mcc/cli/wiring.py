@@ -53,6 +53,7 @@ def create_app() -> typer.Typer:
         lambda directory: export_contracts(directory, _module_documents()),
         _doctor,
         integrations.integration_diagnosis(project_root),
+        publishing.account_diagnosis,
         lint,
         {
             "account": workspace.account_commands(),

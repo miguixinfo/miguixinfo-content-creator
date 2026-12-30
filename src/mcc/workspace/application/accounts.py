@@ -12,8 +12,10 @@ from mcc.shared.api import (
     INVALID_IDENTIFIER,
     INVALID_TIMEZONE,
     MANIFEST_INVALID,
+    REVISION_CONFLICT,
     CommandError,
     CommandResult,
+    WarningInfo,
     shown,
 )
 from mcc.workspace.application.projects import Manifests, Projects, sync_warnings
@@ -30,6 +32,13 @@ from mcc.workspace.domain.project import STORE_FILE, is_project_id
 
 # Names that mean whatever the machine that reads them is set to, or nothing.
 _NOT_ZONES = frozenset({"localtime", "Factory"})
+
+
+@dataclass(frozen=True)
+class CredentialChange:
+    changed: bool
+    previous: str
+    warnings: tuple[WarningInfo, ...]
 
 
 @dataclass(frozen=True)
@@ -90,6 +99,33 @@ class Accounts:
             data={"account": account, "path": folder}, text="\n".join([*lines, f"path: {folder}"])
         )
 
+    def set_credential_status(
+        self, account_id: str, status: str, credential_ref: str
+    ) -> CredentialChange:
+        """E05-REQ-12.1 and 12.5, only while the account has that credential.
+
+        It never touches `publishing.enabled`.
+        """
+        require_account_identifier(account_id)
+        manifests, settings = self.projects.open_store(writes=True)
+        folder = manifests.account(account_id)
+        with self.projects.lock(settings, folder.path(ACCOUNT_FILE)):
+            require_account(manifests, account_id)
+            found = folder.load(ACCOUNT_FILE)
+            assert found is not None  # it was just required, under the lock
+            if found.document["credential_ref"] != credential_ref:
+                raise CommandError(
+                    REVISION_CONFLICT,
+                    f"«{account_id}» ya usa otra credencial.",
+                    "Repite la orden con la nueva.",
+                )
+            previous = found.document["credential_status"]
+            if previous == status:
+                return CredentialChange(False, previous, ())
+            document = found.document | {"credential_status": status}
+            written = folder.replace(ACCOUNT_FILE, document, found.fingerprint)
+        return CredentialChange(True, previous, sync_warnings(written))
+
 
 @dataclass(frozen=True)
 class AccountPublishing:
@@ -102,9 +138,12 @@ class AccountPublishing:
     max_per_day: int | None
     # None if it does not exist.
     timezone: str | None
+    platform: str
     # Its name on the network, and that of its credential.
     handle: str
     credential_ref: str
+    # What the network last said of it: `valid`, `invalid` or `unknown`.
+    credential_status: str
 
 
 def publishing_of(account: dict[str, Any]) -> AccountPublishing:
@@ -114,8 +153,10 @@ def publishing_of(account: dict[str, Any]) -> AccountPublishing:
         settings["runner"],
         settings["max_per_day"],
         zone if is_timezone(zone) else None,
+        account["platform"],
         account["handle"],
         account["credential_ref"],
+        account["credential_status"],
     )
 
 

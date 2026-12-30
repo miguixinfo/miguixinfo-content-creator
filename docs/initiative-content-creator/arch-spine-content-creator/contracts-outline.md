@@ -1009,6 +1009,13 @@ con `HOST_UNREACHABLE` (7), con el mismo `data` y con `details.blocked[]`, `deta
 `details.not_probed[]`. Un `id` sin carpeta es `INTEGRATION_NOT_FOUND` (4) y una declaración
 que no se puede usar, `INTEGRATION_INVALID` (3), con `details.path` y `details.reason`.
 
+`mcc doctor --online --account <id> [--execute]` (historia 5.5) devuelve `data` con `changed`, `account_id`,
+`credential_ref`, `credential_status` (el de `account.yaml`), `enabled` y `plan`. Sin `--execute` no usa la red ni
+escribe, y `plan.reads` dice qué leería. Con él hace una sola lectura desde la máquina ejecutora: si la red acepta la
+credencial guarda `valid`; si la rechaza, `invalid`. Nunca cambia `publishing.enabled`. Errores: `NOT_THE_RUNNER` (5),
+`CREDENTIAL_MISSING` y `PUBLICATION_INVALID` (3, otra red), `ACCOUNT_NOT_FOUND` (4), `REVISION_CONFLICT` (5, la cuenta
+cambió de credencial), y `AUTH_REJECTED` y `PROVIDER_UNAVAILABLE` (8).
+
 Historia 9.4, primera parte (pendiente del arquitecto). `mcc integrations generate <id> --project <p> --capability <c>
 --model <m> --prompt-file <f> [--param clave=valor]… [--max-cost <n>]` solo planea.
 `data` lleva `changed: false`, `integration`, `capability`, `model`, `request_sha256` y `plan`: `estimated` (o `null`),

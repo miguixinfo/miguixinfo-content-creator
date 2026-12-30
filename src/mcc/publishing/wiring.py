@@ -13,6 +13,7 @@ from mcc.publishing.adapters.outbound.instagram import Instagram
 from mcc.publishing.adapters.outbound.render_bytes import read_checked
 from mcc.publishing.application.adopt import Adopting
 from mcc.publishing.application.checks import Files, measured
+from mcc.publishing.application.credential import Credentials
 from mcc.publishing.application.draft import Drafting, Order
 from mcc.publishing.application.ports import Publisher
 from mcc.publishing.application.preflight import Preflight
@@ -46,6 +47,7 @@ from mcc.workspace.api import (
     render_file,
     require_account_identifier,
     send_permission,
+    set_credential_status,
     writing_host,
 )
 
@@ -89,15 +91,16 @@ def publish_commands(control: RenderControl) -> typer.Typer:
     def preflight(project_id: str, video_id: str, account_id: str) -> CommandResult:
         return _preflight(control).preflight(project_id, video_id, account_id)
 
-    def rehearse(project_id: str, video_id: str, account_id: str, execute: bool) -> CommandResult:
+    def rehearse(order: Order) -> CommandResult:
         rehearsal = Rehearsal(
             _preflight(control),
             account_publishing,
             declared_host_role,
             _content,
             Uploading(_publisher(), _sleep, _clock),
+            _credentials().rejected,
         )
-        return rehearsal.rehearse(project_id, video_id, account_id, execute)
+        return rehearsal.rehearse(order)
 
     def reconcile(order: Order, not_published: bool, source: str | None) -> CommandResult:
         return _reconciling(control).reconcile(order, not_published, source)
@@ -142,6 +145,7 @@ def queue_commands(control: RenderControl) -> typer.Typer:
             _content,
             Uploading(_publisher(), _sleep, _clock),
             _reconciling(control).close_dead,
+            _credentials().rejected,
             _now,
         )
         return sending.send(account_id, actor, request_id)
@@ -161,8 +165,25 @@ def _queue(control: RenderControl) -> Queue:
 
 def _reconciling(control: RenderControl) -> Reconciling:
     return Reconciling(
-        _queue(control), _folder, note_change, JsonPublications(), _publisher(), _now
+        _queue(control),
+        _folder,
+        note_change,
+        JsonPublications(),
+        _publisher(),
+        _credentials().rejected,
+        _now,
     )
+
+
+def _credentials() -> Credentials:
+    return Credentials(
+        account_publishing, set_credential_status, note_change, declared_host_role, _publisher()
+    )
+
+
+def account_diagnosis(account_id: str, execute: bool) -> CommandResult:
+    """`mcc doctor --online --account <id> [--execute]`."""
+    return _credentials().diagnose(account_id, execute)
 
 
 def _preflight(control: RenderControl) -> Preflight:

@@ -54,6 +54,7 @@ from mcc.workspace.adapters.outbound.renders import FileRenders
 from mcc.workspace.application.accounts import (
     AccountPublishing,
     Accounts,
+    CredentialChange,
     publishing_of,
     require_account,
     require_account_identifier,
@@ -631,6 +632,11 @@ def writing_host(project_id: str) -> str:
     """The identity of this machine in what it writes in that project."""
     _, settings = _projects().open_project(project_id, writes=True)
     return _value(settings[HOST_ID])
+
+
+def set_credential_status(account_id: str, status: str, credential_ref: str) -> CredentialChange:
+    """Only for what the network says of the credential of the account."""
+    return Accounts(_projects()).set_credential_status(account_id, status, credential_ref)
 
 
 def account_publications(account_id: str) -> StoredPublications:

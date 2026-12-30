@@ -58,10 +58,21 @@ class CommitRejected(Exception):
 
 
 class CommitUnknown(Exception):
-    """Nobody knows whether it was made public. Its text can be stored."""
+    """Nobody knows whether it was made public. Its text can be stored.
+
+    `error` is what the answer would mean in any other request, if there was one.
+    """
+
+    def __init__(self, said: str, error: CommandError | None = None) -> None:
+        super().__init__(said)
+        self.error = error
 
 
 class Publisher(Protocol):
+    def check(self, target: Target) -> None:
+        """One read that proves that the credential reaches the account. Raises `UploadFailed`."""
+        ...
+
     def prepare(self, target: Target, post: Post, content: bytes) -> str:
         """Uploads without making it public, once, and gives the handle to publish it with.
 

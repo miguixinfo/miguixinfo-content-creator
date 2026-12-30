@@ -50,6 +50,8 @@ POLLING_S: Final = 300.0
 APP_BLOCKED: Final = 5258005
 # Error codes of Meta, from its public documentation, not all of them seen here.
 _TOKEN_REJECTED: Final = (102, 190)
+# Failures of Meta itself, and the limit of posts: a 403 with them does not blame the credential.
+_NOT_OF_THE_CREDENTIAL: Final = (1, 2, 9)
 _NO_SUCH_OBJECT: Final = 100
 _LIMITED: Final = (4, 17, 32, 341, 368, 613)
 # What says for sure that the order to publish was not obeyed: a bad parameter, a rejected
@@ -83,6 +85,9 @@ class Instagram:
         self._upload = f"{upload}/ig-api-upload/{VERSION}"
         # The identifier of each account, so that one run asks for it once.
         self._users: dict[Target, str] = {}
+
+    def check(self, target: Target) -> None:
+        self._find_user(target, self._credential(target.credential_ref))
 
     def prepare(self, target: Target, post: Post, content: bytes) -> str:
         credential = self._credential(target.credential_ref)
@@ -124,7 +129,8 @@ class Instagram:
             if _said_no(answer):
                 raise CommitRejected(failure.error) from None
             said = f"Instagram ha respondido {answer.status} a la orden de publicar"
-            raise CommitUnknown(f"{said}, y no aclara si la ha cumplido.") from None
+            said = f"{said}, y no aclara si la ha cumplido."
+            raise CommitUnknown(said, failure.error) from None
         return post_id
 
     def was_published(self, target: Target, handle: str) -> bool:
@@ -367,14 +373,20 @@ def _accepted(answer: _Answer, *, again: bool) -> dict[str, Any]:
             "Miguel tiene que renovarla; no repitas con la misma.",
             details,
         )
-    if answer.status == 403 or code == 10 or (code is not None and 200 <= code <= 299):
+    forbidden = code == 10 or (code is not None and 200 <= code <= 299)
+    if answer.status == 403 and code is not None and code not in _NOT_OF_THE_CREDENTIAL:
+        # Without an error of Meta it may be somebody in between.
+        forbidden = error.get("is_transient") is not True
+    if forbidden:
         raise _rejected(
             f"{said} La credencial no tiene permiso para esto.",
             "Miguel tiene que revisar los permisos de la clave y la cuenta en el panel de Meta.",
             details,
         )
     passing = answer.status >= 500 or error.get("is_transient") is True
-    raise UploadFailed(_unavailable(said, details), again=again or passing)
+    # A 403 is never insisted on, whatever it says: Meta blocks who does (E05-REQ-08.1).
+    repeat = (again or passing) and answer.status != 403
+    raise UploadFailed(_unavailable(said, details), again=repeat)
 
 
 def _rejected(message: str, hint: str, details: dict[str, Any]) -> UploadFailed:

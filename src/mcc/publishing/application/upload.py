@@ -4,6 +4,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Final
 
+from mcc.publishing.application.credential import Rejected, Use, target_of
+from mcc.publishing.application.draft import Order
 from mcc.publishing.application.ports import Post, Publisher, Target, UploadFailed, post_of
 from mcc.publishing.application.preflight import (
     EXPIRED,
@@ -57,7 +59,8 @@ class Uploading:
 
 @dataclass(frozen=True)
 class Rehearsal:
-    """`mcc publish preflight --upload`: the first phase alone. It writes nothing."""
+    """`mcc publish preflight --upload`: the first phase alone. It writes nothing, unless
+    the network rejects the credential: then the account stops."""
 
     checks: Preflight
     account: Callable[[str], AccountPublishing]
@@ -66,10 +69,12 @@ class Rehearsal:
     # The bytes of a render, only if they are those of the hash: (project, video, render, sha256).
     content: Callable[[str, str, str, str], bytes]
     uploading: Uploading
+    # Stops the account if the network rejected its credential.
+    rejected: Rejected
 
-    def rehearse(
-        self, project_id: str, video_id: str, account_id: str, execute: bool
-    ) -> CommandResult:
+    def rehearse(self, order: Order) -> CommandResult:
+        """`order.dry_run` is the lack of `--execute`."""
+        project_id, video_id, account_id = order.project_id, order.video_id, order.account_id
         found = self._allowed(project_id, video_id, account_id)
         publication = found.publication
         assert publication is not None  # a missing one is an impediment
@@ -83,7 +88,7 @@ class Rehearsal:
             },
             "upload": None,
         }
-        if not execute:
+        if order.dry_run:
             text = "Se subiría sin publicarla. Repite con `--execute`."
             return CommandResult(data=data, text=text)
         if role != account.runner:
@@ -101,10 +106,14 @@ class Rehearsal:
         def still_allowed() -> None:
             self._allowed(project_id, video_id, account_id)
 
-        target = Target(account.handle, account.credential_ref)
-        handle, attempts = self.uploading.upload(
-            target, post_of(publication), content, still_allowed
-        )
+        target = target_of(account)
+        try:
+            handle, attempts = self.uploading.upload(
+                target, post_of(publication), content, still_allowed
+            )
+        except CommandError as error:
+            use = Use(target, account_id, project_id, order.actor, order.request_id)
+            raise self.rejected(error, use) from None
         data["upload"] = {"remote_handle": handle, "attempts": attempts}
         return CommandResult(
             data=data, text="La red ha aceptado el archivo. No se ha publicado.", executed=True

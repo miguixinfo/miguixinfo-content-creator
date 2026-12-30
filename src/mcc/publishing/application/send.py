@@ -10,6 +10,13 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Final
 
+from mcc.publishing.application.credential import (
+    Rejected,
+    Use,
+    stopped,
+    target_of,
+    with_warnings,
+)
 from mcc.publishing.application.draft import Codec
 from mcc.publishing.application.ports import (
     CommitRejected,
@@ -24,6 +31,7 @@ from mcc.publishing.application.reconcile import Closed, comparable
 from mcc.publishing.application.upload import Uploading
 from mcc.publishing.domain.publication import FAILED, PUBLISHED, SENDING, UNKNOWN, Status
 from mcc.shared.api import (
+    AUTH_REJECTED,
     AUTHORIZATION_REQUIRED,
     CONTENT_ROOT_NOT_WRITABLE,
     INVALID_TRANSITION,
@@ -112,11 +120,21 @@ class Sending:
     uploading: Uploading
     # Closes what a process that died left open in the account.
     close: Callable[[str, Actor, str], Closed]
+    # Stops the account if the network rejected its credential.
+    rejected: Rejected
     now: Callable[[], datetime]
 
     def send(self, account_id: str, actor: Actor, request_id: str) -> CommandResult:
         self._require_this_machine(account_id)
         closed = self.close(account_id, actor, request_id)
+        if (stop := stopped(account_id, self.queue.account(account_id))) is not None:
+            closing = {"changed": bool(closed.publications), "closed": closed.publications}
+            raise with_warnings(
+                CommandError(
+                    stop.code, stop.message, stop.hint, details=stop.details, data=closing
+                ),
+                closed.warnings,
+            )
         turn = self.queue.turn(account_id)
         data: dict[str, Any] = {
             "changed": bool(closed.publications),
@@ -157,7 +175,8 @@ class Sending:
             attempt.warnings += closed.warnings
             return self._sent(attempt, turn, content, data)
         except CommandError as error:
-            raise self._told(error, attempt, data) from None
+            use = self._use(attempt, turn)
+            raise self._told(self.rejected(error, use), attempt, data) from None
 
     def _require_this_machine(self, account_id: str) -> None:
         """Before reading anything else of the store (E05-REQ-04.5 and 04.6)."""
@@ -229,7 +248,7 @@ class Sending:
     def _sent(
         self, attempt: _Attempt, turn: Turn, content: bytes, data: dict[str, Any]
     ) -> CommandResult:
-        target = Target(turn.account.handle, turn.account.credential_ref)
+        target = target_of(turn.account)
         try:
             handle = self._prepared(attempt, target, content)
         except _Abandoned:
@@ -250,7 +269,17 @@ class Sending:
             raise rejection.error from None
         except CommitUnknown as doubt:
             self._doubt(attempt, str(doubt))
-            raise _unknown(str(doubt)) from None
+            unknown = _unknown(str(doubt))
+            if doubt.error is None or doubt.error.code != AUTH_REJECTED:
+                raise unknown from None
+            # Whether it went out is one thing, and that the credential no longer works another.
+            stop = self.rejected(doubt.error, self._use(attempt, turn))
+            raise CommandError(
+                unknown.code,
+                f"{unknown.message} {stop.message}",
+                f"{unknown.hint} {stop.hint}",
+                details=stop.details,
+            ) from None
         self._published(attempt, post_id)
         self._link(attempt, self.uploading.publisher.link(target, post_id))
         return CommandResult(
@@ -259,6 +288,10 @@ class Sending:
             warnings=tuple(attempt.warnings),
             executed=True,
         )
+
+    def _use(self, attempt: _Attempt, turn: Turn) -> Use:
+        ids = (attempt.account_id, attempt.project_id, attempt.actor, attempt.request_id)
+        return Use(target_of(turn.account), *ids)
 
     def _prepared(self, attempt: _Attempt, target: Target, content: bytes) -> str:
         """Everything until the order to publish, which only follows if this returns."""

@@ -5,7 +5,11 @@ bytes that were verified, through a descriptor already open and verified or a ve
 copy, and never by opening the returned `path` again.
 """
 
-from mcc.workspace.application.accounts import AccountPublishing, require_account_identifier
+from mcc.workspace.application.accounts import (
+    AccountPublishing,
+    CredentialChange,
+    require_account_identifier,
+)
 from mcc.workspace.application.approvals import NewRender
 from mcc.workspace.application.documents import TextStore
 from mcc.workspace.application.measurements import MeasuredVideo, MetricsFile, ProjectVideos
@@ -84,6 +88,7 @@ from mcc.workspace.wiring import (
     repository_brain,
     scratch_folder,
     send_permission,
+    set_credential_status,
     shared_folder,
     spending_limit,
     state_folder,
@@ -107,6 +112,7 @@ __all__ = [
     "AccountPublishing",
     "ApprovalRefusal",
     "Blocker",
+    "CredentialChange",
     "DuplicateKey",
     "FootageSite",
     "HashedRender",
@@ -180,6 +186,7 @@ __all__ = [
     "require_account_identifier",
     "scratch_folder",
     "send_permission",
+    "set_credential_status",
     "shared_folder",
     "spending_limit",
     "state_folder",

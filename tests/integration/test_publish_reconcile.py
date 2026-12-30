@@ -166,12 +166,13 @@ def test_if_the_account_cannot_be_asked_nothing_changes(
     machine: Machine, doubtful: str, network: FakeInstagram, extra: tuple[str, ...]
 ) -> None:
     network.faults["recent"] = lambda n: error(401, 190)
-    before = tree(machine.store)
+    before = tree(machine.store / "projects" / "uno" / "videos")
 
     document = refused(machine, 8, "AUTH_REJECTED", *order(doubtful, "--execute", *extra))
 
     assert "secreto" not in json.dumps(document)
-    assert tree(machine.store) == before
+    # Only the account changes: it stops (story 5.5).
+    assert tree(machine.store / "projects" / "uno" / "videos") == before
 
 
 def test_it_belongs_to_the_machine_that_publishes_also_with_the_account_off(
