@@ -141,27 +141,18 @@ class ImportLegacy:
         for name in (legacy.DAILY, legacy.CARDS):
             if not source.is_dir(name):
                 raise _invalid_source(name, "missing_folder")
-        routine = _routine(source)
-        if only not in (None, (routine.project_id, routine.account_id)):
-            raise CommandError(
-                LEGACY_SOURCE_INVALID,
-                f"Esa carpeta es de «{routine.project_id}» y de la cuenta «{routine.account_id}».",
-                "Indica el proyecto y la cuenta de la carpeta.",
-                details={
-                    "reason": OF_ANOTHER,
-                    "project_id": routine.project_id,
-                    "account_id": routine.account_id,
-                },
-            )
+        routine = routine_of(source, only)
         excluded: list[dict[str, Any]] = []
         account = (routine.handle, routine.account_id)
         queue = [
             replace(e, foreign=legacy.of_another_account(raw, *account))
-            for _, raw, e in _register(source, legacy.QUEUE, legacy.queue_entry, excluded)
+            for _, raw, e in register_of(source, legacy.QUEUE, legacy.queue_entry, excluded)
         ]
         published = [
             replace(p, number=number, foreign=legacy.of_another_account(raw, *account))
-            for number, raw, p in _register(source, legacy.PUBLISHED, legacy.publication, excluded)
+            for number, raw, p in register_of(
+                source, legacy.PUBLISHED, legacy.publication, excluded
+            )
         ]
         register_missing = source.data(legacy.PUBLISHED) is None
         card_names = source.names(legacy.CARDS, ".json")
@@ -787,7 +778,24 @@ def _routine(source: LegacySource) -> legacy.Routine:
         raise _invalid_source(legacy.ROUTINE, error.reason) from error
 
 
-def _register[T](
+def routine_of(source: LegacySource, only: tuple[str, str] | None) -> legacy.Routine:
+    """The routine of the folder, which has to be of that project and account, if given."""
+    routine = _routine(source)
+    if only not in (None, (routine.project_id, routine.account_id)):
+        raise CommandError(
+            LEGACY_SOURCE_INVALID,
+            f"Esa carpeta es de «{routine.project_id}» y de la cuenta «{routine.account_id}».",
+            "Indica el proyecto y la cuenta de la carpeta.",
+            details={
+                "reason": OF_ANOTHER,
+                "project_id": routine.project_id,
+                "account_id": routine.account_id,
+            },
+        )
+    return routine
+
+
+def register_of[T](
     source: LegacySource,
     name: str,
     parse: Callable[[object], T],

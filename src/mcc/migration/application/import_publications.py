@@ -173,7 +173,7 @@ class ImportPublications:
         entry, conflict = queue.pending_entry(entries)
         caption, scheduled = None, None
         if entry is not None and conflict is None:
-            caption, problem = _text(source, entry.text)
+            caption, problem = text_of(source, entry.text)
             reasons += [problem] if problem else []
             moment = queue.instant(entry.when)
             scheduled = None if moment is None else moment.isoformat()
@@ -210,7 +210,7 @@ class ImportPublications:
         reasons: list[str] = [conflict] if conflict else []
         texts = (entry.text,) if entry is not None else queue.text_files(video.stem)
         for written in texts:
-            caption, problem = _text(source, written)
+            caption, problem = text_of(source, written)
             if problem != "missing_text":
                 break
         reasons += [problem] if problem else []
@@ -268,7 +268,7 @@ def _render_of(video: Video, sha256: str | None) -> str | None:
     return next((render for render, found in reversed(renders) if found == sha256), None)
 
 
-def _text(source: LegacySource, path: str | None) -> tuple[str | None, str | None]:
+def text_of(source: LegacySource, path: str | None) -> tuple[str | None, str | None]:
     """The text of a publication, or why it cannot be taken. It is never repeated."""
     if path is None:
         return None, "missing_text"

@@ -754,6 +754,23 @@ ese proyecto y decide como si fuera esa hora de hoy en la zona de la cuenta. No 
 Si la importación falla, la línea se guarda y la orden sale con su error y el mismo `data`. Errores: `ACCOUNT_ENABLED` (5) con
 la cuenta encendida, `LEGACY_SOURCE_INVALID` (3) también si la carpeta es de otro proyecto o cuenta, `USAGE_ERROR` (2).
 
+`mcc migrate shadow-report --from --project --account --at HH:MM [--at …] [--since] [--explain <id> --reason [--actor]]`
+(historia 5.8): compara cada día, del primer ensayo (o `--since`) a ayer, con `publicados-instagram.json`. `--at` lleva todas
+las horas de la rutina. `data.changed`, `data.clean_days` (los últimos seguidos en `clean` o `explained`) y `data.days[]`:
+
+- `day`, `status` (`clean`, `explained`, `different` o `incomplete`), `mcc[]` y `legacy[]` (`reference`, `sha256`, `text`,
+  `at`), `impediments[]` y `left_out[]`.
+- `differences[]`: `id`, `kind` (`only_mcc`, `only_legacy`, `video`, `text`, `time`, a más de 15 minutos, o `repeated`, si `mcc`
+  volvería a enviar lo ya publicado), los dos lados y `explanation`. El `id` sale de los dos lados: si uno cambia, la explicación deja de valer.
+- `problems[]`, que dejan el día en `incomplete`: `rehearsal_missing:<hora>`, `rehearsal_late:<hora>`,
+  `rehearsal_<código>:<hora>` (la importación falló), `rehearsal_undeclared:<hora>` (un ensayo a una hora que no se ha
+  dicho), `legacy_unconfirmed`, `legacy_time_unknown`, `legacy_register_contradicted` (la cola antigua lo da por publicado y
+  el registro no: desde el día en que tocaba y 7 más, porque no se sabe cuándo salió) y `legacy_register_unreadable` (una línea sin fecha: los días entre sus vecinas).
+
+Con `--explain` añade a `shadow/` una línea de `type` `explanation` (motivo, autor y fecha). Errores: `DIFFERENCE_NOT_FOUND`
+(4), `MANIFEST_INVALID` (3) con una línea ilegible en `shadow/`, `LEGACY_SOURCE_INVALID` (3). Avisos `SHADOW_FILE_IGNORED` y
+`LEGACY_REGISTER_UNREADABLE`.
+
 ## Sincronización (E06)
 
 ```python

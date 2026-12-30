@@ -19,6 +19,8 @@ from mcc.migration.adapters.outbound.store import (
 from mcc.migration.application.import_legacy import ImportLegacy
 from mcc.migration.application.import_studio import ImportStudio
 from mcc.migration.application.shadow import ShadowOrder, ShadowRun
+from mcc.migration.application.shadow_report import ReportOrder, ShadowReport
+from mcc.migration.application.source import LegacySource
 from mcc.migration.domain.legacy import TIMEZONE
 from mcc.publishing.api import shadow_decision
 from mcc.shared.api import CommandResult, SchemaDocument
@@ -72,7 +74,13 @@ def migrate_commands(repository: Callable[[], Path], control: RenderControl) -> 
         )
         return rehearsal.run(order)
 
-    return migrate_app(import_legacy, import_studio, shadow_run)
+    def shadow_report(order: ReportOrder) -> CommandResult:
+        def open_source(folder: str) -> LegacySource:
+            return LegacyFolder(folder, WorkspaceStore().write_roots()[0])
+
+        return ShadowReport(account_publishing, open_source, ShadowLines(), _now).run(order)
+
+    return migrate_app(import_legacy, import_studio, shadow_run, shadow_report)
 
 
 def contract_documents() -> tuple[SchemaDocument, ...]:

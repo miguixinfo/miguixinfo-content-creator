@@ -6,13 +6,15 @@ from typing import Annotated
 import typer
 
 from mcc.migration.application.shadow import ShadowOrder
-from mcc.shared.api import CommandResult
+from mcc.migration.application.shadow_report import ReportOrder
+from mcc.shared.api import Actor, CommandResult
 
 
 def migrate_app(
     import_legacy: Callable[[str, str, bool, bool], CommandResult],
     import_studio: Callable[[str, str, str, bool], CommandResult],
     shadow_run: Callable[[ShadowOrder], CommandResult],
+    shadow_report: Callable[[ReportOrder], CommandResult],
 ) -> typer.Typer:
     app = typer.Typer(rich_markup_mode=None, help="Migración desde el sistema antiguo.")
 
@@ -57,5 +59,29 @@ def migrate_app(
     ) -> CommandResult:
         """Importa y anota qué publicaría mcc a la hora de la rutina. No publica ni usa la red."""
         return shadow_run(ShadowOrder(source, project, account, at, context.obj))
+
+    @app.command("shadow-report")
+    def shadow_report_command(
+        source: Annotated[str, typer.Option("--from", help="Carpeta antigua; solo se lee.")],
+        project: Annotated[str, typer.Option("--project", help="Proyecto de esa carpeta.")],
+        account: Annotated[str, typer.Option("--account", help="Cuenta que se ensaya.")],
+        at: Annotated[
+            list[str],
+            typer.Option("--at", help="Hora de la rutina; repetible, una por cada ensayo del día."),
+        ],
+        since: Annotated[
+            str | None, typer.Option("--since", help="Primer día; si falta, el primer ensayo.")
+        ] = None,
+        explain: Annotated[
+            str | None, typer.Option("--explain", help="`id` de la diferencia que se explica.")
+        ] = None,
+        reason: Annotated[
+            str | None, typer.Option("--reason", help="Por qué esa diferencia está bien.")
+        ] = None,
+        actor: Annotated[Actor, typer.Option("--actor", help="Quién la explica.")] = Actor.AGENT,
+    ) -> CommandResult:
+        """Compara cada día ensayado, hasta ayer, con lo que publicó la rutina antigua."""
+        order = ReportOrder(source, project, account, tuple(at), since, explain, reason, actor)
+        return shadow_report(order)
 
     return app

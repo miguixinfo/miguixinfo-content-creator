@@ -1,6 +1,175 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
+    "DecisionModel": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "type": {
+          "const": "decision",
+          "title": "Type",
+          "type": "string"
+        },
+        "account_id": {
+          "minLength": 1,
+          "title": "Account Id",
+          "type": "string"
+        },
+        "day": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "title": "Day",
+          "type": "string"
+        },
+        "at": {
+          "title": "At",
+          "type": "string"
+        },
+        "decided_at": {
+          "title": "Decided At",
+          "type": "string"
+        },
+        "late": {
+          "title": "Late",
+          "type": "boolean"
+        },
+        "imported": {
+          "title": "Imported",
+          "type": "boolean"
+        },
+        "problem": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Problem"
+        },
+        "publishes": {
+          "title": "Publishes",
+          "type": "boolean"
+        },
+        "publication": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShadowPublication"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "impediments": {
+          "items": {
+            "$ref": "#/$defs/ShadowImpediment"
+          },
+          "title": "Impediments",
+          "type": "array"
+        },
+        "ignored": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Ignored",
+          "type": "array"
+        },
+        "left_out": {
+          "items": {
+            "$ref": "#/$defs/ShadowLeftOut"
+          },
+          "title": "Left Out",
+          "type": "array"
+        }
+      },
+      "required": [
+        "schema_version",
+        "type",
+        "account_id",
+        "day",
+        "at",
+        "decided_at",
+        "late",
+        "imported",
+        "problem",
+        "publishes",
+        "publication",
+        "impediments",
+        "ignored",
+        "left_out"
+      ],
+      "title": "DecisionModel",
+      "type": "object"
+    },
+    "ExplanationModel": {
+      "additionalProperties": false,
+      "description": "Why a difference is fine. It never replaces the difference (E05-REQ-03.3).",
+      "properties": {
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "type": {
+          "const": "explanation",
+          "title": "Type",
+          "type": "string"
+        },
+        "account_id": {
+          "minLength": 1,
+          "title": "Account Id",
+          "type": "string"
+        },
+        "day": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "title": "Day",
+          "type": "string"
+        },
+        "difference_id": {
+          "pattern": "^dif_[0-9a-f]{16}$",
+          "title": "Difference Id",
+          "type": "string"
+        },
+        "reason": {
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        },
+        "actor": {
+          "enum": [
+            "agent",
+            "owner",
+            "schedule",
+            "migration"
+          ],
+          "title": "Actor",
+          "type": "string"
+        },
+        "explained_at": {
+          "title": "Explained At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "type",
+        "account_id",
+        "day",
+        "difference_id",
+        "reason",
+        "actor",
+        "explained_at"
+      ],
+      "title": "ExplanationModel",
+      "type": "object"
+    },
     "ShadowImpediment": {
       "additionalProperties": false,
       "properties": {
@@ -131,109 +300,19 @@
       "type": "object"
     }
   },
-  "additionalProperties": false,
-  "properties": {
-    "schema_version": {
-      "const": 1,
-      "title": "Schema Version",
-      "type": "integer"
+  "discriminator": {
+    "mapping": {
+      "decision": "#/$defs/DecisionModel",
+      "explanation": "#/$defs/ExplanationModel"
     },
-    "type": {
-      "const": "decision",
-      "title": "Type",
-      "type": "string"
-    },
-    "account_id": {
-      "minLength": 1,
-      "title": "Account Id",
-      "type": "string"
-    },
-    "day": {
-      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
-      "title": "Day",
-      "type": "string"
-    },
-    "at": {
-      "title": "At",
-      "type": "string"
-    },
-    "decided_at": {
-      "title": "Decided At",
-      "type": "string"
-    },
-    "late": {
-      "title": "Late",
-      "type": "boolean"
-    },
-    "imported": {
-      "title": "Imported",
-      "type": "boolean"
-    },
-    "problem": {
-      "anyOf": [
-        {
-          "minLength": 1,
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "title": "Problem"
-    },
-    "publishes": {
-      "title": "Publishes",
-      "type": "boolean"
-    },
-    "publication": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/ShadowPublication"
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "impediments": {
-      "items": {
-        "$ref": "#/$defs/ShadowImpediment"
-      },
-      "title": "Impediments",
-      "type": "array"
-    },
-    "ignored": {
-      "items": {
-        "minLength": 1,
-        "type": "string"
-      },
-      "title": "Ignored",
-      "type": "array"
-    },
-    "left_out": {
-      "items": {
-        "$ref": "#/$defs/ShadowLeftOut"
-      },
-      "title": "Left Out",
-      "type": "array"
-    }
+    "propertyName": "type"
   },
-  "required": [
-    "schema_version",
-    "type",
-    "account_id",
-    "day",
-    "at",
-    "decided_at",
-    "late",
-    "imported",
-    "problem",
-    "publishes",
-    "publication",
-    "impediments",
-    "ignored",
-    "left_out"
-  ],
-  "title": "DecisionModel",
-  "type": "object"
+  "oneOf": [
+    {
+      "$ref": "#/$defs/DecisionModel"
+    },
+    {
+      "$ref": "#/$defs/ExplanationModel"
+    }
+  ]
 }
