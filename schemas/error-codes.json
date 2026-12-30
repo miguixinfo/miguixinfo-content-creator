@@ -274,6 +274,12 @@
     "GENERATION_UNKNOWN": {
       "exit_code": 9
     },
+    "PUBLICATION_UNKNOWN": {
+      "exit_code": 9
+    },
+    "SEND_IN_PROGRESS": {
+      "exit_code": 5
+    },
     "JOB_NOT_FOUND": {
       "exit_code": 4
     }

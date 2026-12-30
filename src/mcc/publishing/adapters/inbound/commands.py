@@ -128,7 +128,9 @@ def publish_app(operations: Operations) -> typer.Typer:
 
 
 def queue_app(
-    list_queue: Callable[[str], CommandResult], plan: Callable[[str], CommandResult]
+    list_queue: Callable[[str], CommandResult],
+    plan: Callable[[str], CommandResult],
+    send: Callable[[str, Actor, str], CommandResult],
 ) -> typer.Typer:
     app = typer.Typer(rich_markup_mode=None, help="Cola de una cuenta.")
 
@@ -142,8 +144,20 @@ def queue_app(
         return list_queue(account_id)
 
     @app.command("tick")
-    def tick_command(account_id: Account) -> CommandResult:
-        """Enseña qué publicación vencida saldría ahora y qué lo impide. No envía nada."""
-        return plan(account_id)
+    def tick_command(
+        context: typer.Context,
+        account_id: Account,
+        execute: Annotated[
+            bool,
+            typer.Option("--execute", help="Publica de verdad. Puede tardar más de 10 minutos."),
+        ] = False,
+        actor: By = Actor.AGENT,
+    ) -> CommandResult:
+        """Publica como mucho una publicación vencida. Sin `--execute` solo enseña cuál."""
+        if not execute:
+            return plan(account_id)
+        request_id = context.find_root().obj
+        assert isinstance(request_id, str)
+        return send(account_id, actor, request_id)
 
     return app

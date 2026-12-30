@@ -6,6 +6,7 @@ a header or what the network says, only its error numbers.
 """
 
 import json
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -14,7 +15,14 @@ from typing import Any, Final
 import httpx
 
 from mcc.integrations.api import Credential, Secret
-from mcc.publishing.application.ports import Post, Target, UploadFailed
+from mcc.publishing.application.ports import (
+    CommitRejected,
+    CommitUnknown,
+    Post,
+    Sent,
+    Target,
+    UploadFailed,
+)
 from mcc.shared.api import (
     ACCOUNT_NOT_FOUND,
     AUTH_REJECTED,
@@ -40,7 +48,11 @@ POLLING_S: Final = 300.0
 APP_BLOCKED: Final = 5258005
 # Error codes of Meta, from its public documentation, not all of them seen here.
 _TOKEN_REJECTED: Final = (102, 190)
-_LIMITED: Final = (4, 17, 32, 368, 613)
+_LIMITED: Final = (4, 17, 32, 341, 368, 613)
+# What says for sure that the order to publish was not obeyed: a bad parameter, a rejected
+# credential, a missing permission and a video that is not ready.
+_REFUSED: Final = (10, 100, *_TOKEN_REJECTED, 9007)
+_LINK: Final = re.compile(r"https://www\.instagram\.com/[A-Za-z0-9_./-]{1,200}")
 
 
 @dataclass(frozen=True)
@@ -66,6 +78,8 @@ class Instagram:
         self._transport = transport
         self._graph = f"{graph}/{VERSION}"
         self._upload = f"{upload}/ig-api-upload/{VERSION}"
+        # The identifier of each account, so that one run asks for it once.
+        self._users: dict[Target, str] = {}
 
     def prepare(self, target: Target, post: Post, content: bytes) -> str:
         credential = self._credential(target.credential_ref)
@@ -75,8 +89,53 @@ class Instagram:
         self._wait(container, credential)
         return container
 
+    def find_recent(self, target: Target, limit: int) -> list[Sent]:
+        credential = self._credential(target.credential_ref)
+        fields = {"fields": "id,caption,permalink", "limit": str(limit)}
+        answer = self._ask(f"{self._user(target, credential)}/media", fields, credential)
+        posts = answer.get("data")
+        if not isinstance(posts, list) or not all(isinstance(post, dict) for post in posts):
+            raise _not_understood()
+        return [_sent(post) for post in posts]
+
+    def commit(self, target: Target, handle: str) -> str:
+        try:
+            credential = self._credential(target.credential_ref)
+            user = self._user(target, credential)
+        except UploadFailed as failure:
+            raise CommitRejected(failure.error) from None
+        except CommandError as error:
+            raise CommitRejected(error) from None
+        url = f"{self._graph}/{user}/media_publish"
+        try:
+            answer = self._request(
+                "POST", url, credential, DEADLINE_S, data={"creation_id": handle}
+            )
+        except UploadFailed:
+            raise CommitUnknown("Instagram no ha contestado a la orden de publicar.") from None
+        try:
+            post_id = _identifier(_accepted(answer, again=False))
+        except UploadFailed as failure:
+            if _said_no(answer):
+                raise CommitRejected(failure.error) from None
+            said = f"Instagram ha respondido {answer.status} a la orden de publicar"
+            raise CommitUnknown(f"{said}, y no aclara si la ha cumplido.") from None
+        return post_id
+
+    def link(self, target: Target, post_id: str) -> str | None:
+        try:
+            credential = self._credential(target.credential_ref)
+            return _link(self._ask(post_id, {"fields": "permalink"}, credential))
+        except (UploadFailed, CommandError):
+            return None
+
     def _user(self, target: Target, credential: Credential) -> str:
         """The credential reaches every account assigned to it: the handle says which."""
+        if target not in self._users:
+            self._users[target] = self._find_user(target, credential)
+        return self._users[target]
+
+    def _find_user(self, target: Target, credential: Credential) -> str:
         answer = self._ask("me/assigned_instagram_accounts", {"fields": "id,username"}, credential)
         wanted = target.handle.removeprefix("@").casefold()
         accounts = answer.get("data")
@@ -217,6 +276,34 @@ def _identifier(document: dict[str, Any]) -> str:
     raise _not_understood()
 
 
+def _sent(post: dict[str, Any]) -> Sent:
+    caption = post.get("caption")
+    return Sent(_identifier(post), _link(post), caption if isinstance(caption, str) else "")
+
+
+def _link(post: dict[str, Any]) -> str | None:
+    link = post.get("permalink")
+    return link if isinstance(link, str) and _LINK.fullmatch(link) else None
+
+
+def _said_no(answer: _Answer) -> bool:
+    """Whether it is known that the order was refused: a 4xx with one of the errors that are a
+    clear no. Any other is a doubt, as posts have come out after a limit or a passing error."""
+    found = answer.body.get("error")
+    error = found if isinstance(found, dict) else {}
+    if not 400 <= answer.status < 500 or answer.status in (408, 429):
+        return False
+    if error.get("is_transient") is True:
+        return False
+    code = _number(error.get("code"))
+    blocked = _number(error.get("error_subcode")) == APP_BLOCKED
+    return blocked or (code is not None and (code in _REFUSED or 200 <= code <= 299))
+
+
+def _is_limit(code: int | None) -> bool:
+    return code is not None and (code in _LIMITED or 80000 <= code <= 80014)
+
+
 def _not_understood() -> UploadFailed:
     error = _unavailable("Instagram ha respondido algo que no se entiende.")
     return UploadFailed(error, again=True)
@@ -238,7 +325,7 @@ def _accepted(answer: _Answer, *, again: bool) -> dict[str, Any]:
             "ni crees otra clave u otra aplicación.",
             details,
         )
-    if answer.status == 429 or code in _LIMITED:
+    if answer.status == 429 or _is_limit(code):
         # Before the 403, which Meta also uses for its limits: the credential is good.
         limited = CommandError(
             PROVIDER_UNAVAILABLE,

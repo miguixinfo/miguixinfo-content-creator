@@ -707,8 +707,14 @@ Errores (historia 5.3, pendientes de confirmar por el arquitecto): `PUBLICATION_
   `status`, `scheduled_at`, `scheduled_at_local` y `due`) y `data.sending[]` (lo que está en `publishing`).
 - `queue tick --account` sin `--execute`: `data.changed: false`, `data.account` y `data.plan` (`ready`, `publication` con
   los campos de `queue list`, y `impediments[]` y `violations[]` como en `preflight`). Añade los impedimentos
-  `not_the_runner` y `daily_limit_reached`. Sale con 0 aunque haya impedimentos; sin ninguna vencida, `publication` es
+  `not_the_runner`, `send_in_progress` y `daily_limit_reached`. Sale con 0 aunque haya impedimentos; sin ninguna vencida, `publication` es
   `null`. Sale con 3 (`MANIFEST_INVALID`) si no puede leer una publicación y con 7 (`TOOL_MISSING`) sin `ffprobe`.
+- `queue tick --account --execute [--actor]` (historia 5.4): `data.changed`, `data.account`, `data.plan` y, si llegó a
+  empezar, `data.publication` (`project_id`, `publication_id`, `video_id`, `status`, `post_id`, `url`, `published_at` y
+  `attempt`), también en los errores. Puede pasar de 10 minutos. Errores propios: `NOT_THE_RUNNER`, `SEND_IN_PROGRESS` y
+  `REVISION_CONFLICT` (5), `AUTHORIZATION_REQUIRED` (6), `AUTH_REJECTED` y `PROVIDER_UNAVAILABLE` (8) y
+  `PUBLICATION_UNKNOWN` (9). Eventos `publication.sending`, `publication.published`, `publication.failed` y
+  `publication.unknown`.
 
 **Medición (JSONL)**: `publication_id`, `window_day` (2, 7 o 28), `age_days`, `fetched_at`, `views`, `reach`, `likes`,
 `comments`, `shares`, `saves`, `avg_watch_s`, `retention_pct`, `followers`, `missing` (campo y motivo) y `source`
