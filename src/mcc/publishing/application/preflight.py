@@ -16,7 +16,7 @@ from mcc.publishing.application.checks import (
     unidentified_send,
 )
 from mcc.publishing.application.draft import Codec, Stop
-from mcc.publishing.domain.publication import Status, may_have_gone_out, unfit_text
+from mcc.publishing.domain.publication import Status, may_have_gone_out, too_late, unfit_text
 from mcc.publishing.domain.rules import Violation
 from mcc.shared.api import (
     ALREADY_PUBLISHED,
@@ -54,8 +54,6 @@ _IDENTITY = "duplicate_identity"
 _ORPHAN = "video_manifest_missing"
 NOT_SCHEDULED: Final = "not_scheduled"
 EXPIRED: Final = "schedule_expired"
-# `publishing.stale_after_h` of the account, or this (AD-15, E05-REQ-09).
-STALE_AFTER_H: Final = 20
 
 
 @dataclass(frozen=True)
@@ -152,9 +150,8 @@ class Preflight:
         if publication["status"] != Status.SCHEDULED:
             found.append((NOT_SCHEDULED, f"está en {publication['status']}"))
         else:
-            hours = permission.stale_after_h
-            limit = timedelta(hours=STALE_AFTER_H if hours is None else hours)
-            if self.now() - datetime.fromisoformat(publication["scheduled_at"]) > limit:
+            at, hours = publication["scheduled_at"], permission.stale_after_h
+            if (limit := too_late(at, hours, self.now())) is not None:
                 detail = f"su hora pasó hace más de {limit // timedelta(hours=1)} h"
                 found.append((EXPIRED, detail))
         if field := unfit_text(publication):

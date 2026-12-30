@@ -26,6 +26,7 @@ from mcc.publishing.domain.publication import (
     Status,
     can_move,
     may_have_gone_out,
+    taken_back,
     text_problem,
     unfit_text,
 )
@@ -293,12 +294,7 @@ class Unscheduling:
                     "Solo se retira lo programado.",
                     details={"from": status.value, "allowed": []},
                 )
-            document = previous | {
-                "status": Status.DRAFT.value,
-                "scheduled_at": None,
-                "experiment": None,
-                "source": None,
-            }
+            document = taken_back(previous)
         changed, warnings = self.publications.save(
             order, store, content, previous, document, UNSCHEDULED
         )

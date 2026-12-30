@@ -232,7 +232,7 @@ def test_a_copy_of_what_was_sent_counts_once_and_is_never_chosen(
 
 
 def test_every_impediment_of_the_chosen_one_is_listed(machine: Machine, video: bytes) -> None:
-    add(machine, video, "vencida", -30)
+    add(machine, video, "vencida", -1)
     settings(machine, runner="cloud", enabled=False)
     machine.ok("project", "pause", "uno")
     (machine.store / "PAUSE").write_text("")
@@ -246,7 +246,6 @@ def test_every_impediment_of_the_chosen_one_is_listed(machine: Machine, video: b
         "account_disabled",
         "project_paused",
         "store_paused",
-        "schedule_expired",
     }
     assert [v["rule"] for v in data["plan"]["violations"]] == ["hashtags"]
     assert data["plan"]["ready"] is False

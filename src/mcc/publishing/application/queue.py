@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 from mcc.publishing.application.draft import Codec
 from mcc.publishing.application.preflight import MISMATCH, Examination
-from mcc.publishing.domain.publication import VIDEO_ID_PATTERN, dead_closed
+from mcc.publishing.domain.publication import VIDEO_ID_PATTERN, dead_closed, taken_back, too_late
 from mcc.publishing.domain.queue import (
     DEFAULT_PER_DAY,
     Entry,
@@ -33,11 +33,22 @@ from mcc.shared.api import (
     CommandError,
     CommandResult,
 )
-from mcc.workspace.api import AccountPublishing, StoredPublications
+from mcc.workspace.api import AccountPublishing, Impediment, StoredPublications
 
 NOT_THE_RUNNER: Final = "not_the_runner"
 DAILY_LIMIT: Final = "daily_limit_reached"
 IN_PROGRESS: Final = "send_in_progress"
+
+
+def _stopping(account: AccountPublishing) -> list[dict[str, str]]:
+    found = []
+    if not account.enabled:
+        code = Impediment.ACCOUNT_DISABLED.value
+        found.append({"code": code, "detail": "la publicación está apagada"})
+    if account.credential_status == "invalid":
+        code = Impediment.CREDENTIAL_INVALID.value
+        found.append({"code": code, "detail": "la red rechazó su credencial"})
+    return found
 
 
 @dataclass(frozen=True)
@@ -50,6 +61,8 @@ class Turn:
     open: list[Entry]
     # The ones left halfway by a process that died.
     abandoned: list[Entry]
+    # The ones too late to go out, as they are stored.
+    expired: list[Entry]
     # The due one, or None, and what was found in it.
     chosen: Entry | None
     found: Examination | None
@@ -58,7 +71,12 @@ class Turn:
 
     def plan(self) -> dict[str, Any]:
         if self.chosen is None or self.found is None:
-            return {"ready": False, "publication": None, "impediments": [], "violations": []}
+            own: list[dict[str, str]] = []
+            if self.expired:
+                # What would keep a run from taking them back.
+                own = [i for i in self.own if i["code"] == NOT_THE_RUNNER]
+                own += _stopping(self.account)
+            return {"ready": False, "publication": None, "impediments": own, "violations": []}
         plan = self.found.document()
         plan["impediments"] = [*self.own, *plan["impediments"]]
         plan["ready"] = self.found.ready and not self.own
@@ -100,10 +118,17 @@ class Queue:
     def plan(self, account_id: str) -> CommandResult:
         """E05-REQ-04.1: what a run would send now, and everything that would stop it."""
         turn = self.turn(account_id)
-        plan = turn.plan() | {"abandoned": [_shown(e, turn.account) for e in turn.abandoned]}
+        plan = turn.plan() | {
+            "abandoned": [_shown(e, turn.account) for e in turn.abandoned],
+            "expired": [_shown(e, turn.account) for e in turn.expired],
+        }
         data: dict[str, Any] = {"changed": False, "account": turn.facts, "plan": plan}
         if turn.chosen is None:
-            return CommandResult(data=data, text="No hay ninguna publicación vencida.")
+            text = "No hay ninguna publicación vencida."
+            if turn.expired:
+                names = ", ".join(e.publication["publication_id"] for e in turn.expired)
+                text += f" Han caducado y volverían a borrador: {names}."
+            return CommandResult(data=data, text=text)
         name = turn.chosen.publication["publication_id"]
         if plan["ready"]:
             text = f"Saldría {name}. No se ha enviado nada."
@@ -119,6 +144,12 @@ class Queue:
         # As they will be once the abandoned attempts are closed, which a run does first.
         entries = [replace(e, publication=dead_closed(e.publication, now)) for e in stored]
         abandoned = [e for e, closed in zip(stored, entries, strict=True) if e != closed]
+        # And once the expired ones are drafts again (E05-REQ-09.2).
+        expired = _expired(entries, account, now)
+        entries = [
+            replace(e, publication=taken_back(e.publication)) if e in expired else e
+            for e in entries
+        ]
         facts = self._facts(account_id, account, entries, now)
         due = [e for e in queued(entries) if is_due(e, now)]
         chosen = due[0] if due else None
@@ -138,7 +169,11 @@ class Queue:
             )
             own.append({"code": DAILY_LIMIT, "detail": detail})
         found = None if chosen is None else self._examined(chosen, account_id)
-        return Turn(account, facts, unfinished, abandoned, chosen, found, own)
+        return Turn(account, facts, unfinished, abandoned, expired, chosen, found, own)
+
+    def expired(self, account_id: str) -> list[Entry]:
+        """What is too late to go out on its own. Nothing else is looked into."""
+        return _expired(self.entries(account_id), self.account(account_id), self.now())
 
     def taken_from(
         self,
@@ -220,6 +255,15 @@ class Queue:
             # Sent on a day that nobody knows: they are not in `sent_today`.
             "sent_undated": undated(entries),
         }
+
+
+def _expired(entries: list[Entry], account: AccountPublishing, now: datetime) -> list[Entry]:
+    limit = account.stale_after_h
+    return [
+        e
+        for e in queued(entries)
+        if too_late(e.publication["scheduled_at"], limit, now) is not None
+    ]
 
 
 def _shown(entry: Entry, account: AccountPublishing) -> dict[str, Any]:

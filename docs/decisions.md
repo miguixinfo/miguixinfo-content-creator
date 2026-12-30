@@ -863,6 +863,13 @@ posteriores están en
   - `doctor` solo demuestra que la clave ve la cuenta. Si no puede publicar, la dará por buena y el envío siguiente
     volverá a pararla. Probar más pediría una segunda llamada, y la historia fija una.
   - Si no se encuentra el perfil, el estado no cambia: la red ha contestado, pero no ha rechazado la credencial.
+- 2026-12-30 — Historia 5.5, entrega (b): lo caducado vuelve a borrador. **Pendiente de que lo confirme el arquitecto:**
+  - Sustituye a «sale con `schedule_expired`» de la 5.4 (a): `queue tick` ya no elige una caducada. Sin `--execute` la
+    anuncia en `plan.expired`. `publish preflight` sigue diciendo `schedule_expired`.
+  - Se retira también con el proyecto o el almacén en pausa: no envía nada, y al reanudar no saldría a deshora. Con la
+    cuenta apagada, detenida o de otra máquina no se escribe.
+  - Si no se puede escribir, como en un proyecto archivado, avisa y sigue con la siguiente.
+  - Pierde la hora, la copia del experimento y la confirmación para otra cuenta, igual que con `publish unschedule`.
 
 ## Resultados de spikes
 
