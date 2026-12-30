@@ -708,14 +708,17 @@ Errores (historia 5.3, pendientes de confirmar por el arquitecto): `PUBLICATION_
 - `queue tick --account` sin `--execute`: `data.changed: false`, `data.account` y `data.plan` (`ready`, `publication`
   con los campos de `queue list`, y `impediments[]` y `violations[]` como en `preflight`). Añade los impedimentos
   `not_the_runner`, `send_in_progress` y `daily_limit_reached`, y `abandoned[]`, lo que cerraría antes por llevar más
-  de 60 minutos. Sale con 0 aunque haya impedimentos; sin ninguna vencida, `publication` es `null`. Sale con 3
+  de 60 minutos, y `expired[]`, lo que retiraría por llevar más de `stale_after_h` de retraso. Sale con 0 aunque haya impedimentos; sin ninguna vencida, `publication` es `null`. Sale con 3
   (`MANIFEST_INVALID`) si no puede leer una publicación y con 7 (`TOOL_MISSING`) sin `ffprobe`.
-- `queue tick --account --execute [--actor]` (historia 5.4): `data.changed`, `data.account`, `data.plan`, `data.closed[]` y, si llegó a
-  empezar, `data.publication` (`project_id`, `publication_id`, `video_id`, `status`, `post_id`, `url`, `published_at` y
+- `queue tick --account --execute [--actor]` (historia 5.4): `data.changed`, `data.account`, `data.plan`, `data.closed[]`,
+  `data.retired[]` (historia 5.5: `project_id`, `publication_id`, `video_id` y `scheduled_at`, la hora que tenía) y, si
+  llegó a empezar, `data.publication` (`project_id`, `publication_id`, `video_id`, `status`, `post_id`, `url`, `published_at` y
   `attempt`), también en los errores. Puede pasar de 10 minutos. Errores propios: `NOT_THE_RUNNER`, `SEND_IN_PROGRESS` y
   `REVISION_CONFLICT` (5), `AUTHORIZATION_REQUIRED` (6), `AUTH_REJECTED` y `PROVIDER_UNAVAILABLE` (8) y
   `PUBLICATION_UNKNOWN` (9). Eventos `publication.sending`, `publication.published`, `publication.failed` y
-  `publication.unknown`.
+  `publication.unknown`. Una caducada vuelve a `draft` con el evento `publication.expired` y el aviso
+  `PUBLICATION_EXPIRED`, o `PUBLICATION_NOT_RETIRED` si no se puede escribir; en la misma ejecución sigue la siguiente.
+  Los errores llevan los códigos de los avisos en `error.details.warnings`.
 - `publish reconcile <video_id> --project --account [--execute] [--not-published --source] [--actor]` (historia 5.4):
   `data.changed`, `data.publication` y `data.plan` (`closes_abandoned` y `asks_the_account`, solo sin `--execute`).
   Sigue en duda: `PUBLICATION_UNKNOWN` (9). Otros errores: `SEND_IN_PROGRESS`, `INVALID_TRANSITION`, `NOT_THE_RUNNER` y

@@ -6,7 +6,7 @@ not go out. From it on, only a clear answer of the network says what happened.
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any, Final
 
@@ -18,6 +18,7 @@ from mcc.publishing.application.credential import (
     with_warnings,
 )
 from mcc.publishing.application.draft import Codec
+from mcc.publishing.application.expire import Retired
 from mcc.publishing.application.ports import (
     CommitRejected,
     CommitUnknown,
@@ -120,6 +121,8 @@ class Sending:
     uploading: Uploading
     # Closes what a process that died left open in the account.
     close: Callable[[str, Actor, str], Closed]
+    # Takes back what is too late to go out.
+    retire: Callable[[str, Actor, str], Retired]
     # Stops the account if the network rejected its credential.
     rejected: Rejected
     now: Callable[[], datetime]
@@ -135,13 +138,39 @@ class Sending:
                 ),
                 closed.warnings,
             )
-        turn = self.queue.turn(account_id)
-        data: dict[str, Any] = {
-            "changed": bool(closed.publications),
-            "account": turn.facts,
-            "plan": turn.plan(),
+        retired = self.retire(account_id, actor, request_id)
+        done: dict[str, Any] = {
+            "changed": bool(closed.publications or retired.publications),
             "closed": closed.publications,
+            "retired": retired.publications,
         }
+        warnings = (*closed.warnings, *retired.warnings)
+        try:
+            result = self._run(account_id, actor, request_id, done)
+        except CommandError as error:
+            # What was done before it failed is told all the same.
+            told = CommandError(
+                error.code,
+                error.message,
+                error.hint,
+                details=error.details,
+                data={**done, **(error.data or {})},
+                text=error.text,
+                retryable=error.retryable,
+            )
+            raise with_warnings(told, warnings) from None
+        return replace(
+            result,
+            text=(result.text or "") + _told(closed, retired),
+            warnings=(*warnings, *result.warnings),
+            executed=result.executed or done["changed"],
+        )
+
+    def _run(
+        self, account_id: str, actor: Actor, request_id: str, done: dict[str, Any]
+    ) -> CommandResult:
+        turn = self.queue.turn(account_id)
+        data = done | {"account": turn.facts, "plan": turn.plan()}
         if turn.open:
             open_one = turn.open[0].publication["publication_id"]
             raise CommandError(
@@ -152,27 +181,15 @@ class Sending:
                 data=data,
             )
         if turn.chosen is None or turn.found is None:
-            text = "No hay ninguna publicación vencida."
-            return CommandResult(
-                data=data,
-                text=text + _told(closed),
-                warnings=closed.warnings,
-                executed=bool(closed.publications),
-            )
+            return CommandResult(data=data, text="No hay ninguna publicación vencida.")
         # Not a failure: another day it will go out.
         if any(i["code"] == DAILY_LIMIT for i in turn.own):
             text = "La cuenta ya ha llegado a su límite de hoy. No se ha enviado nada."
-            return CommandResult(
-                data=data,
-                text=text + _told(closed),
-                warnings=closed.warnings,
-                executed=bool(closed.publications),
-            )
+            return CommandResult(data=data, text=text)
         if not turn.found.ready:
             raise refusal(turn.found, [code for code, _ in turn.found.impediments], data)
         attempt, content = self._begin(turn, account_id, actor, request_id, data)
         try:
-            attempt.warnings += closed.warnings
             return self._sent(attempt, turn, content, data)
         except CommandError as error:
             use = self._use(attempt, turn)
@@ -500,13 +517,14 @@ class Sending:
 
     def _told(self, error: CommandError, attempt: _Attempt, data: dict[str, Any]) -> CommandError:
         """The same error, with how it left the publication."""
-        return CommandError(
+        told = CommandError(
             error.code,
             error.message,
             error.hint,
             details=error.details,
             data=data | self._result(attempt) | {"changed": attempt.changed or data["changed"]},
         )
+        return with_warnings(told, tuple(attempt.warnings))
 
     def _result(self, attempt: _Attempt) -> dict[str, Any]:
         document = attempt.document
@@ -527,9 +545,13 @@ def _content_of(store: TextStore, name: str) -> bytes | None:
         return None
 
 
-def _told(closed: Closed) -> str:
-    number = len(closed.publications)
-    return f" Envíos abandonados que se han cerrado: {number}." if number else ""
+def _told(closed: Closed, retired: Retired) -> str:
+    text = ""
+    if number := len(closed.publications):
+        text += f" Envíos abandonados que se han cerrado: {number}."
+    if number := len(retired.publications):
+        text += f" Publicaciones caducadas que vuelven a borrador: {number}."
+    return text
 
 
 def _abandoned() -> CommandError:

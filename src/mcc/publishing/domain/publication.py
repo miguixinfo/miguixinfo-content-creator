@@ -16,6 +16,7 @@ VIDEO_ID_PATTERN: Final = r"^vid_[0-9A-HJKMNP-TV-Z]{26}$"
 DRAFTED: Final = "publication.drafted"
 SCHEDULED: Final = "publication.scheduled"
 UNSCHEDULED: Final = "publication.unscheduled"
+EXPIRED: Final = "publication.expired"
 SENDING: Final = "publication.sending"
 PUBLISHED: Final = "publication.published"
 FAILED: Final = "publication.failed"
@@ -24,6 +25,8 @@ UNKNOWN: Final = "publication.unknown"
 TEXT_LIMIT: Final = 10_000
 # An open attempt older than this is of a process that died.
 ATTEMPT_LIFE: Final = timedelta(minutes=60)
+# `publishing.stale_after_h` when the account does not say (AD-15, E05-REQ-09).
+STALE_AFTER_H: Final = 20
 
 
 class Status(StrEnum):
@@ -56,6 +59,25 @@ _SENT: Final = (Status.PUBLISHING, Status.PUBLISHED, Status.MEASURED)
 
 def can_move(current: Status, target: Status) -> bool:
     return target in TRANSITIONS[current]
+
+
+def too_late(scheduled_at: str, stale_after_h: int | None, now: datetime) -> timedelta | None:
+    """The longest delay allowed, if that time is further back; None if it is still in time.
+
+    Both are instants, so a change of the clocks does not count as delay.
+    """
+    try:
+        limit = timedelta(hours=STALE_AFTER_H if stale_after_h is None else stale_after_h)
+    except OverflowError:
+        # More than what can be counted is never.
+        return None
+    return limit if now - datetime.fromisoformat(scheduled_at) > limit else None
+
+
+def taken_back(publication: Mapping[str, Any]) -> dict[str, Any]:
+    """The publication as a draft that needs another time."""
+    nothing = {"scheduled_at": None, "experiment": None, "source": None}
+    return {**publication, "status": Status.DRAFT.value, **nothing}
 
 
 def is_dead(attempt: Mapping[str, Any], now: datetime) -> bool:

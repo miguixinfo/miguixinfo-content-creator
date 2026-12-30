@@ -172,13 +172,12 @@ def test_with_nothing_due_it_ends_well_without_a_call(
         ("store", 5, "INVALID_TRANSITION"),
         ("project", 5, "INVALID_TRANSITION"),
         ("file", 5, "RENDER_CHANGED"),
-        ("expired", 5, "INVALID_TRANSITION"),
     ],
 )
 def test_what_stops_it_stops_before_the_network_and_before_writing(
     machine: Machine, video: bytes, network: FakeInstagram, how: str, exit_code: int, code: str
 ) -> None:
-    add(machine, video, "una", -30 if how == "expired" else -1)
+    add(machine, video, "una", -1)
     if how == "runner":
         settings(machine, runner="cloud")
     elif how == "disabled":

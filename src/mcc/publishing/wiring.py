@@ -15,6 +15,7 @@ from mcc.publishing.application.adopt import Adopting
 from mcc.publishing.application.checks import Files, measured
 from mcc.publishing.application.credential import Credentials
 from mcc.publishing.application.draft import Drafting, Order
+from mcc.publishing.application.expire import Retiring
 from mcc.publishing.application.ports import Publisher
 from mcc.publishing.application.preflight import Preflight
 from mcc.publishing.application.queue import Queue
@@ -145,6 +146,7 @@ def queue_commands(control: RenderControl) -> typer.Typer:
             _content,
             Uploading(_publisher(), _sleep, _clock),
             _reconciling(control).close_dead,
+            Retiring(queue(), _folder, note_change, JsonPublications()).retire,
             _credentials().rejected,
             _now,
         )

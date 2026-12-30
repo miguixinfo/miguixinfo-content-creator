@@ -136,6 +136,8 @@ class AccountPublishing:
     runner: str
     # None if the account does not say.
     max_per_day: int | None
+    # Hours after which what is due no longer goes out; None if the account does not say.
+    stale_after_h: int | None
     # None if it does not exist.
     timezone: str | None
     platform: str
@@ -152,6 +154,7 @@ def publishing_of(account: dict[str, Any]) -> AccountPublishing:
         settings["enabled"],
         settings["runner"],
         settings["max_per_day"],
+        settings["stale_after_h"],
         zone if is_timezone(zone) else None,
         account["platform"],
         account["handle"],

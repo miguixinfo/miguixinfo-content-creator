@@ -163,9 +163,16 @@ def with_warnings(error: CommandError, warnings: tuple[WarningInfo, ...]) -> Com
     """An error carries no warnings of its own: their codes go in its details."""
     if not warnings:
         return error
-    details = {**(error.details or {}), "warnings": [w.code for w in warnings]}
+    details = dict(error.details or {})
+    details["warnings"] = [*(w.code for w in warnings), *details.get("warnings", [])]
     return CommandError(
-        error.code, error.message, error.hint, details=details, data=error.data, text=error.text
+        error.code,
+        error.message,
+        error.hint,
+        details=details,
+        data=error.data,
+        text=error.text,
+        retryable=error.retryable,
     )
 
 
