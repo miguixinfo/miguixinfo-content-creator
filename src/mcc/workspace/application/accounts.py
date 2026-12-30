@@ -91,6 +91,29 @@ class Accounts:
         )
 
 
+@dataclass(frozen=True)
+class AccountPublishing:
+    """How an account publishes, for the queue (AD-13 and AD-15)."""
+
+    enabled: bool
+    # The machine that sends: `cloud` or `local`.
+    runner: str
+    # None if the account does not say.
+    max_per_day: int | None
+    # None if it does not exist.
+    timezone: str | None
+
+
+def publishing_of(account: dict[str, Any]) -> AccountPublishing:
+    settings, zone = account["publishing"], account["timezone"]
+    return AccountPublishing(
+        settings["enabled"],
+        settings["runner"],
+        settings["max_per_day"],
+        zone if is_timezone(zone) else None,
+    )
+
+
 def is_timezone(name: str) -> bool:
     return name not in _NOT_ZONES and name in zoneinfo.available_timezones()
 

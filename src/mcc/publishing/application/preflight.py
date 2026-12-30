@@ -36,7 +36,7 @@ from mcc.workspace.api import Impediment, SendPermission, StoredPublications, Te
 
 _UNREADABLE = "publication_unreadable"
 _MISSING = "publication_not_found"
-_MISMATCH = "publication_mismatch"
+MISMATCH: Final = "publication_mismatch"
 _SENT = "publication_sent"
 _TEXT = "publication_text"
 _RENDER = "publication_render_not_approved"
@@ -53,6 +53,27 @@ STALE_AFTER_H: Final = 20
 
 
 @dataclass(frozen=True)
+class Examination:
+    """Everything that would stop a send, and the publication as it was read."""
+
+    # Code and detail of each one.
+    impediments: tuple[tuple[str, str], ...]
+    violations: tuple[Violation, ...]
+    publication: dict[str, Any] | None
+
+    @property
+    def ready(self) -> bool:
+        return not self.impediments and not self.violations
+
+    def document(self) -> dict[str, Any]:
+        return {
+            "ready": self.ready,
+            "impediments": [{"code": code, "detail": detail} for code, detail in self.impediments],
+            "violations": [v.document() for v in self.violations],
+        }
+
+
+@dataclass(frozen=True)
 class Preflight:
     folder: Callable[[str, str, bool], TextStore]
     permission: Callable[[str, str, str], SendPermission]
@@ -62,6 +83,30 @@ class Preflight:
     now: Callable[[], datetime]
 
     def preflight(self, project_id: str, video_id: str, account_id: str) -> CommandResult:
+        found = self.examine(project_id, video_id, account_id)
+        publication = found.publication
+        data: dict[str, Any] = found.document() | {
+            "publication": None
+            if publication is None
+            else {
+                k: publication[k]
+                for k in ("publication_id", "status", "scheduled_at", "render_id", "sha256")
+            },
+        }
+        if found.ready:
+            return CommandResult(data=data, text="Nada impide enviarla.")
+        codes = [code for code, _ in found.impediments] + [v.rule for v in found.violations]
+        stop = _stop(frozenset(code for code, _ in found.impediments))
+        raise CommandError(
+            stop.code,
+            f"No se puede enviar: {', '.join(codes)}.",
+            "Mira `data.impediments` y `data.violations`.",
+            details={"impediments": data["impediments"], "violations": data["violations"]},
+            data=data,
+        )
+
+    def examine(self, project_id: str, video_id: str, account_id: str) -> Examination:
+        """Raises only for an unknown project or video, an unusable store or a missing tool."""
         permission = self.permission(project_id, video_id, account_id)
         found: list[tuple[str, str]] = [
             (b.code.value, b.detail or "") for b in permission.impediments
@@ -83,29 +128,7 @@ class Preflight:
             violations = self._judge(
                 found, permission, project_id, video_id, account_id, publication
             )
-        found = list(dict.fromkeys(found))
-        data: dict[str, Any] = {
-            "ready": not found and not violations,
-            "impediments": [{"code": code, "detail": detail} for code, detail in found],
-            "violations": [v.document() for v in violations],
-            "publication": None
-            if publication is None
-            else {
-                k: publication[k]
-                for k in ("publication_id", "status", "scheduled_at", "render_id", "sha256")
-            },
-        }
-        if data["ready"]:
-            return CommandResult(data=data, text="Nada impide enviarla.")
-        codes = [code for code, _ in found] + [v.rule for v in violations]
-        stop = _stop(frozenset(code for code, _ in found))
-        raise CommandError(
-            stop.code,
-            f"No se puede enviar: {', '.join(codes)}.",
-            "Mira `data.impediments` y `data.violations`.",
-            details={"impediments": data["impediments"], "violations": data["violations"]},
-            data=data,
-        )
+        return Examination(tuple(dict.fromkeys(found)), tuple(violations), publication)
 
     def _judge(
         self,
@@ -117,7 +140,7 @@ class Preflight:
         publication: dict[str, Any],
     ) -> list[Violation]:
         if (publication["video_id"], publication["account_id"]) != (video_id, account_id):
-            found.append((_MISMATCH, "el archivo es de otro vídeo o de otra cuenta"))
+            found.append((MISMATCH, "el archivo es de otro vídeo o de otra cuenta"))
             return []
         if may_have_gone_out(publication):
             found.append((_SENT, "ya se envió, o pudo enviarse"))
@@ -170,7 +193,7 @@ class Preflight:
 
 def _stop(codes: frozenset[str]) -> Stop:
     """One code for the exit status; every impediment is listed apart. The most serious first."""
-    if codes & {_UNREADABLE, _MISMATCH, _IDENTITY, _ORPHAN}:
+    if codes & {_UNREADABLE, MISMATCH, _IDENTITY, _ORPHAN}:
         return Stop(MANIFEST_INVALID, ())
     if stop := permission_stop(codes):
         return stop

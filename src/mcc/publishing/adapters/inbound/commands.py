@@ -1,4 +1,4 @@
-"""`mcc publish`."""
+"""`mcc publish` and `mcc queue`."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -107,5 +107,27 @@ def publish_app(operations: Operations) -> typer.Typer:
     ) -> CommandResult:
         """Enseña todo lo que impediría enviar, sin escribir y sin red."""
         return operations.preflight(project_id, video_id, account_id)
+
+    return app
+
+
+def queue_app(
+    list_queue: Callable[[str], CommandResult], plan: Callable[[str], CommandResult]
+) -> typer.Typer:
+    app = typer.Typer(rich_markup_mode=None, help="Cola de una cuenta.")
+
+    @app.callback()
+    def group() -> None:
+        """Cola de una cuenta."""
+
+    @app.command("list")
+    def list_command(account_id: Account) -> CommandResult:
+        """Enseña lo programado, por orden, y lo que está sin confirmar."""
+        return list_queue(account_id)
+
+    @app.command("tick")
+    def tick_command(account_id: Account) -> CommandResult:
+        """Enseña qué publicación vencida saldría ahora y qué lo impide. No envía nada."""
+        return plan(account_id)
 
     return app
