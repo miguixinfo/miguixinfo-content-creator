@@ -1,7 +1,9 @@
 """Builds the publishing adapters. Only `cli` calls this."""
 
 import time
+from collections.abc import Mapping
 from datetime import UTC, datetime
+from typing import Any
 
 import typer
 
@@ -20,6 +22,7 @@ from mcc.publishing.application.ports import Publisher
 from mcc.publishing.application.preflight import Preflight
 from mcc.publishing.application.queue import Queue
 from mcc.publishing.application.reconcile import Reconciling
+from mcc.publishing.application.reserve import Reserves
 from mcc.publishing.application.schedule import Publications, Scheduling, Unscheduling
 from mcc.publishing.application.send import Sending
 from mcc.publishing.application.upload import Rehearsal, Uploading
@@ -47,6 +50,8 @@ from mcc.workspace.api import (
     publication_folder,
     render_file,
     require_account_identifier,
+    reserve_used,
+    reserve_videos,
     send_permission,
     set_credential_status,
     writing_host,
@@ -61,19 +66,15 @@ def check_publication(path: str, content: bytes) -> None:
 def publish_commands(control: RenderControl) -> typer.Typer:
     """`control` proves that a render passed its quality control."""
 
-    def folder(project_id: str, video_id: str, writes: bool) -> TextStore:
-        return publication_folder(project_id, video_id, writes=writes)
-
     def permission(project_id: str, video_id: str, account_id: str) -> SendPermission:
         return send_permission(project_id, video_id, account_id, control)
 
     codec = JsonPublications()
-    publications = Publications(folder, note_change, codec)
-    files = Files(render_file, video_tool().probe)
+    publications = Publications(_folder, note_change, codec)
 
     def draft(order: Order, new: Draft) -> CommandResult:
         drafting = Drafting(
-            folder,
+            _folder,
             permission,
             account_publications,
             note_change,
@@ -83,8 +84,7 @@ def publish_commands(control: RenderControl) -> typer.Typer:
         return drafting.draft(order, new)
 
     def schedule(order: Order, at: str, source: str | None) -> CommandResult:
-        scheduling = Scheduling(publications, permission, files, every_publication, _now)
-        return scheduling.schedule(order, at, source)
+        return _scheduling(control).schedule(order, at, source)
 
     def unschedule(order: Order) -> CommandResult:
         return Unscheduling(publications, require_account_identifier).unschedule(order)
@@ -147,6 +147,7 @@ def queue_commands(control: RenderControl) -> typer.Typer:
             Uploading(_publisher(), _sleep, _clock),
             _reconciling(control).close_dead,
             Retiring(queue(), _folder, note_change, JsonPublications()).retire,
+            _reserves(control),
             _credentials().rejected,
             _now,
         )
@@ -162,7 +163,15 @@ def queue_commands(control: RenderControl) -> typer.Typer:
 def _queue(control: RenderControl) -> Queue:
     examine = _preflight(control).examine
     codec = JsonPublications()
-    return Queue(account_publishing, every_publication, examine, declared_host_role, codec, _now)
+    return Queue(
+        account_publishing,
+        every_publication,
+        examine,
+        declared_host_role,
+        reserve_videos,
+        codec,
+        _now,
+    )
 
 
 def _reconciling(control: RenderControl) -> Reconciling:
@@ -173,8 +182,30 @@ def _reconciling(control: RenderControl) -> Reconciling:
         JsonPublications(),
         _publisher(),
         _credentials().rejected,
+        _reserves(control).spend,
         _now,
     )
+
+
+def _scheduling(control: RenderControl) -> Scheduling:
+    def permission(project_id: str, video_id: str, account_id: str) -> SendPermission:
+        return send_permission(project_id, video_id, account_id, control)
+
+    publications = Publications(_folder, note_change, JsonPublications())
+    files = Files(render_file, video_tool().probe)
+    return Scheduling(publications, permission, files, every_publication, _now)
+
+
+def _reserves(control: RenderControl) -> Reserves:
+    def scheduled(order: Order) -> Mapping[str, Any]:
+        result = _scheduling(control).schedule_for(order, _now(), None)
+        found: dict[str, Any] = result.data["publication"]
+        return found
+
+    def used(project_id: str, video_id: str, actor: Actor, request_id: str) -> CommandResult:
+        return reserve_used(project_id, video_id, actor=actor, request_id=request_id)
+
+    return Reserves(_queue(control), scheduled, used)
 
 
 def _credentials() -> Credentials:

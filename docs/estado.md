@@ -21,15 +21,16 @@ Decidido por Miguel el 2026-12-29:
 2. **En curso:** pasar a publicar: 5.1, 5.4, 5.5, 5.6, ensayo en paralelo (5.8) y relevo (5.10). El resto del panel va
    después.
 
-La historia 5.4 está construida y probada con un servidor falso: `mcc` sabe publicar una vez y resolver los envíos
-dudosos. La cuenta real sigue apagada en `mcc`. Ahora toca la 5.5. Antes de encender una cuenta hay que medir cuánto tarda
-el almacén en verse entre dos máquinas.
+Las historias 5.4 y 5.5 están construidas y probadas con un servidor falso: `mcc` sabe publicar una vez, resolver los
+envíos dudosos, retirar lo caducado, usar la reserva y pararse si la red rechaza la clave. La cuenta real sigue apagada
+en `mcc`. Ahora toca la 5.6. Antes de encender una cuenta hay que medir cuánto tarda en verse en una máquina lo que
+escribe la otra.
 
 ## Lo que espera a Miguel
 
 - [Prueba 5.1](initiative-content-creator/tickets/epic-publishing/tickets/spike-meta-app-two-accounts.md): Meta da acceso
   con la cuenta actual (comprobado el 2026-12-30). Quedan la segunda cuenta, si se quiere, y el permiso de estadísticas
-  `instagram_manage_insights`, que hace falta para medir visitas (historia 5.6). Ninguno frena la 5.4.
+  `instagram_manage_insights`, que hace falta para medir visitas (historia 5.6). La 5.6 lo necesita.
 - La cifra del punto 4.
 
 Las bandas de cada OKR están en la [iniciativa](initiative-content-creator/initiative-content-creator.md#okrs); aquí no

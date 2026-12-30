@@ -76,6 +76,8 @@ class Reconciling:
     publisher: Publisher
     # Stops the account if the network rejected its credential.
     rejected: Rejected
+    # The video is no longer a reserve, if it was: (project, video, actor, request).
+    spend: Callable[[str, str, Actor, str], tuple[WarningInfo, ...]]
     now: Callable[[], datetime]
 
     def close_dead(self, account_id: str, actor: Actor, request_id: str) -> Closed:
@@ -176,6 +178,8 @@ class Reconciling:
                 data=data,
             )
         warnings = self._save(order, before, final, source)
+        if final["status"] == Status.PUBLISHED:
+            warnings += self.spend(order.project_id, order.video_id, order.actor, order.request_id)
         data |= {"changed": True, "publication": _shown(final)}
         return CommandResult(data=data, text=text, warnings=warnings, executed=True)
 

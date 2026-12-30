@@ -24,6 +24,8 @@ def video_app(
     transition: Callable[[Order, str, VideoStatus], CommandResult],
     add_fact: Callable[[Order, str, Fact], CommandResult],
     set_hypothesis: Callable[[Order, str, str, str], CommandResult],
+    # Whether it is a reserve from now on.
+    set_reserve: Callable[[Order, str, bool], CommandResult],
     approve: Callable[[Order, str, str, Approver, str | None], CommandResult],
     reject: Callable[[Order, str, str], CommandResult],
     list_videos: Callable[[Query, str | None], CommandResult],
@@ -145,6 +147,19 @@ def video_app(
         """Registra la hipótesis de un vídeo que aún es una idea."""
         order = Order(project_id, actor, _request_id(context), dry_run)
         return set_hypothesis(order, video_id, learning_id, variable)
+
+    @app.command("set-reserve")
+    def set_reserve_command(
+        context: typer.Context,
+        video_id: VideoId,
+        project_id: ProjectId,
+        off: Annotated[bool, typer.Option("--off", help="Deja de ser reserva.")] = False,
+        actor: Author = Actor.AGENT,
+        dry_run: DryRun = False,
+    ) -> CommandResult:
+        """Marca un vídeo como reserva para un día sin publicación. No autoriza a publicarlo."""
+        order = Order(project_id, actor, _request_id(context), dry_run)
+        return set_reserve(order, video_id, not off)
 
     @app.command("add-fact")
     def add_fact_command(

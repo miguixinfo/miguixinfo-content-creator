@@ -7,8 +7,9 @@ not go out. From it on, only a clear answer of the network says what happened.
 
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from typing import Any, Final
+from zoneinfo import ZoneInfo
 
 from mcc.publishing.application.credential import (
     Rejected,
@@ -29,8 +30,10 @@ from mcc.publishing.application.ports import (
 from mcc.publishing.application.preflight import EXPIRED, Examination, refusal
 from mcc.publishing.application.queue import DAILY_LIMIT, Queue, Turn
 from mcc.publishing.application.reconcile import Closed, comparable
+from mcc.publishing.application.reserve import Reserves, was_draft
 from mcc.publishing.application.upload import Uploading
-from mcc.publishing.domain.publication import FAILED, PUBLISHED, SENDING, UNKNOWN, Status
+from mcc.publishing.domain.publication import FAILED, PUBLISHED, SCHEDULED, SENDING, UNKNOWN, Status
+from mcc.publishing.domain.queue import day_of
 from mcc.shared.api import (
     AUTH_REJECTED,
     AUTHORIZATION_REQUIRED,
@@ -92,6 +95,8 @@ class _Attempt:
     # What a write that failed was putting there: it may be there or not.
     doubtful: bytes | None = None
     changed: bool = False
+    # For a reserve, the end of the empty day that it is for.
+    until: datetime | None = None
     warnings: list[WarningInfo] = field(default_factory=list)
 
     @property
@@ -123,6 +128,7 @@ class Sending:
     close: Callable[[str, Actor, str], Closed]
     # Takes back what is too late to go out.
     retire: Callable[[str, Actor, str], Retired]
+    reserves: Reserves
     # Stops the account if the network rejected its credential.
     rejected: Rejected
     now: Callable[[], datetime]
@@ -170,6 +176,20 @@ class Sending:
         self, account_id: str, actor: Actor, request_id: str, done: dict[str, Any]
     ) -> CommandResult:
         turn = self.queue.turn(account_id)
+        if not turn.gap:
+            return self._due(turn, account_id, actor, request_id, done)
+        # They are told whatever happens next.
+        warnings: tuple[WarningInfo, ...] = ()
+        try:
+            turn, warnings = self.reserves.fill(turn, account_id, actor, request_id)
+            result = self._due(turn, account_id, actor, request_id, done)
+        except CommandError as error:
+            raise with_warnings(error, warnings) from None
+        return replace(result, warnings=(*warnings, *result.warnings))
+
+    def _due(
+        self, turn: Turn, account_id: str, actor: Actor, request_id: str, done: dict[str, Any]
+    ) -> CommandResult:
         data = done | {"account": turn.facts, "plan": turn.plan()}
         if turn.open:
             open_one = turn.open[0].publication["publication_id"]
@@ -229,7 +249,13 @@ class Sending:
         store = self.folder(project_id, video_id, True)
         name = f"{account_id}.json"
         stored = store.read(name)
-        if stored is None or self.codec.parse(name, stored) != chosen:
+        before = None if stored is None else self.codec.parse(name, stored)
+        # A gap has no due publication of its own: what was chosen is a reserve, still a draft.
+        if (
+            stored is None
+            or before is None
+            or not (was_draft(before, chosen) if turn.gap else before == chosen)
+        ):
             raise CommandError(
                 REVISION_CONFLICT,
                 "La publicación ha cambiado mientras se comprobaba.",
@@ -238,6 +264,7 @@ class Sending:
         attempt = _Attempt(
             project_id, video_id, account_id, actor, request_id, store, stored, chosen
         )
+        attempt.until = self._end_of_day(turn) if turn.gap else None
         opened = {
             "attempt_id": self.new_attempt_id(),
             "host_id": self.host(project_id),
@@ -259,6 +286,8 @@ class Sending:
                 raise
             self._fail(attempt, error)
             raise self._told(error, attempt, data) from None
+        if turn.gap:
+            self._note(attempt, SCHEDULED, Status.DRAFT, Status.SCHEDULED)
         self._note(attempt, SENDING, Status.SCHEDULED)
         return attempt, content
 
@@ -299,6 +328,8 @@ class Sending:
             ) from None
         self._published(attempt, post_id)
         self._link(attempt, self.uploading.publisher.link(target, post_id))
+        ids = (attempt.project_id, attempt.video_id, attempt.actor, attempt.request_id)
+        attempt.warnings += self.reserves.spend(*ids)
         return CommandResult(
             data=data | self._result(attempt) | {"changed": True},
             text=f"Publicada: {attempt.document['url'] or post_id}.",
@@ -351,6 +382,18 @@ class Sending:
                 "El envío ha tardado demasiado y se ha dejado antes de publicar.",
                 "No se ha publicado nada. Programa la publicación de nuevo.",
             )
+        if attempt.until is not None and self.now() >= attempt.until:
+            raise CommandError(
+                INVALID_TRANSITION,
+                "Ha terminado el día que iba a cubrir la reserva.",
+                "No se ha publicado nada. Programa la publicación de nuevo.",
+            )
+
+    def _end_of_day(self, turn: Turn) -> datetime:
+        assert turn.account.timezone is not None  # without one there is no gap
+        zone = ZoneInfo(turn.account.timezone)
+        tomorrow = day_of(self.now(), zone) + timedelta(days=1)
+        return datetime.combine(tomorrow, time(), zone).astimezone(UTC)
 
     def _require_own(self, attempt: _Attempt) -> None:
         if attempt.store.read(attempt.name) != attempt.content:
@@ -381,7 +424,11 @@ class Sending:
     def _require_turn(self, attempt: _Attempt) -> None:
         """E05-REQ-04.4 again: another send of the account may have begun, or gone out."""
         taken = self.queue.taken_from(
-            attempt.account_id, attempt.project_id, attempt.document, attempt.last
+            attempt.account_id,
+            attempt.project_id,
+            attempt.document,
+            attempt.last,
+            alone=attempt.until is not None,
         )
         if taken is not None:
             raise CommandError(
@@ -498,13 +545,16 @@ class Sending:
         except CommandError:
             return
 
-    def _note(self, attempt: _Attempt, event: str, before: Status) -> None:
+    def _note(
+        self, attempt: _Attempt, event: str, before: Status, after: Status | None = None
+    ) -> None:
+        """`after` is for a step that was never written on its own."""
         document = attempt.document
         change = ProjectChange(
             event,
             document["publication_id"],
             before.value,
-            document["status"],
+            document["status"] if after is None else after.value,
             attempt.actor,
             attempt.request_id,
             reason=attempt.last["error"],

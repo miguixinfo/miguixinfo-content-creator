@@ -6,6 +6,7 @@ Only registered here: the queue (E05) and the budget gate (E04) enforce them.
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import time
 from enum import StrEnum
 from typing import Any, Final
 
@@ -124,6 +125,19 @@ def account_document(new: NewAccount) -> dict[str, Any]:
             "reserve_after": None,
         },
     }
+
+
+# Meta admits no more than this in a day, and a year is as good as never.
+MAX_PER_DAY: Final = 50
+MAX_STALE_H: Final = 24 * 365
+# A send lasts some ten minutes, and a reserve has to go out in its own day.
+LAST_RESERVE: Final = time(23, 30)
+
+
+def local_clock(value: str) -> time | None:
+    """`HH:MM`, as `reserve_after` is written; None if it is anything else."""
+    found = re.fullmatch(r"([01][0-9]|2[0-3]):([0-5][0-9])", value)
+    return None if found is None else time(int(found[1]), int(found[2]))
 
 
 def public_account(document: Mapping[str, Any]) -> dict[str, Any]:

@@ -29,7 +29,7 @@ from mcc.workspace.application.video_records import (
     VideoRecord,
     VideoRecords,
 )
-from mcc.workspace.application.videos import StoredPublication, StoredPublications
+from mcc.workspace.application.videos import ReserveVideos, StoredPublication, StoredPublications
 from mcc.workspace.domain.approval import (
     ApprovalRefusal,
     HashedRender,
@@ -46,6 +46,7 @@ from mcc.workspace.domain.permissions import (
     SpendingLimit,
     is_credential_ref,
     is_service_name,
+    local_clock,
 )
 from mcc.workspace.domain.project import SendBlock
 from mcc.workspace.domain.send_permission import Blocker, Impediment, SendPermission
@@ -86,6 +87,8 @@ from mcc.workspace.wiring import (
     register_render,
     render_file,
     repository_brain,
+    reserve_used,
+    reserve_videos,
     scratch_folder,
     send_permission,
     set_credential_status,
@@ -133,6 +136,7 @@ __all__ = [
     "Refusal",
     "RenderControl",
     "RenderKind",
+    "ReserveVideos",
     "SendBlock",
     "SendPermission",
     "SendStatus",
@@ -168,6 +172,7 @@ __all__ = [
     "inheritable_store_lock",
     "is_credential_ref",
     "is_service_name",
+    "local_clock",
     "new_identifier",
     "new_sync_site",
     "note_change",
@@ -184,6 +189,8 @@ __all__ = [
     "render_file",
     "repository_brain",
     "require_account_identifier",
+    "reserve_used",
+    "reserve_videos",
     "scratch_folder",
     "send_permission",
     "set_credential_status",

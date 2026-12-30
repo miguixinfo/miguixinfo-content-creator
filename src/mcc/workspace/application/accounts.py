@@ -1,9 +1,10 @@
 """Create and show accounts, which the projects of the store share (E02-REQ-02)."""
 
 import zoneinfo
-from contextlib import ExitStack
+from collections.abc import Callable, Mapping
+from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Final
 
 from mcc.shared.api import (
     ACCOUNT_NOT_FOUND,
@@ -13,25 +14,35 @@ from mcc.shared.api import (
     INVALID_TIMEZONE,
     MANIFEST_INVALID,
     REVISION_CONFLICT,
+    USAGE_ERROR,
+    Actor,
     CommandError,
     CommandResult,
     WarningInfo,
     shown,
 )
 from mcc.workspace.application.projects import Manifests, Projects, sync_warnings
+from mcc.workspace.application.status import ProjectChange
 from mcc.workspace.domain.permissions import (
     ACCOUNT_FILE,
     ACCOUNTS,
+    LAST_RESERVE,
+    MAX_PER_DAY,
+    MAX_STALE_H,
     NewAccount,
     account_document,
     is_credential_ref,
     is_text,
+    local_clock,
     public_account,
 )
-from mcc.workspace.domain.project import STORE_FILE, is_project_id
+from mcc.workspace.domain.project import PROJECT_FILE, STORE_FILE, is_project_id
 
 # Names that mean whatever the machine that reads them is set to, or nothing.
 _NOT_ZONES = frozenset({"localtime", "Factory"})
+# The limits given, by their name in the manifest; None empties one.
+Limits = Mapping[str, int | str | None]
+LIMITS_SET: Final = "account.limits_set"
 
 
 @dataclass(frozen=True)
@@ -42,8 +53,18 @@ class CredentialChange:
 
 
 @dataclass(frozen=True)
+class LimitsOrder:
+    account_id: str
+    actor: Actor
+    request_id: str
+    dry_run: bool
+
+
+@dataclass(frozen=True)
 class Accounts:
     projects: Projects
+    # Adds the event of a change to the history of a project.
+    note: Callable[[str, ProjectChange], tuple[WarningInfo, ...]]
 
     def create(self, new: NewAccount, dry_run: bool) -> CommandResult:
         _check(new)
@@ -99,6 +120,53 @@ class Accounts:
             data={"account": account, "path": folder}, text="\n".join([*lines, f"path: {folder}"])
         )
 
+    def set_limits(self, order: LimitsOrder, limits: Limits) -> CommandResult:
+        """E05-REQ-10.4: only what is given changes, and None empties it.
+
+        It never touches `publishing.enabled` nor gives permission to publish.
+        """
+        require_account_identifier(order.account_id)
+        _check_limits(limits)
+        manifests, settings = self.projects.open_store(writes=not order.dry_run)
+        folder = manifests.account(order.account_id)
+        warnings: tuple[WarningInfo, ...] = ()
+        changed = False
+        key = folder.path(ACCOUNT_FILE)
+        with nullcontext() if order.dry_run else self.projects.lock(settings, key):
+            require_account(manifests, order.account_id)
+            found = folder.load(ACCOUNT_FILE)
+            assert found is not None  # it was just required, under the lock
+            before = found.document["publishing"]
+            document = found.document | {"publishing": before | dict(limits)}
+            differs = document != found.document
+            if differs and order.dry_run:
+                folder.check(ACCOUNT_FILE, document)
+            elif differs:
+                written = folder.replace(ACCOUNT_FILE, document, found.fingerprint)
+                changed, warnings = True, sync_warnings(written)
+        if changed:
+            # The account has no history of its own: it goes in that of each project that uses it.
+            told = (_limits_text(before, limits), _limits_text(limits, limits))
+            for project_id in _projects_of(manifests, order.account_id):
+                warnings += self._noted(project_id, order, told)
+        data: dict[str, Any] = {"changed": changed, "account": public_account(document)}
+        text = f"Límites de «{order.account_id}» guardados."
+        if not changed:
+            text = f"«{order.account_id}»: no se ha escrito nada."
+        if order.dry_run:
+            data["plan"] = {"changes": differs}
+        return CommandResult(data=data, text=text, warnings=warnings)
+
+    def _noted(
+        self, project_id: str, order: LimitsOrder, told: tuple[str, str]
+    ) -> tuple[WarningInfo, ...]:
+        change = ProjectChange(LIMITS_SET, order.account_id, *told, order.actor, order.request_id)
+        try:
+            return self.note(project_id, change)
+        except CommandError as error:
+            # The manifest rules (E02-REQ-06.2).
+            return (WarningInfo("EVENT_NOT_RECORDED", error.message),)
+
     def set_credential_status(
         self, account_id: str, status: str, credential_ref: str
     ) -> CredentialChange:
@@ -138,6 +206,8 @@ class AccountPublishing:
     max_per_day: int | None
     # Hours after which what is due no longer goes out; None if the account does not say.
     stale_after_h: int | None
+    # When a reserve may go out if the day is empty, in the zone of the account.
+    reserve_after: str | None
     # None if it does not exist.
     timezone: str | None
     platform: str
@@ -155,6 +225,7 @@ def publishing_of(account: dict[str, Any]) -> AccountPublishing:
         settings["runner"],
         settings["max_per_day"],
         settings["stale_after_h"],
+        settings["reserve_after"],
         zone if is_timezone(zone) else None,
         account["platform"],
         account["handle"],
@@ -190,6 +261,51 @@ def require_account_identifier(account_id: str) -> None:
             "El identificador de la cuenta no está en kebab-case.",
             "Usa minúsculas sin acentos, números y guiones sueltos, hasta 64 caracteres.",
         )
+
+
+def _check_limits(limits: Limits) -> None:
+    if not limits:
+        raise CommandError(
+            USAGE_ERROR, "No se ha indicado ningún límite.", "Añade al menos una opción."
+        )
+    # A delay of zero would take back everything as soon as it is due.
+    ranges = {"max_per_day": (0, MAX_PER_DAY), "stale_after_h": (1, MAX_STALE_H)}
+    for name, value in limits.items():
+        if value is None:
+            continue
+        if isinstance(value, str):
+            clock = local_clock(value)
+            right = clock is not None and clock <= LAST_RESERVE
+            rule = f"una hora como `20:48`, hasta las {LAST_RESERVE:%H:%M}"
+        else:
+            low, high = ranges[name]
+            right, rule = low <= value <= high, f"un número de {low} a {high}"
+        if not right:
+            raise CommandError(
+                MANIFEST_INVALID,
+                f"El valor de `{name}` no es {rule}.",
+                "Repite la orden con otro valor, o con `none` para dejarlo vacío.",
+                details={"field": name},
+            )
+
+
+def _limits_text(values: Mapping[str, Any], names: Mapping[str, object]) -> str:
+    return " ".join(
+        f"{name}={'none' if values[name] is None else values[name]}" for name in sorted(names)
+    )
+
+
+def _projects_of(manifests: Manifests, account_id: str) -> list[str]:
+    """Those that use the account. One that cannot be read has no history to write in."""
+    found = []
+    for project_id in manifests.project_ids():
+        try:
+            project = manifests.project(project_id).read(PROJECT_FILE)
+        except CommandError:
+            continue
+        if project is not None and account_id in project["accounts"]:
+            found.append(project_id)
+    return found
 
 
 def _check(new: NewAccount) -> None:
