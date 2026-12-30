@@ -23,8 +23,10 @@ Decidido por Miguel el 2026-12-29:
 
 Las historias 5.4, 5.5 y 5.6 están construidas y probadas con un servidor falso: `mcc` sabe publicar una vez, resolver
 los envíos dudosos, retirar lo caducado, usar la reserva, pararse si la red rechaza la clave y anotar los resultados.
-La cuenta real sigue apagada en `mcc`. Ahora toca el ensayo (5.8), que empieza cuando Miguel diga. Antes de encender
-una cuenta hay que medir cuánto tarda en verse en una máquina lo que escribe la otra.
+La cuenta real sigue apagada en `mcc`. El ensayo en paralelo (5.8) empezó el 2026-12-31 con el sí de Miguel; el primer
+día completo es el 1 de enero y hacen falta 7 limpios seguidos. Antes de encender una cuenta hay que medir cuánto tarda
+en verse en una máquina lo que escribe la otra, y decidir qué se hace con el control de calidad de los vídeos
+importados, que hoy los detendría.
 
 ## Lo que espera a Miguel
 
@@ -32,6 +34,7 @@ una cuenta hay que medir cuánto tarda en verse en una máquina lo que escribe l
   con la cuenta actual (comprobado el 2026-12-30). Quedan la segunda cuenta, si se quiere, y el permiso de estadísticas
   `instagram_manage_insights`, que hace falta para medir visitas (historia 5.6): sin él se guardan
   vacías. Con él puesto hay que repetir la comparación con el sistema antiguo.
+- Ensayo en paralelo (5.8): el sí al único ensayo de subida contra la cuenta real.
 - La cifra del punto 4.
 
 Las bandas de cada OKR están en la [iniciativa](initiative-content-creator/initiative-content-creator.md#okrs); aquí no
