@@ -768,6 +768,21 @@ posteriores están en
     `EAA` en mayúsculas, lo que genera `mcc` no se toma por clave.
   - **Pendiente:** el `request_id` de voz (`<hex>-<clave>`) y el `subject_id` `gen:<sha256>` pasan también por el
     detector; solo fallaría con formas en mayúsculas que el programa no genera.
+- 2026-12-30 — Historia 5.4, entrega (a): `queue list` y el plan de `queue tick`. Sin red y sin escribir. **Pendiente de
+  que el arquitecto confirme** lo añadido a contracts-outline.md.
+  - `--execute` no existe todavía: pedirlo es un error de uso (2). Llega con la entrega (c).
+  - El plan usa las mismas comprobaciones que `preflight` y sale con 0 aunque algo impida enviar.
+  - Solo se elige lo que está en `<account_id>.json`. Las copias en conflicto no se eligen, pero sí cuentan para el
+    límite diario, una vez por publicación.
+  - Día de un envío: el de `published_at` en la zona de la cuenta; si no consta, el de sus intentos no rechazados. En una
+    importada de la que solo consta el día, ese día tal como está escrito. Un `publishing` sin ninguna fecha cuenta como
+    de hoy; lo demás enviado sin fecha no cuenta, porque bloquearía la cuenta para siempre, y sale en `sent_undated`.
+  - Un intento que aún no ha dado la orden de publicar cuenta también hoy, aunque empezara ayer.
+  - Una máquina que no declara `MCC_HOST_ROLE` (ni en `config.toml`) no es la que publica: el valor por defecto `local`
+    no basta (AD-13).
+  - Si la zona de la cuenta no existe, `sent_today` es `null` y el plan lo señala con `timezone_invalid`.
+  - Una publicación ilegible, de cualquier cuenta, detiene la cola con `MANIFEST_INVALID`: podría ser de esta (INV-7).
+  - Una vencida que lleva más de `stale_after_h` se elige y sale con `schedule_expired`. Retirarla es de la historia 5.5.
 
 ## Resultados de spikes
 

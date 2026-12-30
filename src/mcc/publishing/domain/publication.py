@@ -11,6 +11,7 @@ from mcc.shared.domain.secrets import looks_secret
 
 SCHEMA_VERSION: Final = 1
 PUBLICATION_ID_PATTERN: Final = r"^pub_[0-9A-HJKMNP-TV-Z]{26}$"
+VIDEO_ID_PATTERN: Final = r"^vid_[0-9A-HJKMNP-TV-Z]{26}$"
 DRAFTED: Final = "publication.drafted"
 SCHEDULED: Final = "publication.scheduled"
 UNSCHEDULED: Final = "publication.unscheduled"

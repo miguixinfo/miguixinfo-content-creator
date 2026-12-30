@@ -51,7 +51,13 @@ from mcc.workspace.adapters.outbound.manifests import (
     to_yaml,
 )
 from mcc.workspace.adapters.outbound.renders import FileRenders
-from mcc.workspace.application.accounts import Accounts
+from mcc.workspace.application.accounts import (
+    AccountPublishing,
+    Accounts,
+    publishing_of,
+    require_account,
+    require_account_identifier,
+)
 from mcc.workspace.application.adoption import Adoption
 from mcc.workspace.application.approvals import Approvals, NewRender
 from mcc.workspace.application.config import StoreCheck, Workspace, show_config
@@ -604,6 +610,13 @@ def publication_folder(project_id: str, video_id: str, *, writes: bool) -> TextS
     _, settings = _projects().open_project(project_id, writes)
     locks = FileLocks(_value(settings[STATE_DIR]))
     return TextFolder(Path(folder) / PUBLICATIONS, locks)
+
+
+def account_publishing(account_id: str) -> AccountPublishing:
+    """How an account that exists publishes. Read only."""
+    require_account_identifier(account_id)
+    manifests, _ = _projects().open_store(writes=False)
+    return publishing_of(require_account(manifests, account_id))
 
 
 def account_publications(account_id: str) -> StoredPublications:

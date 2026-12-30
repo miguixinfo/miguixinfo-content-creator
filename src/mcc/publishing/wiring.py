@@ -5,12 +5,13 @@ from datetime import UTC, datetime
 import typer
 
 from mcc.media.api import VideoUnreadable, video_tool
-from mcc.publishing.adapters.inbound.commands import Operations, publish_app
+from mcc.publishing.adapters.inbound.commands import Operations, publish_app, queue_app
 from mcc.publishing.adapters.outbound.documents import JsonPublications, publication_schema
 from mcc.publishing.application.adopt import Adopting
 from mcc.publishing.application.checks import Files, measured
 from mcc.publishing.application.draft import Drafting, Order
 from mcc.publishing.application.preflight import Preflight
+from mcc.publishing.application.queue import Queue
 from mcc.publishing.application.schedule import Publications, Scheduling, Unscheduling
 from mcc.publishing.domain.adoption import Adopted, Legacy
 from mcc.publishing.domain.publication import Draft, may_have_gone_out
@@ -27,6 +28,8 @@ from mcc.workspace.api import (
     SendPermission,
     TextStore,
     account_publications,
+    account_publishing,
+    declared_host_role,
     every_publication,
     new_identifier,
     note_change,
@@ -74,10 +77,33 @@ def publish_commands(control: RenderControl) -> typer.Typer:
         return Unscheduling(publications, require_account_identifier).unschedule(order)
 
     def preflight(project_id: str, video_id: str, account_id: str) -> CommandResult:
-        checking = Preflight(folder, permission, files, every_publication, codec, _now)
-        return checking.preflight(project_id, video_id, account_id)
+        return _preflight(control).preflight(project_id, video_id, account_id)
 
     return publish_app(Operations(draft, schedule, unschedule, preflight))
+
+
+def queue_commands(control: RenderControl) -> typer.Typer:
+    """`control` proves that a render passed its quality control."""
+
+    def queue() -> Queue:
+        examine = _preflight(control).examine
+        codec = JsonPublications()
+        return Queue(
+            account_publishing, every_publication, examine, declared_host_role, codec, _now
+        )
+
+    return queue_app(
+        lambda account_id: queue().list_queue(account_id),
+        lambda account_id: queue().plan(account_id),
+    )
+
+
+def _preflight(control: RenderControl) -> Preflight:
+    def permission(project_id: str, video_id: str, account_id: str) -> SendPermission:
+        return send_permission(project_id, video_id, account_id, control)
+
+    files = Files(render_file, video_tool().probe)
+    return Preflight(_folder, permission, files, every_publication, JsonPublications(), _now)
 
 
 def _folder(project_id: str, video_id: str, writes: bool) -> TextStore:

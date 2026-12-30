@@ -66,6 +66,7 @@ def create_app() -> typer.Typer:
             "migrate": migration.migrate_commands(project_root),
             "project": workspace.project_commands(),
             "publish": publishing.publish_commands(studio.render_control),
+            "queue": publishing.queue_commands(studio.render_control),
             "script": voice.script_commands(),
             "sync": storage.sync_commands(os.environ, publishing.check_publication),
             "video": videos,
