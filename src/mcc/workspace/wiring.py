@@ -5,7 +5,7 @@ import platform
 import time
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -44,6 +44,7 @@ from mcc.workspace.adapters.outbound.machine import (
 from mcc.workspace.adapters.outbound.manifests import (
     DuplicateKey,
     FileManifests,
+    RehearsedManifests,
     TextFolder,
     from_yaml,
     manifest_schemas,
@@ -314,10 +315,11 @@ def project_turn(
 ) -> AbstractContextManager[ProjectTurn]:
     """The turn of a project to add lines to `<group>/<yyyymm>-<host_id>.jsonl`.
 
-    Only the spend ledger uses it. Nothing else of the project may change while it lasts, on
-    this machine, so no order about the same project runs inside it.
+    Only the spend ledger and the rehearsals of the handover use it. Nothing else of the
+    project may change while it lasts, on this machine, so no order about the
+    same project runs inside it.
     """
-    if group != "spend":
+    if group not in ("spend", "shadow"):
         raise ValueError("no such folder of lines")
     return Turns(_projects(), FileLines).take(project_id, group, writes)
 
@@ -629,6 +631,21 @@ def send_permission(
     clock = now or (lambda: datetime.now(UTC))
     permissions = SendPermissions(_approvals(), read_history, clock)
     return permissions.ask(project_id, video_id, account_id, control, attempt_id)
+
+
+def rehearsed_permission(
+    project_id: str, video_id: str, account_id: str, control: RenderControl, now: datetime
+) -> SendPermission:
+    """What `send_permission` would say with the account on. Only the rehearsal of the
+    handover may ask: whoever sends would send with the account off."""
+
+    def manifests(store: str) -> RehearsedManifests:
+        return RehearsedManifests(store, rehearsed=account_id)
+
+    projects = replace(_projects(), manifests=manifests)
+    seen = replace(_approvals(), videos=replace(_videos(), projects=projects))
+    permissions = SendPermissions(seen, read_history, lambda: now)
+    return replace(permissions.ask(project_id, video_id, account_id, control), path=None)
 
 
 def publication_folder(project_id: str, video_id: str, *, writes: bool) -> TextStore:

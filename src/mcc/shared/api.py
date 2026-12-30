@@ -16,6 +16,7 @@ from mcc.shared.domain.envelope import (
     WarningInfo,
 )
 from mcc.shared.domain.errors import (
+    ACCOUNT_ENABLED,
     ACCOUNT_NOT_FOUND,
     ACCOUNT_NOT_LINKED,
     ALREADY_EXISTS,
@@ -127,6 +128,7 @@ from mcc.shared.domain.secrets import (
 from mcc.shared.domain.text import printable
 
 __all__ = [
+    "ACCOUNT_ENABLED",
     "ACCOUNT_NOT_FOUND",
     "ACCOUNT_NOT_LINKED",
     "ALREADY_EXISTS",

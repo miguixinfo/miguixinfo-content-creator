@@ -2,6 +2,7 @@
 
 import time
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -25,6 +26,7 @@ from mcc.publishing.application.reconcile import Reconciling
 from mcc.publishing.application.reserve import Reserves
 from mcc.publishing.application.schedule import Publications, Scheduling, Unscheduling
 from mcc.publishing.application.send import Sending
+from mcc.publishing.application.shadow import Shadow, ShadowDecision
 from mcc.publishing.application.upload import Rehearsal, Uploading
 from mcc.publishing.domain.adoption import Adopted, Legacy
 from mcc.publishing.domain.publication import Draft, may_have_gone_out
@@ -37,6 +39,7 @@ from mcc.shared.api import (
     SchemaDocument,
 )
 from mcc.workspace.api import (
+    AccountPublishing,
     RenderControl,
     SendPermission,
     TextStore,
@@ -48,6 +51,7 @@ from mcc.workspace.api import (
     new_identifier,
     note_change,
     publication_folder,
+    rehearsed_permission,
     render_file,
     require_account_identifier,
     reserve_used,
@@ -172,6 +176,31 @@ def _queue(control: RenderControl) -> Queue:
         codec,
         _now,
     )
+
+
+def shadow_decision(account_id: str, at: datetime, control: RenderControl) -> ShadowDecision:
+    """What the queue would do at that time with the account on. Read only, and no network."""
+
+    def permission(
+        project_id: str, video_id: str, account_id: str, attempt_id: str | None
+    ) -> SendPermission:
+        return rehearsed_permission(project_id, video_id, account_id, control, at)
+
+    def account(account_id: str) -> AccountPublishing:
+        return replace(account_publishing(account_id), enabled=True)
+
+    def now() -> datetime:
+        return at
+
+    examine = replace(_preflight(control), permission=permission, now=now).examine
+    queue = replace(
+        _queue(control),
+        account=account,
+        examine=examine,
+        host_role=lambda: account(account_id).runner,
+        now=now,
+    )
+    return Shadow(queue).decide(account_id)
 
 
 def _reconciling(control: RenderControl) -> Reconciling:

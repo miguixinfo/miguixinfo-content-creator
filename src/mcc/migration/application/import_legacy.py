@@ -51,6 +51,8 @@ PUBLICATION_CHANGED = "PUBLICATION_CHANGED"
 UNMATCHED_PUBLICATION = "UNMATCHED_PUBLICATION"
 PUBLICATION_INCOMPLETE = "PUBLICATION_INCOMPLETE"
 IMPORT_INCOMPLETE = "IMPORT_INCOMPLETE"
+# Of a folder that is not of the project and the account of the order.
+OF_ANOTHER = "of_another"
 MEASUREMENT_CHANGED = "MEASUREMENT_CHANGED"
 # Reasons of a publication that leave something of the source behind: no handover yet.
 NOT_HANDED_OVER = frozenset(
@@ -122,7 +124,15 @@ class ImportLegacy:
     publications: Publications
     now: Callable[[], datetime]
 
-    def run(self, folder: str, request_id: str, dry_run: bool, with_general: bool) -> CommandResult:
+    def run(
+        self,
+        folder: str,
+        request_id: str,
+        dry_run: bool,
+        with_general: bool,
+        # The only project and account that it may write in; None is what the source says.
+        only: tuple[str, str] | None = None,
+    ) -> CommandResult:
         store_root, work = self.store.write_roots()
         source = self.open_source(folder, store_root)
         self._require_apart(source.root, store_root, work)
@@ -132,6 +142,17 @@ class ImportLegacy:
             if not source.is_dir(name):
                 raise _invalid_source(name, "missing_folder")
         routine = _routine(source)
+        if only not in (None, (routine.project_id, routine.account_id)):
+            raise CommandError(
+                LEGACY_SOURCE_INVALID,
+                f"Esa carpeta es de «{routine.project_id}» y de la cuenta «{routine.account_id}».",
+                "Indica el proyecto y la cuenta de la carpeta.",
+                details={
+                    "reason": OF_ANOTHER,
+                    "project_id": routine.project_id,
+                    "account_id": routine.account_id,
+                },
+            )
         excluded: list[dict[str, Any]] = []
         account = (routine.handle, routine.account_id)
         queue = [

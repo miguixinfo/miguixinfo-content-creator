@@ -886,6 +886,17 @@ posteriores están en
   - Una publicación normal fallada ese día no cuenta como enviada: la reserva puede salir.
   - Las cuentas no tienen historial: `account.limits_set` se anota en cada proyecto que usa la cuenta.
   - Máximos de `set-limits`: 50 envíos al día y un año de retraso, con un mínimo de 1 hora. Son topes contra errores de escritura, no de Meta.
+- 2026-12-30 — Historia 5.8 (a): `migrate shadow-run`. Por confirmar por el arquitecto: la orden, el código
+  `ACCOUNT_ENABLED` y el archivo `shadow/`. Decidido por la PO:
+  - **Decide como si la cuenta estuviera encendida** y esta fuera la máquina que publica: se lee así, sin escribirlo en
+    ningún sitio. Un test de arquitectura impide que nadie más use esa vista, porque quien envía enviaría con ella.
+  - **Lo que se aparta** (`ignored`): el control de calidad de los vídeos importados, que nunca lo pasaron. **Antes del
+    relevo** hay que resolverlo: encendida la cuenta, `quality_not_passed` sí los detendría.
+  - **No se aparta** una publicación sin identificar (`unidentified_publication`): detendría la cola de verdad.
+  - **`project_turn`** lo usa ahora también `shadow_file.py`, que comprueba cada línea con su modelo antes de escribirla;
+    el test de arquitectura que lista quién puede usarlo lo recoge.
+  - **Tarde:** un ensayo que acaba después de su hora se guarda con `late: true`; la rutina ya habría publicado y el día no
+    sirve para comparar.
 
 ## Resultados de spikes
 
