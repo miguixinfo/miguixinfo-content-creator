@@ -115,7 +115,6 @@ Los requisitos son literales del PRD; la PO solo añade la etiqueta `(OKR-N)` al
 
 ## Notes
 
-- Resultado de la prueba 1: [SP-1](../../../decisions.md#sp-1--acceso-a-meta-con-la-cuenta-actual-2026-12-30). Queda abierta la segunda cuenta.
 - Open question: OQ-4, ¿cuántos días dura la prueba en paralelo? Valor de trabajo: 7. La cierra Miguel antes del relevo.
 - Open question: OQ-5, ¿está creado el canal de YouTube y con qué cuenta? Valor de trabajo: E05 se cierra con Instagram y deja YouTube probado en ensayo. La cierra Miguel.
 - Open question: OQ-6, ¿qué segunda cuenta o nicho se prueba? Valor de trabajo: un proyecto de prueba sin publicar. La cierra Miguel.

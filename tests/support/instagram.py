@@ -10,6 +10,15 @@ import httpx
 
 USER = "17840000000000001"
 OTHER_USER = "17840000000000002"
+FIGURES: dict[str, Any] = {
+    "like_count": 7,
+    "comments_count": 0,
+    "views": 300,
+    "reach": 250,
+    "shares": 2,
+    "saved": 3,
+    "ig_reels_avg_watch_time": 2360,
+}
 # Answers the n-th call of a kind; None leaves the usual answer.
 Fault = Callable[[int], httpx.Response | None]
 
@@ -29,8 +38,8 @@ def lost() -> httpx.Response:
 
 @dataclass
 class FakeInstagram:
-    """Records every request by kind: accounts, container, upload, status, recent, publish
-    and link."""
+    """Records every request by kind: accounts, container, upload, status, recent, publish,
+    link and figures."""
 
     faults: dict[str, Fault] = field(default_factory=dict)
     # What the container answers at each question; the last one repeats.
@@ -41,6 +50,9 @@ class FakeInstagram:
     posted: str | None = None
     # Whether the account has more than those.
     more: bool = False
+    # What it says of every post, and of the account.
+    figures: dict[str, Any] = field(default_factory=lambda: dict(FIGURES))
+    followers: Any = 120
     requests: list[tuple[str, httpx.Request]] = field(default_factory=list)
     calls: Counter[str] = field(default_factory=Counter)
 
@@ -52,12 +64,33 @@ class FakeInstagram:
         fault = self.faults.get(kind)
         if fault is not None and (answer := fault(self.calls[kind])) is not None:
             return answer
+        if kind == "figures":
+            fields = request.url.params["fields"]
+            return httpx.Response(200, json=self._figures(fields))
         return httpx.Response(200, json=self._usual(kind))
+
+    def _figures(self, fields: str) -> dict[str, Any]:
+        public = {n: v for n, v in self.figures.items() if n in ("like_count", "comments_count")}
+        found = {"id": "9001", **public}
+        if "insights" in fields:
+            assert fields == (
+                "like_count,comments_count,"
+                "insights.metric(views,reach,shares,saved,ig_reels_avg_watch_time)"
+            )
+            private = {n: v for n, v in self.figures.items() if n not in public}
+            found["insights"] = {
+                "data": [
+                    {"name": n, "period": "lifetime", "values": [{"value": v}]}
+                    for n, v in private.items()
+                ]
+            }
+        return found
 
     def _usual(self, kind: str) -> dict[str, Any]:
         if kind == "accounts":
             names = [(OTHER_USER, "otra.cuenta"), (USER, "uno")]
-            return {"data": [{"id": i, "username": name} for i, name in names]}
+            more = {"followers_count": self.followers}
+            return {"data": [{"id": i, "username": name} | more for i, name in names]}
         if kind == "status":
             number = min(self.calls["status"], len(self.statuses))
             return {"status_code": self.statuses[number - 1], "id": "1"}
@@ -101,6 +134,9 @@ def _kind(request: httpx.Request) -> str:
         return "container"
     if path == f"/v25.0/{USER}/media":
         return "recent"
+    if "like_count" in request.url.params.get("fields", ""):
+        assert request.method == "GET"
+        return "figures"
     if request.url.params.get("fields") == "permalink":
         return "link"
     return known.get(last, "status")

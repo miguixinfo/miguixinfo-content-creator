@@ -886,6 +886,24 @@ posteriores están en
   - Una publicación normal fallada ese día no cuenta como enviada: la reserva puede salir.
   - Las cuentas no tienen historial: `account.limits_set` se anota en cada proyecto que usa la cuenta.
   - Máximos de `set-limits`: 50 envíos al día y un año de retraso, con un mínimo de 1 hora. Son topes contra errores de escritura, no de Meta.
+- 2026-12-30 — Historia 5.6: `metrics collect`. Probado contra un servidor falso y una vez con la cuenta real, sobre una
+  copia del almacén y solo leyendo: sin el permiso, Meta contesta el error 10 y quedan los me gusta y los comentarios, con
+  los mismos valores que `medir.py` anotó en esa ventana. **Pendiente de que lo confirme el arquitecto:**
+  - Me gusta, comentarios y estadísticas se piden en una llamada por publicación, con los mismos campos que `medir.py`. Si
+    Meta contesta que falta el permiso, una segunda llamada pide solo lo público, y a las siguientes publicaciones ya no se
+    les piden las estadísticas. Falta ver la respuesta con el permiso puesto (OQ-14): hasta entonces, OKR-3 queda pendiente
+    y hay que repetir la comparación con las visitas.
+  - Si Meta rechaza las estadísticas de un vídeo por otro motivo, no se guarda nada a medias: la publicación sale como
+    fallo y se repite mientras dure el margen. `medir.py` sí anotaba los me gusta.
+  - Los seguidores se piden una vez por ejecución. Si esa lectura falla no se mide nada, porque demuestra que la clave ve
+    la cuenta. Queda margen para repetir.
+  - Si Meta limita las llamadas, rechaza la clave o contesta un 403, no se consulta nada más. Un rechazo para la cuenta,
+    como al publicar; que solo falte el permiso de estadísticas, no.
+  - Una ventana ya medida no se repite aunque sus visitas estén vacías: añadir el permiso no rellena lo anterior.
+  - Una publicación con el día 28 medido y sin cerrar, también importada, se cierra en la siguiente ejecución. Una que
+    pierde esa ventana se queda en `published`.
+  - Una importada sin identificador de Instagram no se puede medir: se dice, y no cuenta como fallo.
+  - Medir funciona con la cuenta apagada y con el almacén en pausa: no publica nada.
 - 2026-12-30 — Historia 5.8 (a): `migrate shadow-run`. Por confirmar por el arquitecto: la orden, el código
   `ACCOUNT_ENABLED` y el archivo `shadow/`. Decidido por la PO:
   - **Decide como si la cuenta estuviera encendida** y esta fuera la máquina que publica: se lee así, sin escribirlo en
@@ -2423,47 +2441,3 @@ que decide Miguel.
     intentar» en el reproductor, «Este vídeo todavía no tiene ninguna versión.», «Cuando el agente monte una, la verás
     aquí.», «Esta versión no guarda su cadencia: no se puede avanzar fotograma a fotograma.», «No se ha podido leer el
     vídeo» y «Aviso al leer el vídeo».
-
-### SP-1 — Acceso a Meta con la cuenta actual (2026-12-30)
-
-**Alcance:** solo @gravedad.opcional, por decisión de Miguel ese día, y solo lecturas. No se ha subido ni publicado nada.
-La segunda cuenta sigue **abierta** (OQ-6): no se ha probado si la misma credencial puede subir a dos.
-
-**Método.** Tres peticiones `GET` a `graph.facebook.com`, API v25.0, con la credencial que añade el proxy de la nube
-(`INSTAGRAM_PRINCIPAL`) y fuera de las horas de la rutina. Tres llamadas de las 10 permitidas, a las 09:42 UTC.
-
-| Llamada | Resultado |
-|---|---|
-| Cuentas asignadas a la credencial (`me/assigned_instagram_accounts`) | 200: solo @gravedad.opcional, con 10 publicaciones |
-| Última publicación (`media`, límite 1) | 200: un `REELS`, con me gusta y comentarios |
-| Estadísticas de esa publicación (`insights`) | 400: `OAuthException`, código 10, sin subcódigo |
-
-El recuento de publicaciones es de antes de la prueba. No se ha repetido después: ninguna de las tres llamadas escribe.
-
-| Métrica | ¿La da hoy? |
-|---|---|
-| Me gusta y comentarios | Sí, al leer la publicación |
-| Visitas, alcance, compartidos, guardados y tiempo medio de visionado | No: falta el permiso `instagram_manage_insights` |
-
-| Situación | Cómo la distingue Meta | ¿Visto aquí? |
-|---|---|---|
-| Permiso que falta | 400 o 403 con código 10, o 200 a 299 | Sí, el código 10 |
-| Aplicación bloqueada | Subcódigo 5258005 | Sí, el 2026-12-23 |
-| Clave no válida o caducada | 401 o código 190 | No |
-
-**Nivel de acceso.** Para cuentas propias basta el acceso estándar, sin revisión de la aplicación, también con
-`instagram_manage_insights`
-([revisión](https://developers.facebook.com/documentation/instagram-platform/app-review) e
-[insights](https://developers.facebook.com/docs/instagram-platform/insights/), consultados el 2026-12-30).
-
-**Caducidad.** La clave de un usuario del sistema puede no caducar nunca o durar 60 días renovables; Meta recomienda lo
-segundo
-([fuente](https://developers.facebook.com/docs/business-management-apis/system-users/install-apps-and-generate-tokens),
-consultada el 2026-12-30). La actual, según el panel que vio Miguel, no caduca.
-
-La nube no puede abrir esas páginas: lo anterior sale de los resúmenes de un buscador que las cita.
-
-**Consecuencias.** AD-10 y AD-22 se mantienen con una cuenta. `mcc` elige la cuenta por su `handle` entre las asignadas a
-la credencial. La historia 4 no espera a nada de esto. La historia 6 necesita que Miguel añada el permiso; mientras, se
-miden me gusta y comentarios. Antes de dar de alta otra cuenta hay que repetir la primera llamada y un ensayo de subida
-con ella.

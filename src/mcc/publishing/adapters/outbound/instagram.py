@@ -6,6 +6,7 @@ a header or what the network says, only its error numbers.
 """
 
 import json
+import math
 import re
 import time
 from collections.abc import Callable
@@ -19,6 +20,7 @@ from mcc.integrations.api import Credential, Secret
 from mcc.publishing.application.ports import (
     CommitRejected,
     CommitUnknown,
+    Figures,
     Post,
     Recent,
     Sent,
@@ -57,6 +59,17 @@ _LIMITED: Final = (4, 17, 32, 341, 368, 613)
 # What says for sure that the order to publish was not obeyed: a bad parameter, a rejected
 # credential, a missing permission and a video that is not ready.
 _REFUSED: Final = (10, 100, *_TOKEN_REJECTED, 9007)
+# What only the owner of the account sees needs this permission of the credential.
+INSIGHTS_PERMISSION: Final = "instagram_manage_insights"
+# Their names, and ours. `plays` and `impressions` were withdrawn: asking for them fails whole.
+_PUBLIC: Final = {"like_count": "likes", "comments_count": "comments"}
+_PRIVATE: Final = {
+    "views": "views",
+    "reach": "reach",
+    "shares": "shares",
+    "saved": "saves",
+    "ig_reels_avg_watch_time": "avg_watch_s",
+}
 _LINK: Final = re.compile(r"https://www\.instagram\.com/[A-Za-z0-9_./-]{1,200}")
 
 
@@ -68,7 +81,7 @@ class _Answer:
 
 
 class Instagram:
-    """The `Publisher` of Instagram."""
+    """The `Publisher` and the `Statistics` of Instagram."""
 
     def __init__(
         self,
@@ -153,6 +166,32 @@ class Instagram:
         except (UploadFailed, CommandError):
             return None
 
+    def followers(self, target: Target) -> int | None:
+        account = self._account(target, self._credential(target.credential_ref), "followers_count")
+        return _count(account.get("followers_count"))
+
+    def figures(self, target: Target, post_id: str, *, private: bool) -> Figures:
+        # It goes into an address.
+        if not (post_id.isascii() and post_id.isdigit()):
+            raise _not_understood()
+        credential = self._credential(target.credential_ref)
+        fields = ",".join(_PUBLIC)
+        if private:
+            wanted = f"{fields},insights.metric({','.join(_PRIVATE)})"
+            try:
+                return Figures(_figures(self._ask(post_id, {"fields": wanted}, credential)))
+            except UploadFailed as failure:
+                if not _lacks_permission(failure.error):
+                    raise
+        # The credential is good if it can read the rest; if not, this says so.
+        try:
+            public = _figures(self._ask(post_id, {"fields": fields}, credential))
+        except UploadFailed as failure:
+            if private:
+                failure.lacks = INSIGHTS_PERMISSION
+            raise
+        return Figures(public, lacks=INSIGHTS_PERMISSION)
+
     def _user(self, target: Target, credential: Credential) -> str:
         """The credential reaches every account assigned to it: the handle says which."""
         if target not in self._users:
@@ -160,14 +199,18 @@ class Instagram:
         return self._users[target]
 
     def _find_user(self, target: Target, credential: Credential) -> str:
-        answer = self._ask("me/assigned_instagram_accounts", {"fields": "id,username"}, credential)
+        return _identifier(self._account(target, credential))
+
+    def _account(self, target: Target, credential: Credential, *more: str) -> dict[str, Any]:
+        fields = {"fields": ",".join(("id", "username", *more))}
+        answer = self._ask("me/assigned_instagram_accounts", fields, credential)
         wanted = target.handle.removeprefix("@").casefold()
         accounts = answer.get("data")
         if not isinstance(accounts, list):
             raise _not_understood()
         for account in accounts:
             if isinstance(account, dict) and str(account.get("username")).casefold() == wanted:
-                return _identifier(account)
+                return account
         raise UploadFailed(
             CommandError(
                 ACCOUNT_NOT_FOUND,
@@ -300,6 +343,40 @@ def _identifier(document: dict[str, Any]) -> str:
     raise _not_understood()
 
 
+def _figures(post: dict[str, Any]) -> dict[str, int | float | None]:
+    """By our names. Whatever does not come, or is not a figure, is None and never 0."""
+    found = {ours: _count(post.get(theirs)) for theirs, ours in _PUBLIC.items()}
+    insights = post.get("insights")
+    listed = insights.get("data") if isinstance(insights, dict) else None
+    given = {}
+    for metric in listed if isinstance(listed, list) else []:
+        if isinstance(metric, dict):
+            values = metric.get("values")
+            last = values[0] if isinstance(values, list) and values else None
+            given[metric.get("name")] = last.get("value") if isinstance(last, dict) else None
+    private: dict[str, int | float | None] = {
+        ours: _count(given.get(theirs)) for theirs, ours in _PRIVATE.items()
+    }
+    watched = given.get("ig_reels_avg_watch_time")
+    if isinstance(watched, float) and math.isfinite(watched) and watched >= 0:
+        private["avg_watch_s"] = watched
+    if private["avg_watch_s"] is not None:
+        # It comes in thousandths.
+        private["avg_watch_s"] = round(private["avg_watch_s"] / 1000, 1)
+    return {**found, **private}
+
+
+def _count(value: object) -> int | None:
+    return value if type(value) is int and value >= 0 else None
+
+
+def _lacks_permission(error: CommandError) -> bool:
+    code = _number(error.details.get("code"))
+    if error.code != AUTH_REJECTED or error.details.get("subcode") == APP_BLOCKED:
+        return False
+    return code is not None and (code == 10 or 200 <= code <= 299)
+
+
 def _sent(post: dict[str, Any]) -> Sent:
     caption = post.get("caption")
     text = caption if isinstance(caption, str) else ""
@@ -366,7 +443,7 @@ def _accepted(answer: _Answer, *, again: bool) -> dict[str, Any]:
             "No se ha publicado nada. Espera unas horas antes de repetir la orden.",
             details=details,
         )
-        raise UploadFailed(limited, again=False)
+        raise UploadFailed(limited, again=False, halt=True)
     if answer.status == 401 or code in _TOKEN_REJECTED:
         raise _rejected(
             f"{said} Rechaza la credencial de la cuenta.",
@@ -386,11 +463,12 @@ def _accepted(answer: _Answer, *, again: bool) -> dict[str, Any]:
     passing = answer.status >= 500 or error.get("is_transient") is True
     # A 403 is never insisted on, whatever it says: Meta blocks who does (E05-REQ-08.1).
     repeat = (again or passing) and answer.status != 403
-    raise UploadFailed(_unavailable(said, details), again=repeat)
+    raise UploadFailed(_unavailable(said, details), again=repeat, halt=answer.status == 403)
 
 
 def _rejected(message: str, hint: str, details: dict[str, Any]) -> UploadFailed:
-    return UploadFailed(CommandError(AUTH_REJECTED, message, hint, details=details), again=False)
+    error = CommandError(AUTH_REJECTED, message, hint, details=details)
+    return UploadFailed(error, again=False, halt=True)
 
 
 def _number(value: object) -> int | None:

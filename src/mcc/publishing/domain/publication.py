@@ -21,6 +21,7 @@ SENDING: Final = "publication.sending"
 PUBLISHED: Final = "publication.published"
 FAILED: Final = "publication.failed"
 UNKNOWN: Final = "publication.unknown"
+MEASURED: Final = "publication.measured"
 # Far above what any network admits: its own limits are checked when scheduling.
 TEXT_LIMIT: Final = 10_000
 # An open attempt older than this is of a process that died.

@@ -16,10 +16,9 @@ from mcc.publishing.adapters.outbound.instagram import Instagram
 from mcc.publishing.adapters.outbound.render_bytes import read_checked
 from mcc.publishing.application.adopt import Adopting
 from mcc.publishing.application.checks import Files, measured
-from mcc.publishing.application.credential import Credentials
+from mcc.publishing.application.credential import Credentials, Use, stopped, target_of
 from mcc.publishing.application.draft import Drafting, Order
 from mcc.publishing.application.expire import Retiring
-from mcc.publishing.application.ports import Publisher
 from mcc.publishing.application.preflight import Preflight
 from mcc.publishing.application.queue import Queue
 from mcc.publishing.application.reconcile import Reconciling
@@ -27,6 +26,12 @@ from mcc.publishing.application.reserve import Reserves
 from mcc.publishing.application.schedule import Publications, Scheduling, Unscheduling
 from mcc.publishing.application.send import Sending
 from mcc.publishing.application.shadow import Shadow, ShadowDecision
+from mcc.publishing.application.statistics import (
+    AccountFigures,
+    PublishedPost,
+    PublishedPosts,
+    Publishings,
+)
 from mcc.publishing.application.upload import Rehearsal, Uploading
 from mcc.publishing.domain.adoption import Adopted, Legacy
 from mcc.publishing.domain.publication import Draft, may_have_gone_out
@@ -37,6 +42,7 @@ from mcc.shared.api import (
     CommandError,
     CommandResult,
     SchemaDocument,
+    WarningInfo,
 )
 from mcc.workspace.api import (
     AccountPublishing,
@@ -113,7 +119,7 @@ def publish_commands(control: RenderControl) -> typer.Typer:
     return publish_app(Operations(draft, schedule, unschedule, preflight, rehearse, reconcile))
 
 
-def _publisher() -> Publisher:
+def _publisher() -> Instagram:
     """Instagram itself; tests put a fake server here."""
     return Instagram(resolve_credential)
 
@@ -246,6 +252,37 @@ def _credentials() -> Credentials:
 def account_diagnosis(account_id: str, execute: bool) -> CommandResult:
     """`mcc doctor --online --account <id> [--execute]`."""
     return _credentials().diagnose(account_id, execute)
+
+
+def published_posts(account_id: str) -> PublishedPosts:
+    """What went out to the account and is not closed yet. Read only."""
+    return _publishings().published(account_id)
+
+
+def close_post(
+    post: PublishedPost, *, actor: Actor, request_id: str
+) -> tuple[WarningInfo, ...] | None:
+    """Only for who has written down its last measurement (E05-REQ-11.5). None if it was closed."""
+    return _publishings().close(post, actor, request_id)
+
+
+def account_figures(
+    account_id: str, project_id: str, *, actor: Actor, request_id: str
+) -> AccountFigures:
+    """What the network says of the account. Raises if its credential is stopped.
+
+    `project_id` is where a rejection of the credential is noted.
+    """
+    account = account_publishing(account_id)
+    stop = stopped(account_id, account)
+    if stop is not None:
+        raise stop
+    use = Use(target_of(account), account_id, project_id, actor, request_id)
+    return AccountFigures(_publisher(), _credentials().rejected, use)
+
+
+def _publishings() -> Publishings:
+    return Publishings(account_publications, _folder, note_change, JsonPublications())
 
 
 def _preflight(control: RenderControl) -> Preflight:

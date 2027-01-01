@@ -687,8 +687,8 @@ class Publisher(Protocol):
 ```
 
 `commit` lanza `CommitRejected` cuando la red responde que no, y `CommitOutcomeUnknown` en cualquier otro caso
-(corte, tiempo agotado, 5xx). `MetricsSource.fetch(account, post_id)` pertenece a `mcc.metrics`; un adaptador de
-red puede implementar los dos puertos.
+(corte, tiempo agotado, 5xx). `MetricsSource` (`followers()` y `fetch(post_id, private=…)`, de una cuenta) pertenece a
+`mcc.metrics`; un adaptador de red puede implementar los dos puertos.
 
 Errores (historia 5.3, pendientes de confirmar por el arquitecto): `PUBLICATION_INVALID` (salida 3),
 `PUBLICATION_NOT_FOUND` (4), `ALREADY_PUBLISHED` y `DUPLICATE_CONTENT` (5).
@@ -735,7 +735,17 @@ Errores (historia 5.3, pendientes de confirmar por el arquitecto): `PUBLICATION_
 
 **Medición (JSONL)**: `publication_id`, `window_day` (2, 7 o 28), `age_days`, `fetched_at`, `views`, `reach`, `likes`,
 `comments`, `shares`, `saves`, `avg_watch_s`, `retention_pct`, `followers`, `missing` (campo y motivo) y `source`
-(de dónde sale; sin ella o sin `fetched_at` la línea no es un hecho, INV-9).
+(de dónde sale; sin ella o sin `fetched_at` la línea no es un hecho, INV-9). Cumple
+`schemas/metric-snapshot.schema.json`. Motivos de `missing`: `permission_missing`, `not_returned` y `duration_unknown`; las
+importadas usan los suyos.
+
+`mcc metrics collect --account [--execute] [--actor]` (historia 5.6): `data.changed`, `data.account` (`account_id`, `enabled`,
+`runner`, `host_role`, `timezone`), `data.plan` (`measures[]` y `closes[]`; `null` con `--execute`), `data.measured[]` (la línea
+con su `project_id` y `video_id`), `data.closed[]`, `data.lost[]` (ventanas perdidas), `data.unmeasurable[]` (`reason`:
+`post_id_missing` o `published_at_missing`), `data.failed[]` (`code`, `detail`) y `data.missing_permission`. Si algo falla, lo
+demás se guarda y la orden sale con el mismo `data` y el error del primer fallo, salvo un límite o un rechazo de Meta, que
+va delante; `not_attempted` es lo que no se consultó tras él. Errores: `NOT_THE_RUNNER`, `REVISION_CONFLICT` e
+`INVALID_TRANSITION` (5), `MANIFEST_INVALID` (3), `AUTH_REJECTED` y `PROVIDER_UNAVAILABLE` (8). Aviso `STATISTICS_PERMISSION_MISSING`. Evento `publication.measured`.
 
 ## Ensayo en paralelo (E05)
 
