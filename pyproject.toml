@@ -21,7 +21,7 @@ review = ["sherpa-onnx>=2.0"]
 mcc = "mcc.cli.wiring:main"
 
 [build-system]
-requires = ["uv_build>=0.11,<0.12"]
+requires = ["uv_build>=0.11,<0.15"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
