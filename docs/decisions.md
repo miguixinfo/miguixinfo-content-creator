@@ -928,6 +928,14 @@ posteriores están en
   apagada, una medición pendiente no lo es, y las ventanas de medición perdidas solo salen en `metrics collect`.
   Una publicación rechazada (`failed`) sigue en rojo hasta que se programe otra vez. Los conflictos con la nube no salen
   aquí porque verlos usa la red: solo las copias en conflicto que ya están en el almacén.
+- 2027-01-01 — Historia 5.10 (a): `mcc migrate export-registry`. Decidido por la PO:
+  - **Parte del registro antiguo** y le añade lo que envió `mcc`. Una línea que la importación apartó no está en el
+    almacén, y sin ella la rutina antigua podría repetir ese vídeo.
+  - **Un envío cortado antes de la orden de publicar** no se exporta: la red no lo tiene. Con la orden dada, es dudoso.
+  - **Sin huella** la línea se escribe con `huella: null` y se avisa: la rutina antigua lee esa clave en todas.
+  - **La cola antigua** se atasca con un vídeo que ya salió y no tiene `enlace`, porque lo intenta primero. La orden
+    dice cuáles son; el enlace lo pone el agente a mano antes de quitar `PAUSA`.
+  - **Nunca sustituye un archivo.** Con la cuenta encendida exporta y avisa: así se puede ensayar la vuelta atrás.
 
 ## Resultados de spikes
 
