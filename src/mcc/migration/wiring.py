@@ -26,7 +26,7 @@ from mcc.migration.application.source import LegacySource
 from mcc.migration.domain.legacy import TIMEZONE
 from mcc.publishing.api import sent_publications, shadow_decision
 from mcc.shared.api import CommandResult, SchemaDocument
-from mcc.workspace.api import RenderControl, account_publishing
+from mcc.workspace.api import RenderControl, account_publishing, declared_host_role
 
 __all__ = ["contract_documents", "migrate_commands"]
 
@@ -89,7 +89,12 @@ def migrate_commands(repository: Callable[[], Path], control: RenderControl) -> 
 
     def export_registry(order: ExportOrder) -> CommandResult:
         return ExportRegistry(
-            account_publishing, open_source, store_root, sent_publications, NewFile()
+            account_publishing,
+            open_source,
+            store_root,
+            sent_publications,
+            NewFile(),
+            declared_host_role,
         ).run(order)
 
     return migrate_app(import_legacy, import_studio, shadow_run, shadow_report, export_registry)

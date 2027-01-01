@@ -935,6 +935,10 @@ posteriores están en
   - **Sin huella** la línea se escribe con `huella: null` y se avisa: la rutina antigua lee esa clave en todas.
   - **La cola antigua** se atasca con un vídeo que ya salió y no tiene `enlace`, porque lo intenta primero. La orden
     dice cuáles son; el enlace lo pone el agente a mano antes de quitar `PAUSA`.
+  - **Un vídeo rehecho en `mcc`** tiene otra huella que su archivo antiguo, y la rutina lo tomaría por nuevo. La orden
+    añade otra línea, `enviado`, con la huella del archivo antiguo. Al reimportar sale `extra_fingerprint`: un segundo
+    relevo queda por no listo hasta revisarlo. Si se rehízo como otro vídeo, con otro nombre, no hay forma de saberlo:
+    antes de quitar `PAUSA` se compara a mano la cola con lo publicado.
   - **Nunca sustituye un archivo.** Con la cuenta encendida exporta y avisa: así se puede ensayar la vuelta atrás.
 
 ## Resultados de spikes

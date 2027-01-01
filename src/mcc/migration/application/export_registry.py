@@ -10,14 +10,21 @@ from dataclasses import dataclass
 from typing import Any, Final, Protocol
 
 from mcc.migration.application.import_legacy import register_of, routine_of
-from mcc.migration.application.source import LegacySource
+from mcc.migration.application.source import LegacySource, Unreadable
 from mcc.migration.domain import legacy, registry
 from mcc.publishing.api import SentPublication
-from mcc.shared.api import LEGACY_SOURCE_INVALID, CommandError, CommandResult, WarningInfo
+from mcc.shared.api import (
+    LEGACY_SOURCE_INVALID,
+    NOT_THE_RUNNER,
+    CommandError,
+    CommandResult,
+    WarningInfo,
+)
 from mcc.workspace.api import AccountPublishing
 
 STILL_ENABLED: Final = "ACCOUNT_STILL_ENABLED"
 WITHOUT_FINGERPRINT: Final = "EXPORT_WITHOUT_FINGERPRINT"
+REGISTER_MISSING: Final = "LEGACY_REGISTER_MISSING"
 QUEUE_PENDING: Final = "LEGACY_QUEUE_PENDING"
 
 
@@ -48,6 +55,8 @@ class ExportRegistry:
     store: Callable[[], str]
     sent: Callable[[str], tuple[SentPublication, ...]]
     destination: Destination
+    # That of this machine; None if it does not say.
+    role: Callable[[], str | None]
 
     def run(self, order: ExportOrder) -> CommandResult:
         account = self.account(order.account_id)
@@ -55,9 +64,18 @@ class ExportRegistry:
         # Before anything else of the source is read.
         path = self.destination.place(order.target, (source.root, self.store()))
         routine = routine_of(source, (order.project_id, order.account_id))
+        own = (routine.handle, routine.account_id)
         lines = self._there(source)
         kept = len(lines)
-        names, added, blind = set(), [], []
+        # What another account sent says nothing of this one.
+        known = [line for line in lines if not legacy.of_another_account(line, *own)]
+        names = {line.get("archivo") for line in known if line.get("estado") in registry.STATES}
+        queued = [
+            entry
+            for _, raw, entry in register_of(source, legacy.QUEUE, legacy.queue_entry, [])
+            if not legacy.of_another_account(raw, *own)
+        ]
+        added, blind = [], []
         for publication in self.sent(order.account_id):
             new = _line(publication)
             names.add(new["archivo"])
@@ -69,10 +87,23 @@ class ExportRegistry:
             }
             if new["huella"] is None:
                 blind.append(shown)
-            if not registry.covered(new, lines):
-                lines.append(new)
-                added.append(shown)
-        pending = self._pending(source, names, (routine.handle, routine.account_id))
+            # The doubtful ones go first: of two lines, the import believes the last.
+            others = [
+                registry.other_file(new, path, sha256)
+                for path, sha256 in _old_files(source, new["archivo"], queued)
+                if sha256 != new["huella"]
+            ]
+            for line in (*others, new):
+                if not registry.covered(line, known):
+                    lines.append(line)
+                    known.append(line)
+                    added.append(shown | {"file": line["archivo"], "state": line["estado"]})
+        pending = [
+            {"card": entry.card, "scheduled": entry.when}
+            for entry in queued
+            if not entry.published and names & {f"{entry.card}.mp4", _name(entry.video)}
+        ]
+        missing = [n for n in (legacy.PUBLISHED, legacy.QUEUE) if source.data(n) is None]
         data = {
             "account_id": order.account_id,
             "path": path,
@@ -81,12 +112,12 @@ class ExportRegistry:
             "added": added,
             "without_fingerprint": blind,
             "queue_pending": pending,
+            "missing": missing,
         }
+        warnings = _warnings(account, self.role() == account.runner, missing, blind, pending)
         changed = self.destination.write(path, _dump(lines))
         text = f"{path}: {kept} líneas del registro antiguo y {len(added)} de mcc."
-        return CommandResult(
-            {"changed": changed, **data}, text, warnings=_warnings(account, blind, pending)
-        )
+        return CommandResult({"changed": changed, **data}, text, warnings=warnings)
 
     def _there(self, source: LegacySource) -> list[dict[str, Any]]:
         """The lines of the old register. Without one, what `mcc` sent is all that is known."""
@@ -102,17 +133,33 @@ class ExportRegistry:
             lines.append({"huella": None} | raw)
         return lines
 
-    def _pending(
-        self, source: LegacySource, names: set[str], account: tuple[str, str]
-    ) -> list[dict[str, Any]]:
-        """What the old queue would still try, though it went out: it stops what is behind."""
-        return [
-            {"card": entry.card, "scheduled": entry.when}
-            for _, raw, entry in register_of(source, legacy.QUEUE, legacy.queue_entry, [])
-            if not entry.published
-            and not legacy.of_another_account(raw, *account)
-            and names & {f"{entry.card}.mp4", (entry.video or "").rsplit("/", 1)[-1]}
-        ]
+
+def _name(path: str | None) -> str:
+    return (path or "").rsplit("/", 1)[-1]
+
+
+def _old_files(
+    source: LegacySource, name: str, queued: Sequence[legacy.QueueEntry]
+) -> list[tuple[str, str]]:
+    """The files that the old system would send as that video, with their fingerprints.
+
+    `mcc` may have sent another render, which the old publisher would take for a new video.
+    """
+    videos = [e.video for e in queued if e.video and name in (f"{e.card}.mp4", _name(e.video))]
+    found = []
+    for path in dict.fromkeys([f"{legacy.DAILY}/{name}", *videos]):
+        try:
+            file = source.file(path)
+        except Unreadable as error:
+            raise CommandError(
+                LEGACY_SOURCE_INVALID,
+                "No se puede leer en la carpeta antigua un vídeo que ya se envió.",
+                "Sin su huella, la rutina antigua podría repetirlo. Revisa el archivo.",
+                details={"path": path, "reason": error.reason},
+            ) from error
+        if file is not None:
+            found.append((_name(path), file.sha256))
+    return found
 
 
 def _line(publication: SentPublication) -> dict[str, Any]:
@@ -142,7 +189,11 @@ def _dump(lines: Sequence[dict[str, Any]]) -> bytes:
 
 
 def _warnings(
-    account: AccountPublishing, blind: Sequence[object], pending: Sequence[object]
+    account: AccountPublishing,
+    runner: bool,
+    missing: Sequence[str],
+    blind: Sequence[object],
+    pending: Sequence[object],
 ) -> tuple[WarningInfo, ...]:
     found = []
     if account.enabled:
@@ -152,6 +203,18 @@ def _warnings(
                 "La cuenta sigue encendida: lo que mcc publique después no estará en el archivo.",
             )
         )
+    if not runner:
+        found.append(
+            WarningInfo(
+                NOT_THE_RUNNER,
+                "Esta máquina no es la que publica la cuenta: sincroniza antes, o pueden faltar "
+                "sus últimos envíos.",
+            )
+        )
+    found += [
+        WarningInfo(REGISTER_MISSING, f"{name} no está: lo que solo sabía ese archivo no sale.")
+        for name in missing
+    ]
     if blind:
         found.append(
             WarningInfo(

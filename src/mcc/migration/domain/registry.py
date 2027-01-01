@@ -14,6 +14,7 @@ from mcc.migration.domain.queue import RESERVE
 SENT: Final = "publicado"
 # It may or may not have reached the network.
 DOUBTFUL: Final = "enviado"
+STATES: Final = (SENT, DOUBTFUL)
 
 
 def file_name(folder: str) -> str:
@@ -52,6 +53,13 @@ def line(
     if url:
         written["enlace"] = url
     return written
+
+
+def other_file(sent: Mapping[str, Any], file: str, sha256: str) -> dict[str, Any]:
+    """A line that stops another file of what was sent. It did not go out itself: no more than
+    `enviado`, so that it never says which file the network has."""
+    kept = {name: sent[name] for name in ("fecha", "enlace") if name in sent}
+    return {"huella": sha256, "archivo": file, "estado": DOUBTFUL} | kept
 
 
 def covered(new: Mapping[str, Any], lines: Sequence[Mapping[str, Any]]) -> bool:

@@ -785,13 +785,18 @@ Con `--explain` añade a `shadow/` una línea de `type` `explanation` (motivo, a
 ## Relevo (E05)
 
 `mcc migrate export-registry --from <carpeta> --project --account --to <archivo>` (historia 5.10): escribe un
-`publicados-instagram.json` nuevo con las líneas del antiguo, tal cual, más lo que `mcc` envió (`publicado`) o pudo enviar
-(`enviado`). `huella` está en todas las líneas y es `null` si no se conoce. `data.changed`, `data.path`, `data.lines`, `data.kept`
-(las antiguas), `data.added[]` y `data.without_fingerprint[]` (`project_id`, `publication_id`, `file`, `state`) y
-`data.queue_pending[]` (`card`, `scheduled`): lo ya enviado que la cola antigua volvería a intentar. Errores:
-`OUTPUT_PATH_INVALID` (3, `details.reason`: `inside_source`, en la carpeta antigua o en el almacén; `exists`, `no_folder`,
-`not_a_file` o `unwritable`), `LEGACY_SOURCE_INVALID` (3) y `MANIFEST_INVALID` (3). Avisos `ACCOUNT_STILL_ENABLED`,
-`EXPORT_WITHOUT_FINGERPRINT` y `LEGACY_QUEUE_PENDING`.
+`publicados-instagram.json` nuevo con las líneas del antiguo, tal cual, más lo que `mcc` envió (`publicado`) o pudo
+enviar (`enviado`). `huella` está en todas las líneas y es `null` si no se conoce. Si `mcc` envió otro render, añade además
+una línea `enviado` con la huella del archivo antiguo. `data.changed`, `data.path`, `data.lines` y:
+
+- `kept`: cuántas líneas son del registro antiguo.
+- `added[]` y `without_fingerprint[]`: `project_id`, `publication_id`, `file` y `state`.
+- `queue_pending[]` (`card`, `scheduled`): lo ya enviado que la cola antigua volvería a intentar.
+- `missing[]`: el registro o la cola antiguos, si no están.
+
+Errores: `OUTPUT_PATH_INVALID` (3, con `details.reason`: `inside_source`, en la carpeta antigua o en el almacén; `exists`,
+`no_folder`, `not_a_file` o `unwritable`), `LEGACY_SOURCE_INVALID` (3) y `MANIFEST_INVALID` (3). Avisos:
+`ACCOUNT_STILL_ENABLED`, `NOT_THE_RUNNER`, `LEGACY_REGISTER_MISSING`, `EXPORT_WITHOUT_FINGERPRINT` y `LEGACY_QUEUE_PENDING`.
 
 ## Resumen de un proyecto
 

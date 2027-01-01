@@ -28,11 +28,12 @@ LINK = "https://www.instagram.com/reel/{}/"
 
 
 @pytest.fixture(autouse=True)
-def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
+def surroundings(machine: Machine, monkeypatch: pytest.MonkeyPatch) -> None:
     def refuse(*args: object, **kwargs: object) -> None:
         raise AssertionError("la exportación ha usado la red")
 
     monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setenv("MCC_HOST_ROLE", "cloud")
 
 
 @pytest.fixture
@@ -236,6 +237,120 @@ def test_without_the_old_register_it_writes_all_that_mcc_knows(
 
     assert document["data"]["kept"] == 0
     assert {line["id"] for line in lines} == {"501", "502"}
+    assert document["data"]["missing"] == [queue.REGISTER]
+    assert [w["code"] for w in document["warnings"]] == ["LEGACY_REGISTER_MISSING"]
+
+
+@pytest.mark.parametrize("role", ["local", None])
+def test_a_machine_that_does_not_send_is_told_that_some_may_be_missing(
+    imported: Machine, source: Path, target: Path, monkeypatch: pytest.MonkeyPatch, role: str | None
+) -> None:
+    if role is None:
+        monkeypatch.delenv("MCC_HOST_ROLE")
+    else:
+        monkeypatch.setenv("MCC_HOST_ROLE", role)
+
+    document, _ = export(imported, source, target)
+
+    assert [w["code"] for w in document["warnings"]] == ["NOT_THE_RUNNER"]
+
+
+@pytest.mark.parametrize("stem", [WINTER, RESERVE])
+def test_the_old_file_of_a_video_that_mcc_rendered_again_is_stopped_too(
+    imported: Machine, source: Path, target: Path, tmp_path: Path, stem: str
+) -> None:
+    sent(imported, stem, "503")
+    edit(imported, stem, sha256="d" * 64)
+
+    _, lines = export(imported, source, target)
+
+    other, new = lines[2:]
+    assert (new["huella"], new["estado"]) == ("d" * 64, "publicado")
+    assert other == {
+        "huella": old.sha256(source / "diario" / f"{stem}.mp4"),
+        "archivo": f"{stem}.mp4",
+        "estado": "enviado",
+        "fecha": new["fecha"],
+        "enlace": new["enlace"],
+    }
+
+
+def test_the_old_file_is_that_of_the_queue(imported: Machine, source: Path, target: Path) -> None:
+    sent(imported, WINTER, "503")
+    old.write(source, "diario/otro.mp4", b"otro montaje")
+    queue.change(source, queue.QUEUE, lambda q: q[2].update(video="diario/otro.mp4"))
+
+    _, lines = export(imported, source, target)
+
+    assert [x["archivo"] for x in lines[2:]] == ["otro.mp4", f"{WINTER}.mp4"]
+    assert lines[2]["huella"] == old.sha256(source / "diario" / "otro.mp4")
+
+
+def test_an_old_file_that_cannot_be_read_stops_it(
+    imported: Machine, source: Path, target: Path, tmp_path: Path
+) -> None:
+    sent(imported, WINTER, "503")
+    video = source / "diario" / f"{WINTER}.mp4"
+    video.unlink()
+    video.symlink_to(tmp_path)
+
+    refused(imported, "LEGACY_SOURCE_INVALID", "outside_source", *order(source, target))
+
+    assert not target.exists()
+
+
+def test_only_what_is_of_the_account_is_added(
+    imported: Machine, source: Path, target: Path
+) -> None:
+    sent(imported, WINTER, "503")
+    path = queue.path(imported, WINTER)
+    document = queue.publication(imported, WINTER)
+    other = document | {"account_id": "instagram-otra", "post_id": "600", "sha256": "a" * 64}
+    (path.parent / "instagram-otra.json").write_text(json.dumps(other), "utf-8")
+    # A copy that a conflict of the cloud left is of the account by what it says, and this file
+    # by its name.
+    copy = document | {"post_id": "601", "sha256": "b" * 64}
+    (path.parent / f"{ACCOUNT}.conflict1.json").write_text(json.dumps(copy), "utf-8")
+    renamed = document | {"account_id": "instagram-otra", "post_id": "602", "sha256": "c" * 64}
+    path.write_text(json.dumps(renamed), "utf-8")
+    # Another project that publishes on the same account.
+    shutil.copytree(path.parents[1], imported.store / "projects/otro/videos/20260304-nuevo")
+    there = imported.store / "projects/otro/videos/20260304-nuevo/publications"
+    for file in there.iterdir():
+        file.unlink()
+    more = document | {"post_id": "603", "sha256": "f" * 64}
+    (there / f"{ACCOUNT}.json").write_text(json.dumps(more), "utf-8")
+
+    _, lines = export(imported, source, target)
+
+    assert {x["id"] for x in lines[2:] if "id" in x} == {"601", "602", "603"}
+
+
+def test_what_another_account_sent_does_not_hide_it(
+    imported: Machine, source: Path, target: Path
+) -> None:
+    sent(imported, WINTER, "503")
+    line = queue.record(source, WINTER, "700", cuenta="otra")
+    queue.change(source, queue.REGISTER, lambda r: [*r, line])
+    queue.change(source, queue.QUEUE, lambda q: [*q, q[2] | {"cuenta": "otra"}])
+
+    document, lines = export(imported, source, target)
+
+    assert [x.get("id") for x in lines[2:]] == ["700", "503"]
+    assert len(document["data"]["queue_pending"]) == 1
+
+
+def test_the_last_attempt_that_counts_is_the_one_that_was_not_rejected(
+    imported: Machine, source: Path, target: Path
+) -> None:
+    doubtful(imported, SUMMER)
+    [first] = queue.publication(imported, SUMMER)["attempts"]
+    late = "2026-03-30T14:00:00+02:00"
+    edit(imported, SUMMER, attempts=[first, attempt("rejected", "778", None, late)])
+
+    _, lines = export(imported, source, target)
+
+    assert (lines[-1]["contenedor"], lines[-1]["fecha"]) == ("777", "2026-03-30T11:12:00Z")
 
 
 def test_one_without_its_file_is_told_and_keeps_its_day(
@@ -269,6 +384,20 @@ def test_what_the_old_queue_would_try_again_is_told(
         {"card": WINTER, "scheduled": f"{WINTER[:10]}T13:10"}
     ]
     assert [w["code"] for w in document["warnings"]] == ["LEGACY_QUEUE_PENDING"]
+
+
+def test_what_only_the_old_register_knows_is_looked_for_in_the_queue_too(
+    imported: Machine, source: Path, target: Path
+) -> None:
+    gone = {"huella": "e" * 64, "archivo": "montaje.mp4", "estado": "publicado"}
+    queue.change(source, queue.REGISTER, lambda r: [*r, gone])
+    queue.change(
+        source, queue.QUEUE, lambda q: [*q, queue.line("2026-03-05-x", video="diario/montaje.mp4")]
+    )
+
+    document, _ = export(imported, source, target)
+
+    assert [x["card"] for x in document["data"]["queue_pending"]] == ["2026-03-05-x"]
 
 
 def test_an_account_that_is_still_on_is_told(imported: Machine, source: Path, target: Path) -> None:
