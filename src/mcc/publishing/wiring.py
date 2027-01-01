@@ -140,7 +140,7 @@ def _switching() -> Switching:
     return Switching(
         account_publishing,
         switch.authorized,
-        switch.last,
+        switch.standing,
         sent_publications,
         lambda account_id: has_legacy(every_publication(), JsonPublications(), account_id),
         switch.turn,

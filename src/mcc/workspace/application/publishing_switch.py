@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Final
 
-from mcc.shared.api import Actor, CommandError, WarningInfo
+from mcc.shared.api import CONTENT_ROOT_NOT_WRITABLE, Actor, CommandError, WarningInfo
 from mcc.workspace.application.accounts import (
     AccountPublishing,
     projects_of,
@@ -16,11 +16,12 @@ from mcc.workspace.application.accounts import (
     require_account,
     require_account_identifier,
 )
-from mcc.workspace.application.projects import Projects, sync_warnings
+from mcc.workspace.application.history import EVENT_NOT_RECORDED
+from mcc.workspace.application.projects import Manifests, Projects, sync_warnings
 from mcc.workspace.application.status import ProjectChange
 from mcc.workspace.domain import send_permission as rules
 from mcc.workspace.domain.permissions import ACCOUNT_FILE, EVERY_FORMAT
-from mcc.workspace.domain.project import PROJECT_FILE
+from mcc.workspace.domain.project import PROJECT_FILE, Status
 
 ENABLED: Final = "account.publishing_enabled"
 DISABLED: Final = "account.publishing_disabled"
@@ -34,6 +35,13 @@ class SwitchOrder:
     source: str
     actor: Actor
     request_id: str
+    # The type of the event that a switch makes worthless, which it is always noted after.
+    spends: str
+
+
+_LOST: Final = (
+    WarningInfo(EVENT_NOT_RECORDED, "El cambio está hecho, pero no se ha anotado en el historial."),
+)
 
 
 @dataclass(frozen=True)
@@ -51,7 +59,7 @@ class PublishingSwitch:
         for project_id in projects_of(manifests, account_id):
             store = manifests.project(project_id)
             project, history = store.read(PROJECT_FILE), self.history(store.path(""))
-            if project is None or history.unreadable:
+            if project is None or project["status"] == Status.ARCHIVED or history.unreadable:
                 continue
             formats = {
                 None if name == EVERY_FORMAT else name
@@ -66,16 +74,22 @@ class PublishingSwitch:
                 return True
         return False
 
-    def last(self, account_id: str, *types: str) -> datetime | None:
-        """When the last of those events of the account was, in any project that uses it."""
+    def standing(self, account_id: str, event_type: str) -> datetime | None:
+        """When the last event of that type of the account was, if it was not switched since.
+
+        None also if some history cannot be read whole: it may say that it was.
+        """
         manifests, _ = self.projects.open_store(writes=False)
-        found = [
-            event.at
-            for project_id in projects_of(manifests, account_id)
-            for event in self.history(manifests.project(project_id).path("")).events
-            if event.subject_id == account_id and event.type in types
-        ]
-        return max(found, default=None)
+        found, switched = [], []
+        for project_id in projects_of(manifests, account_id):
+            history = self.history(manifests.project(project_id).path(""))
+            if history.unreadable:
+                return None
+            events = [e for e in history.events if e.subject_id == account_id]
+            found += [e.at for e in events if e.type == event_type]
+            switched += [e.at for e in events if e.type in (ENABLED, DISABLED)]
+        last = max(found, default=None)
+        return None if last is None or any(at >= last for at in switched) else last
 
     def turn(
         self, order: SwitchOrder, check: Callable[[AccountPublishing], None] | None
@@ -95,21 +109,53 @@ class PublishingSwitch:
                 check(publishing_of(found.document))
             document = found.document | {"publishing": publishing | {"enabled": order.enabled}}
             written = folder.replace(ACCOUNT_FILE, document, found.fingerprint)
-        warnings = sync_warnings(written)
-        states = ("disabled", "enabled") if order.enabled else ("enabled", "disabled")
+            warnings = sync_warnings(written)
+            lost = self._noted(manifests, order)
+            if order.enabled and lost is None:
+                # Without its event, the check that it spends would hold again (INV-7.12).
+                back = folder.load(ACCOUNT_FILE)
+                assert back is not None
+                folder.replace(ACCOUNT_FILE, found.document, back.fingerprint)
+                raise CommandError(
+                    CONTENT_ROOT_NOT_WRITABLE,
+                    "No se ha podido anotar el cambio en el historial, así que sigue apagada.",
+                    "Revisa los permisos y el espacio del almacén y repite la orden.",
+                )
+        return True, warnings + (_LOST if lost is None else lost)
+
+    def _noted(self, manifests: Manifests, order: SwitchOrder) -> tuple[WarningInfo, ...] | None:
+        """The warnings of its events, or None if none was written.
+
+        The account has no history of its own: it goes in that of each project that uses it.
+        """
+        warnings: tuple[WarningInfo, ...] = ()
+        noted = False
+        try:
+            projects = projects_of(manifests, order.account_id)
+            histories = [self.history(manifests.project(p).path("")) for p in projects]
+        except (CommandError, OSError):
+            return None
+        spent = [
+            event.at
+            for history in histories
+            for event in history.events
+            if (event.type, event.subject_id) == (order.spends, order.account_id)
+        ]
         change = ProjectChange(
             ENABLED if order.enabled else DISABLED,
             order.account_id,
-            *states,
+            "disabled" if order.enabled else "enabled",
+            "enabled" if order.enabled else "disabled",
             order.actor,
             order.request_id,
             source=order.source,
+            after=max(spent, default=None),
         )
-        # The account has no history of its own: it goes in that of each project that uses it.
-        for project_id in projects_of(manifests, order.account_id):
+        for project_id in projects:
             try:
-                warnings += self.note(project_id, change)
+                added = self.note(project_id, change)
             except CommandError as error:
-                # The manifest rules (E02-REQ-06.2).
-                warnings += (WarningInfo("EVENT_NOT_RECORDED", error.message),)
-        return True, warnings
+                added = (WarningInfo(EVENT_NOT_RECORDED, error.message),)
+            noted = noted or all(warning.code != EVENT_NOT_RECORDED for warning in added)
+            warnings += added
+        return warnings if noted else None

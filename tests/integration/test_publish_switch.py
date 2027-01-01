@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from mcc.publishing import wiring
+from mcc.workspace.adapters.outbound.events import FileEventLog
 from tests.integration import test_export_registry as exporting
 from tests.integration import test_migrate_queue as queue
 from tests.integration import test_queue_plan as plans
@@ -122,6 +123,14 @@ def _revoke_elsewhere(m: Machine) -> None:
     sending.record(m, sending.line("authorization.revoked", "insta", sending.later(60)))
 
 
+def _archive(m: Machine) -> None:
+    m.ok("project", "archive", "uno")
+
+
+def _youtube(m: Machine) -> None:
+    sending.account_file(m, lambda a: a.update(platform="youtube"))
+
+
 def _credential(status: str) -> Any:
     return lambda m: sending.account_file(m, lambda a: a.update(credential_status=status))
 
@@ -134,6 +143,8 @@ def _credential(status: str) -> Any:
         (_revoke_elsewhere, 6, "AUTHORIZATION_REQUIRED", "no_standing_authorization"),
         (_credential("invalid"), 6, "AUTHORIZATION_REQUIRED", "credential_not_valid"),
         (_credential("unknown"), 6, "AUTHORIZATION_REQUIRED", "credential_not_valid"),
+        (_archive, 6, "AUTHORIZATION_REQUIRED", "no_standing_authorization"),
+        (_youtube, 6, "AUTHORIZATION_REQUIRED", "platform_unsupported"),
         (
             lambda m: plans.change(m, "una", **plans.DOUBTFUL),
             9,
@@ -255,6 +266,76 @@ def test_a_check_from_before_it_was_switched_off_is_worth_nothing(
     refused(old_account, 5, "RELIEF_REQUIRED", *order)
     old_account.ok(*relief.order(source))
     assert old_account.ok(*order)["data"]["changed"] is True
+
+
+def test_with_clocks_that_differ_a_check_is_spent_all_the_same(
+    old_account: Machine, source: Path, after: list[datetime]
+) -> None:
+    old_account.ok(*relief.order(source))
+    order = enable(queue.ACCOUNT, "--execute")
+    # The machine that switches it is three minutes behind.
+    after[0] -= timedelta(minutes=3)
+    old_account.ok(*order)
+    old_account.ok(*disable(queue.ACCOUNT))
+    after[0] += timedelta(minutes=10)
+
+    refused(old_account, 5, "RELIEF_REQUIRED", *order)
+
+
+def test_without_its_event_it_is_not_switched_on_but_it_is_switched_off(
+    off: Machine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fails(self: FileEventLog, event: object) -> None:
+        raise OSError("lleno")
+
+    before = (off.store / "accounts/insta/account.yaml").read_bytes()
+    with monkeypatch.context() as patch:
+        patch.setattr(FileEventLog, "append", fails)
+        refused(off, 3, "CONTENT_ROOT_NOT_WRITABLE", *enable("insta", "--execute"))
+    assert (off.store / "accounts/insta/account.yaml").read_bytes() == before
+    off.ok(*enable("insta", "--execute"))
+
+    monkeypatch.setattr(FileEventLog, "append", fails)
+    document = off.ok(*disable())
+
+    assert [w["code"] for w in document["warnings"]] == ["EVENT_NOT_RECORDED"]
+    assert is_on(off) is False
+
+
+def test_it_is_switched_off_also_if_the_projects_cannot_be_listed(
+    off: Machine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    off.ok(*enable("insta", "--execute"))
+    real = Path.iterdir
+
+    def fails(self: Path) -> Any:
+        if self.name == "projects":
+            raise PermissionError("no")
+        return real(self)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "iterdir", fails)
+        document = off.ok(*disable())
+
+    assert (document["data"]["changed"], is_on(off)) == (True, False)
+    assert [w["code"] for w in document["warnings"]] == ["EVENT_NOT_RECORDED"]
+
+
+def test_a_history_that_cannot_be_read_gives_no_check(old_account: Machine, source: Path) -> None:
+    old_account.ok(*relief.order(source))
+    # Another project allows it, so only the check is missing.
+    old_account.create("dos")
+    old_account.ok("project", "add-account", "dos", queue.ACCOUNT)
+    old_account.ok(
+        "project", "authorize", "dos", queue.ACCOUNT, "--mode", "standing", "--source", "c"
+    )
+    with next(old_account.folder(queue.PROJECT).glob("events/*.jsonl")).open("a") as file:
+        file.write("{roto\n{}\n")
+
+    order = enable(queue.ACCOUNT, "--execute")
+    document = refused(old_account, 5, "RELIEF_REQUIRED", *order)
+
+    assert document["error"]["details"]["impediments"] == ["relief_not_ready"]
 
 
 def test_the_way_there_and_back_repeats_nothing(

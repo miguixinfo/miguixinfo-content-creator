@@ -22,8 +22,6 @@ from mcc.shared.api import (
     WarningInfo,
 )
 from mcc.workspace.api import (
-    PUBLISHING_DISABLED,
-    PUBLISHING_ENABLED,
     AccountPublishing,
     SwitchOrder,
 )
@@ -49,8 +47,8 @@ class Switching:
     account: Callable[[str], AccountPublishing]
     # Whether a standing authorization of the account is in force.
     authorized: Callable[[str], bool]
-    # When the last event of those types about the account was.
-    last: Callable[..., datetime | None]
+    # When the last event of that type of the account was, if it was not switched since.
+    standing: Callable[[str, str], datetime | None]
     sent: Callable[[str], tuple[SentPublication, ...]]
     # Whether the account has publications of the old system.
     relieved: Callable[[str], bool]
@@ -81,15 +79,17 @@ class Switching:
                     first.code, first.message, first.hint, details={"impediments": codes}
                 )
 
-        switch = SwitchOrder(order.account_id, True, source, order.actor, order.request_id)
+        switch = SwitchOrder(
+            order.account_id, True, source, order.actor, order.request_id, RELIEF_READY
+        )
         changed, warnings = self.turn(switch, check)
         said = "ya publicaba desde mcc" if not changed else "publica desde ahora con mcc"
         return _done(order.account_id, True, changed, said, warnings)
 
     def disable(self, account_id: str, actor: Actor, request_id: str) -> CommandResult:
-        switch = SwitchOrder(account_id, False, _OFF, actor, request_id)
+        switch = SwitchOrder(account_id, False, _OFF, actor, request_id, RELIEF_READY)
         changed, warnings = self.turn(switch, None)
-        said = "ya estaba apagada" if not changed else "apagada: mcc no publica nada más en ella"
+        said = "ya estaba apagada" if not changed else "apagada: mcc ya no publica en ella"
         return _done(account_id, False, changed, said, warnings)
 
     def _impediments(
@@ -135,12 +135,8 @@ class Switching:
         return found
 
     def _is_ready(self, account_id: str) -> bool:
-        ready = self.last(account_id, RELIEF_READY)
-        if ready is None or not -SLACK <= self.now() - ready <= RELIEF_LIFE:
-            return False
-        # Since it was last on or off, the other system may have published.
-        switched = self.last(account_id, PUBLISHING_ENABLED, PUBLISHING_DISABLED)
-        return switched is None or ready > switched
+        ready = self.standing(account_id, RELIEF_READY)
+        return ready is not None and -SLACK <= self.now() - ready <= RELIEF_LIFE
 
 
 def _planned(

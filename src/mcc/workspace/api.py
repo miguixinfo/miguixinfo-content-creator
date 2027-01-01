@@ -20,8 +20,6 @@ from mcc.workspace.application.profiles import (
     SyncSettings,
 )
 from mcc.workspace.application.projects import Written, sync_warnings
-from mcc.workspace.application.publishing_switch import DISABLED as PUBLISHING_DISABLED
-from mcc.workspace.application.publishing_switch import ENABLED as PUBLISHING_ENABLED
 from mcc.workspace.application.publishing_switch import SwitchOrder
 from mcc.workspace.application.send_permission import RenderControl
 from mcc.workspace.application.status import ProjectChange, SendStatus
@@ -118,8 +116,6 @@ from mcc.workspace.wiring import (
 __all__ = [
     "CREDENTIAL_REF_PATTERN",
     "NAME_LENGTH",
-    "PUBLISHING_DISABLED",
-    "PUBLISHING_ENABLED",
     "SERVICE_NAME_PATTERN",
     "AccountPublishing",
     "ApprovalRefusal",

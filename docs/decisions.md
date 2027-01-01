@@ -962,6 +962,9 @@ posteriores están en
   - **Encender no vuelve a mirar el hueco de 4 horas.** Lo mira `relief-check`, y vale los mismos 60 minutos.
   - **Basta una autorización permanente** vigente en un proyecto que use la cuenta. Cada envío comprueba la del suyo.
   - **Una credencial sin comprobar** (`unknown`) tampoco vale: antes, `mcc doctor --online --execute`.
+  - **Encender exige que quede anotado;** si no, se deshace. Apagar no: sin historial apaga y avisa.
+  - **Pendiente:** apagar puede esperar hasta 10 segundos a que otra orden suelte la cuenta y salir con `WRITE_LOCKED`.
+    Se repite, o se crea `PAUSE` en el almacén.
 
 ## Resultados de spikes
 
