@@ -951,7 +951,7 @@ posteriores están en
   - **Todo lo que la importación aún traería** deja el relevo por no listo, también una ficha: hay que repetir `mcc
     migrate legacy` antes. Por eso `--dry-run` dice ahora en `plan.changes` si cambiaría algo de lo que ya está.
   - **Cada línea viva de la cola antigua** tiene que estar programada en `mcc`, también si se desprogramó a mano. Si no
-    va a salir, se quita de la cola antigua. Las líneas de otra cuenta no cuentan.
+    va a salir, se quita de la cola antigua. Las líneas vencidas y las de otra cuenta no cuentan.
   - **La carpeta que se miró** queda en el resultado y en el historial: con una copia, `PAUSA` no dice nada de la viva.
   - **Pendiente antes del relevo:** un vídeo importado no tiene control de calidad de `mcc`. Con la cuenta encendida no
     saldría (`quality_not_passed`), aunque el ensayo lo aparte.

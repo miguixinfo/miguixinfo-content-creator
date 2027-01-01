@@ -192,7 +192,12 @@ class ImportLegacy:
         known = {c.stem for c in cards} | {
             PurePosixPath(e["source"]).stem for e in excluded if "#" not in e["source"]
         }
+        # A reserve has no card: its file is enough, here or in the store.
+        spare = {*source.names(legacy.DAILY, ".mp4"), *(PurePosixPath(p).name for p in renders)}
+        spare = {name.removesuffix(".mp4") for name in spare if name.endswith(".mp4")}
         for number, entry in enumerate(queue):
+            if entry.card in spare and queueing.RESERVE.fullmatch(entry.card):
+                continue
             # A card whose name is no video's never becomes one.
             if entry.card not in known or not legacy.is_card_stem(entry.card):
                 excluded.append(_excluded(f"{legacy.QUEUE}#{number}", "no_video_card"))

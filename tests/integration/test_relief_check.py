@@ -210,7 +210,11 @@ def test_an_old_line_that_expired_does_not_count(ready: Machine, source: Path) -
         (queue.REGISTER, "x", "invalid_entry"),
         (queue.QUEUE, {"cuando": "2026-04-01T10:00"}, "invalid_entry"),
         (queue.QUEUE, queue.line("2026-04-02-sin-ficha"), "not_scheduled"),
-        (queue.QUEUE, queue.line("2026-03-02-sin-ficha", enlace=queue.URLS[queue.FIRST]), "not_"),
+        (
+            queue.QUEUE,
+            queue.line("2026-03-02-sin-ficha", enlace=f"{queue.URLS[queue.FIRST][:-1]}z/"),
+            "not_",
+        ),
     ],
 )
 def test_a_line_that_cannot_be_placed_is_told(
@@ -254,6 +258,57 @@ def test_what_is_of_another_account_does_not_hold_it(ready: Machine, source: Pat
     changes = {"account_id": "instagram-otra", "scheduled_at": "2026-03-17T10:00:00+01:00"}
     there.write_text(json.dumps(document | changes), "utf-8")
 
+    assert unmet(ready, source) == {}
+
+
+def test_a_video_that_another_account_has_too_does_not_hold_it(
+    ready: Machine, source: Path
+) -> None:
+    theirs = {"red": "youtube", "enlace": "https://youtu.be/x"}
+    queue.change(source, queue.QUEUE, lambda q: [*q, q[0] | theirs])
+    line = queue.record(source, queue.SECOND, "900", cuenta="otra")
+    queue.change(source, queue.REGISTER, lambda r: [*r, line])
+    queue.run(ready, source)
+    assert unmet(ready, source) == {}
+    # One that waits here as well is left out by the import: nobody would send it.
+    queue.change(source, queue.QUEUE, lambda q: [*q, q[3] | theirs])
+    (queue.path(ready, SUMMER)).unlink()
+
+    assert "unknown_account" in reasons(unmet(ready, source), f"{queue.QUEUE}#3")
+
+
+@pytest.mark.parametrize("gone", [True, False])
+def test_a_reserve_that_went_through_the_queue_does_not_hold_it(
+    ready: Machine, source: Path, gone: bool
+) -> None:
+    stem = queue.RESERVE
+    line = queue.line(stem, cuando="2026-04-02T10:00")
+    if gone:
+        link = exporting.LINK.format("700abcde")
+        line |= {"enlace": link, "cuando": "2026-03-05T10:00"}
+        record = queue.record(source, stem, "700", enlace=link, fecha="2026-03-05T10:02:00")
+        queue.change(source, queue.REGISTER, lambda r: [*r, record])
+    queue.change(source, queue.QUEUE, lambda q: [*q, line])
+    queue.run(ready, source)
+    assert queue.publication(ready, stem)["status"] == ("published" if gone else "scheduled")
+
+    found = unmet(ready, source)
+
+    # It went out on the first days, before the rehearsals.
+    assert found == {}
+    if gone:
+        (source / f"diario/{stem}.mp4").unlink()
+        assert unmet(ready, source) == {}
+
+
+def test_an_expired_line_without_its_card_does_not_hold_it(ready: Machine, source: Path) -> None:
+    queue.change(source, queue.QUEUE, lambda q: [*q, queue.line("2026-03-05-sin-ficha")])
+
+    assert unmet(ready, source) == {}
+    # Nor one that did go out, under another name.
+    link = queue.URLS[queue.FIRST]
+    line = queue.line("2026-03-02-otra-ficha", enlace=link)
+    queue.change(source, queue.QUEUE, lambda q: [*q[:-1], line])
     assert unmet(ready, source) == {}
 
 

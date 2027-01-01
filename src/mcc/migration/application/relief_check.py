@@ -201,31 +201,46 @@ def _missing(
             lacks(unmatched["source"], "no_video")
     for line in excluded:
         lacks(line["source"], line["reason"])
-    others = {e.card for n, _, e in queued if f"{legacy.QUEUE}#{n}" in foreign}
-    others -= {e.card for n, _, e in queued if f"{legacy.QUEUE}#{n}" not in foreign}
-    for name in plan["without_publication"]:
-        if PurePosixPath(name).stem not in others:
-            lacks(name, "publication")
-    entries = {PurePosixPath(e["source"]).stem: e for e in plan["publications"]}
-    for entry in entries.values():
-        if entry["outcome"] in _TO_BRING:
-            lacks(entry["source"], "not_up_to_date")
-        lacks(entry["source"], *sorted(_LACKING & set(entry["reasons"])))
+    expected = []
     for number, _, waiting in queued:
         where = f"{legacy.QUEUE}#{number}"
         at = queue.instant(waiting.when)
         dead = at is not None and too_late(at.isoformat(), None, now) is not None
-        if where in foreign or (dead and not waiting.published):
-            continue
+        if where not in foreign and (waiting.published or not dead):
+            expected.append((where, waiting))
+    # The videos that only a line of another account, or one that expired, names.
+    idle = {e.card for _, _, e in queued} - {e.card for _, e in expected}
+    # Those that went out with that very link, whatever the card says.
+    urls = {s.url for s in sent if s.url}
+    linked = {e.card for _, e in expected if e.published and e.url in urls}
+    for name in plan["without_publication"]:
+        if PurePosixPath(name).stem not in idle | linked:
+            lacks(name, "publication")
+    entries = {PurePosixPath(e["source"]).stem: e for e in plan["publications"]}
+    for stem, entry in entries.items():
+        reasons = _LACKING & set(entry["reasons"])
+        if entry["status"] in _GONE or stem in idle:
+            # Another account has it too, which takes nothing from this one.
+            reasons -= {"unknown_account"}
+        if entry["outcome"] in _TO_BRING and not (entry["outcome"] == "excluded" and stem in idle):
+            lacks(entry["source"], "not_up_to_date")
+        lacks(entry["source"], *sorted(reasons))
+    # Lines that the import does not place, and that need no place.
+    settled = bool(foreign or idle or linked - set(entries))
+    for where, waiting in expected:
         # What came of it, and not why: with the routine stopped, nobody else would send it.
         ours = entries.get(waiting.card)
-        if ours is None or ours["status"] not in (_GONE if waiting.published else _IN_HAND):
+        status = None if ours is None else ours["status"]
+        gone = status in _GONE or waiting.card in linked
+        if not gone and (waiting.published or status not in _IN_HAND):
             why = [] if ours is None else ours["reasons"]
             lacks(where, *(why or ["not_scheduled"]))
     if plan["failures"]:
         lacks(None, "import_failed")
-    if plan["plan"]["changes"] or not (found or foreign or plan["ready"]):
+    if plan["plan"]["changes"]:
         lacks(None, "import_again")
+    elif not (found or settled or plan["ready"]):
+        lacks(None, "import_not_ready")
     return found
 
 
