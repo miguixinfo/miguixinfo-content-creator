@@ -11,7 +11,9 @@ from typing import Any
 import pytest
 
 from mcc.publishing import wiring
+from mcc.shared.api import CommandError
 from mcc.workspace.adapters.outbound.events import FileEventLog
+from mcc.workspace.adapters.outbound.manifests import ManifestFolder
 from tests.integration import test_export_registry as exporting
 from tests.integration import test_migrate_queue as queue
 from tests.integration import test_queue_plan as plans
@@ -61,8 +63,10 @@ def off(machine: Machine, video: bytes, monkeypatch: pytest.MonkeyPatch) -> Mach
 def test_switching_it_on_and_off_leaves_who_when_and_where(off: Machine) -> None:
     data = off.ok(*enable("insta", "--execute", "--actor", "owner"))["data"]
     assert (data["changed"], data["enabled"], is_on(off)) == (True, True, True)
-    data = off.ok(*disable())["data"]
+    document = off.ok(*disable())
+    data = document["data"]
     assert (data["changed"], data["enabled"], is_on(off)) == (True, False, False)
+    assert document["warnings"] == []
 
     on, out = switches(off)
     assert (on["type"], on["from"], on["to"]) == (
@@ -300,6 +304,20 @@ def test_without_its_event_it_is_not_switched_on_but_it_is_switched_off(
 
     assert [w["code"] for w in document["warnings"]] == ["EVENT_NOT_RECORDED"]
     assert is_on(off) is False
+
+
+def test_if_it_cannot_be_written_it_stays_off_and_the_history_says_so(
+    off: Machine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fails(*args: object) -> None:
+        raise CommandError("CONTENT_ROOT_NOT_WRITABLE", "lleno", "libera espacio")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ManifestFolder, "replace", fails)
+        refused(off, 3, "CONTENT_ROOT_NOT_WRITABLE", *enable("insta", "--execute"))
+
+    assert is_on(off) is False
+    assert [e["to"] for e in switches(off)] == ["enabled", "disabled"]
 
 
 def test_it_is_switched_off_also_if_the_projects_cannot_be_listed(

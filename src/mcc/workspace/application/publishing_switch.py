@@ -4,7 +4,7 @@ Who asks says what has to be true to switch it on. To switch it off nothing has 
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Final
 
@@ -108,20 +108,24 @@ class PublishingSwitch:
             if check is not None:
                 check(publishing_of(found.document))
             document = found.document | {"publishing": publishing | {"enabled": order.enabled}}
-            written = folder.replace(ACCOUNT_FILE, document, found.fingerprint)
-            warnings = sync_warnings(written)
-            lost = self._noted(manifests, order)
-            if order.enabled and lost is None:
-                # Without its event, the check that it spends would hold again (INV-7.12).
-                back = folder.load(ACCOUNT_FILE)
-                assert back is not None
-                folder.replace(ACCOUNT_FILE, found.document, back.fingerprint)
+            if not order.enabled:
+                # Off before anything else: nothing may get in the way (INV-8.4).
+                written = folder.replace(ACCOUNT_FILE, document, found.fingerprint)
+                noted = self._noted(manifests, order)
+                return True, sync_warnings(written) + (_LOST if noted is None else noted)
+            # Noted before it is on: cut short, it stays off with its check spent (INV-7.12).
+            if (noted := self._noted(manifests, order)) is None:
                 raise CommandError(
                     CONTENT_ROOT_NOT_WRITABLE,
                     "No se ha podido anotar el cambio en el historial, así que sigue apagada.",
                     "Revisa los permisos y el espacio del almacén y repite la orden.",
                 )
-        return True, warnings + (_LOST if lost is None else lost)
+            try:
+                written = folder.replace(ACCOUNT_FILE, document, found.fingerprint)
+            except Exception:
+                self._noted(manifests, replace(order, enabled=False))
+                raise
+            return True, sync_warnings(written) + noted
 
     def _noted(self, manifests: Manifests, order: SwitchOrder) -> tuple[WarningInfo, ...] | None:
         """The warnings of its events, or None if none was written.
