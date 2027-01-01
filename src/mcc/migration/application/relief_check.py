@@ -210,9 +210,17 @@ def _missing(
             expected.append((where, waiting))
     # The videos that only a line of another account, or one that expired, names.
     idle = {e.card for _, _, e in queued} - {e.card for _, e in expected}
+    # One that the register names went out, or may have, whatever its queue says.
+    ours_sent = [r for n, _, r in records if f"{legacy.PUBLISHED}#{n}" not in foreign]
+    files = {r.file for r in ours_sent if r.file}
+    links = {r.url for r in ours_sent if r.url}
+    for _, _, e in queued:
+        if files & {f"{e.card}.mp4", PurePosixPath(e.video or "").name} or e.url in links:
+            idle.discard(e.card)
     # Those that went out with that very link, whatever the card says.
     urls = {s.url for s in sent if s.url}
     linked = {e.card for _, e in expected if e.published and e.url in urls}
+    linked -= {e.card for _, e in expected if not (e.published and e.url in urls)}
     for name in plan["without_publication"]:
         if PurePosixPath(name).stem not in idle | linked:
             lacks(name, "publication")

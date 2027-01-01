@@ -312,6 +312,32 @@ def test_an_expired_line_without_its_card_does_not_hold_it(ready: Machine, sourc
     assert unmet(ready, source) == {}
 
 
+@pytest.mark.parametrize("state", ["enviado", "publicado"])
+@pytest.mark.parametrize("more", [{}, {"red": "youtube"}])
+def test_what_the_register_names_is_missing_whatever_its_queue_says(
+    ready: Machine, source: Path, state: str, more: dict[str, str]
+) -> None:
+    stem = "2026-03-05-sin-ficha"
+    record = {"archivo": f"{stem}.mp4", "estado": state, "fecha": "2026-03-05"}
+    queue.change(source, queue.QUEUE, lambda q: [*q, queue.line(stem) | more])
+    queue.change(source, queue.REGISTER, lambda r: [*r, record])
+    queue.run(ready, source)
+
+    assert reasons(unmet(ready, source), f"cerebro/videos/{stem}.json") == ["publication"]
+
+
+def test_a_line_that_waits_is_missing_though_another_of_its_card_went_out(
+    ready: Machine, source: Path
+) -> None:
+    stem = "2026-03-02-otra-ficha"
+    gone = queue.line(stem, enlace=queue.URLS[queue.FIRST])
+    waits = queue.line(stem, cuando="2026-04-02T10:00")
+    queue.change(source, queue.QUEUE, lambda q: [*q, gone, waits])
+    queue.run(ready, source)
+
+    assert reasons(unmet(ready, source), f"{queue.QUEUE}#5") == ["not_scheduled"]
+
+
 def test_what_has_its_link_is_not_expected_again(ready: Machine, source: Path) -> None:
     link = {"enlace": queue.URLS[queue.FIRST], "cuando": "2026-03-17T10:00"}
     queue.change(source, queue.QUEUE, lambda q: q[0].update(link) and None)
