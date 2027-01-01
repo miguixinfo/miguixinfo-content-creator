@@ -5,11 +5,17 @@ import type { HttpBindings } from '@hono/node-server';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 
-import { EXIT_CODE_HEADER, SESSION_HEADER, type SessionGrant } from '../shared/api.js';
+import {
+  EXIT_CODE_HEADER,
+  SESSION_HEADER,
+  type Envelope,
+  type SessionGrant,
+} from '../shared/api.js';
 import { refusal, type Answer } from './errors.js';
 import type { RunMcc } from './mcc.js';
+import { createEvents } from './events.js';
 import { createMedia } from './media.js';
-import { isProjectId, isRenderId, isVideoPath, orderFor, trimmed } from './orders.js';
+import { decisionFor, isProjectId, isRenderId, isVideoPath, orderFor, trimmed } from './orders.js';
 import { SESSION_LIFE_MS, type Sessions } from './session.js';
 import type { Asset } from './static.js';
 import { withVersions } from './versions.js';
@@ -38,6 +44,8 @@ const HEADERS: Readonly<Record<string, string>> = {
 };
 
 const MAX_BODY_BYTES = 1024;
+// Room for the longest reason, whatever its letters.
+const MAX_DECISION_BYTES = 16 * 1024;
 // What a service worker that another program left registered on this port gets when the
 // browser looks for its new version: it unregisters itself and answers no request.
 const LEAVING_WORKER = `self.addEventListener('install', () => {
@@ -77,6 +85,13 @@ function send(answer: Answer): Response {
   return new Response(answer.body, { status: answer.status, headers });
 }
 
+/** A decision whose end is not known is not one that has failed. */
+function settled(answer: Answer): Answer {
+  const { command, error } = JSON.parse(answer.body) as Envelope;
+  const unknown = error?.code === 'MCC_TIMEOUT' || error?.code === 'MCC_BAD_OUTPUT';
+  return command === 'panel' && unknown ? refusal('DECISION_UNKNOWN', answer.exitCode) : answer;
+}
+
 /** The token, only if the body is exactly `{"token": "..."}`. */
 function tokenOf(body: string): string | null {
   let document: unknown;
@@ -97,6 +112,9 @@ export function createApp({ port, sessions, runMcc, page, entered }: PanelOption
   // Cookies do not tell ports apart: each panel has a name of its own.
   const mediaCookie = `mcc-media-${port}`;
   const media = createMedia(runMcc);
+  const events = createEvents(runMcc);
+  // The decisions that are being carried out, by their arguments (E10-REQ-03.7).
+  const deciding = new Map<string, Promise<Answer>>();
   const app = new Hono<{ Bindings: HttpBindings }>();
 
   app.use(async (c, next) => {
@@ -145,10 +163,40 @@ export function createApp({ port, sessions, runMcc, page, entered }: PanelOption
     },
   );
 
+  app.use('/api/*', async (c, next) => {
+    if (sessions.accepts(c.req.header(SESSION_HEADER) ?? '')) return next();
+    return send(refusal('SESSION_EXPIRED'));
+  });
+
+  app.get('/api/events', (c) => {
+    if (c.req.raw.method !== 'GET' || c.req.url.includes('?')) return send(refusal('BAD_REQUEST'));
+    const secret = c.req.header(SESSION_HEADER) ?? '';
+    return events(() => sessions.accepts(secret), c.req.raw.signal) ?? send(refusal('PANEL_BUSY'));
+  });
+
+  app.post(
+    '/api/videos/*',
+    bodyLimit({ maxSize: MAX_DECISION_BYTES, onError: () => send(refusal('BAD_REQUEST')) }),
+    async (c) => {
+      const { pathname, search } = new URL(c.req.url);
+      const plain = c.req.header('content-type') === 'application/json' && search === '';
+      const args = plain ? decisionFor(pathname, await c.req.text()) : null;
+      if (!args) return send(refusal('BAD_REQUEST'));
+      const key = JSON.stringify(args);
+      let answer = deciding.get(key);
+      if (!answer) {
+        // Without the signal of the request: closing the page does not stop it halfway.
+        answer = runMcc(args)
+          .then(settled)
+          .finally(() => deciding.delete(key));
+        deciding.set(key, answer);
+      }
+      const given = await answer;
+      return send({ ...given, body: trimmed(pathname, given.body) });
+    },
+  );
+
   app.all('/api/*', async (c) => {
-    if (!sessions.accepts(c.req.header(SESSION_HEADER) ?? '')) {
-      return send(refusal('SESSION_EXPIRED'));
-    }
     const url = new URL(c.req.url);
     const args = c.req.raw.method === 'GET' ? orderFor(url.pathname, url.searchParams) : null;
     if (!args) return send(refusal('BAD_REQUEST'));

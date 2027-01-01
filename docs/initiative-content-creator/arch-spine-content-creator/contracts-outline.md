@@ -1262,7 +1262,9 @@ clave" de "clave inyectada": en modo proxy informa `unknown` hasta usar `--onlin
   `asset resolve` (tres a la vez como mucho; solo las 20 versiones más nuevas, y solo con un `render_id` con la forma
   de los de `mcc`). `data`: `video_id`, `title`, `status` y `versions[]`, la más nueva primero,
   con `render_id`, `version`, `kind`, `duration_s`, `created_at` y `frame_rate` (texto o `null`), `approved` (es el
-  render de `approval`) y `latest_final` (el final de versión más alta). Sin `path` ni `sha256`. Si `asset resolve`
+  render de `approval`) y `latest_final` (el final de versión más alta). Sin `path` ni `sha256` entero. Desde la historia
+  10.4, cada versión lleva `fingerprint` (los extremos de su huella, `a3f9…c21`) y el vídeo `rejection` (el motivo del
+  último rechazo mientras está `rejected`; si no, `null`). Si `asset resolve`
   falla en una versión, sale con los dos campos a `null` y un aviso con el código de `mcc` y sin su mensaje; si el fallo
   es del panel (`PANEL_BUSY`, `MCC_TIMEOUT`…), falla la ruta entera. Con un `render_id` de otra forma no se lanza
   `asset resolve`: campos a `null` y aviso `BAD_RENDER_ID`. Pasadas las 20, campos a `null` y un solo aviso
@@ -1282,6 +1284,23 @@ clave" de "clave inyectada": en modo proxy informa `unknown` hasta usar `--onlin
   - **Permiso:** `POST /api/session` deja además la cookie `mcc-media-<puerto>` (`HttpOnly`, `SameSite=Strict`,
     `Path=/media`, `Max-Age` de 12 horas), con un secreto distinto del de la sesión y su mismo final. Solo vale en
     `/media`. Un `Sec-Fetch-Site` distinto de `same-origin` es 403; sin él, manda la cookie.
+- **Lo que espera** (historia 10.4): `GET /api/queue` es `video list --status review` de todos los proyectos, con `limit` y
+  `cursor`. `items[]`: `project_id`, `video_id`, `title` y `latest_render` (`kind`, `version` y `duration_s`, o
+  `null`; puede ser una prueba: lo que se aprueba es la última final).
+- **Impedimentos** (historia 10.4): `GET /api/videos/:id/preflight?project=<p>&account=<c>` es `publish preflight`, sin
+  `--upload`. Con un impedimento es un error que lleva `data`: `ready`, `impediments[]` (`code`, `detail`), `violations[]`
+  (`rule`, `limit`, `measured`) y `publication` (`status`, `scheduled_at`; `null` si no hay). Un
+  `detail` con una ruta sale vacío, y `error.details`, siempre.
+- **Decisiones** (historia 10.4): `POST /api/videos/:id/approve` con `{"project", "render"}` y `/reject` con `{"project",
+  "reason"}` (de 1 a 2.000 caracteres). JSON, todos los campos y ninguno más; si no, 400 sin lanzar `mcc`. Son `video approve
+  --by owner --source panel --actor owner` y `video reject --actor owner`. `data`: `changed`. La misma decisión, mientras la
+  primera sigue en marcha, no se ejecuta otra vez y recibe su respuesta; cerrar la página no la corta. Si se pasa de tiempo o no se
+  entiende, `DECISION_UNKNOWN` (504): puede haberse guardado.
+- **Cambios** (historia 10.4): `GET /api/events`, con la cabecera de la sesión, es un `text/event-stream`. Cada evento es un
+  JSON: `{"type": "ready"}` (desde aquí se avisa de todo; lo leído antes puede ser viejo), `{"type": "changed", "videos":
+  [{"project_id", "video_id"}]}` y `{"type": "blind", "code"}` (`mcc` no contesta; después llega otro `ready`). Entre medias,
+  un comentario cada 5 segundos. Con una página abierta se ejecuta `video list` cada 5 segundos y se compara `revision`. 16
+  páginas como mucho; la siguiente, `PANEL_BUSY`. Termina con la sesión.
 - **Recorte:** la interfaz envía `in_s` y `out_s`. En material real, `mcc` cambia el EDL; en vídeo generado,
   `mcc video trim` recodifica desde la versión de origen. Ambos crean una versión y el vídeo vuelve a `review`.
 - **`AgentRunner`:** `start(sessionId, context)`, `send(message)`, `interrupt()`, `onEvent`, `resolvePermission`.

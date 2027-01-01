@@ -20,6 +20,9 @@ tests/e2e/        Playwright y axe: el panel compilado en un navegador, con un a
 - Escucha solo en `127.0.0.1`. No añadas una opción de dirección.
 - Toda orden nueva entra en la lista cerrada de `src/server/orders.ts`, con cada valor comprobado. Del navegador llegan
   identificadores, nunca rutas ni órdenes. Sus campos se anotan en `src/shared/api.ts` y en el test de contrato.
+- Lo que cambia algo es un `POST` de la lista `DECISIONS` de `orders.ts`, con sus datos en el cuerpo y `--actor owner`. No
+  lleva la señal de la petición: cerrar la página no corta una orden que escribe.
+- `src/server/events.ts` avisa de los cambios comparando `revision` de `mcc video list`; no vigila archivos.
 - De `data` solo sale lo que la orden declara en `src/server/orders.ts`. Un campo nuevo que la página use se añade
   ahí, en `src/shared/api.ts` y en el test de contrato; nunca rutas, permisos, topes ni credenciales.
 - `src/server/media.ts` es el único sitio que abre un archivo del almacén: solo el que da `mcc asset resolve`, solo en

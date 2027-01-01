@@ -585,6 +585,15 @@ def test_rejecting_needs_a_reason(machine: Machine, extra: tuple[str, ...]) -> N
     refused(machine, 2, "USAGE_ERROR", *reject(video_id, *extra))
 
 
+def test_a_reason_with_a_credential_is_refused_without_repeating_it(machine: Machine) -> None:
+    video_id, _ = reviewed(machine)
+    secret = "sk-" + "a1B2" * 10
+
+    error = refused(machine, 2, "USAGE_ERROR", *reject(video_id, "--reason", f"Mira {secret}"))
+
+    assert secret not in str(error)
+
+
 def test_a_rejection_keeps_its_reason(machine: Machine) -> None:
     video_id, render_id = reviewed(machine)
 

@@ -53,7 +53,7 @@ export interface VideoItem {
 
 /**
  * A version of a video, as `GET /api/videos/:id` gives it: an entry of `renders[]` of `mcc
- * video show` with what `mcc asset resolve` says of it. Never its path nor its fingerprint.
+ * video show` with what `mcc asset resolve` says of it. Never its path nor its whole fingerprint.
  */
 export interface Version {
   render_id: string;
@@ -68,12 +68,16 @@ export interface Version {
   approved: boolean;
   /** It is the final render with the highest version. */
   latest_final: boolean;
+  /** The ends of the SHA-256 of its file, `a3f9…c21`; null if the manifest has none. */
+  fingerprint: string | null;
 }
 
 export interface VideoDetail {
   video_id: string;
   title: string;
   status: VideoStatus;
+  /** The reason of the last rejection, while the video is rejected. */
+  rejection: string | null;
   /** The newest first. */
   versions: Version[];
 }
@@ -82,3 +86,32 @@ export interface Page<Item> {
   items: Item[];
   next_cursor: string | null;
 }
+
+/** An item of `GET /api/queue`: a video in `review`, with its project. */
+export interface QueueItem {
+  project_id: string;
+  video_id: string;
+  title: string;
+  /** It may be a preview: what is approved is the latest final one. */
+  latest_render: (LatestRender & { kind: Version['kind'] }) | null;
+}
+
+/** `data` of `mcc publish preflight`, also when something stops the send. */
+export interface Preflight {
+  ready: boolean;
+  impediments: { code: string; detail: string }[];
+  violations: { rule: string; limit: string; measured: string }[];
+  /** Null when there is no publication for that account. */
+  publication: { status: string; scheduled_at: string | null } | null;
+}
+
+/**
+ * What `GET /api/events` says, one JSON document per event:
+ * - `ready`: from now on every change is told; what was read before may be old.
+ * - `changed`: those videos are not as they were, or are not there any more.
+ * - `blind`: `mcc` does not answer, so a change would not be seen; `ready` follows when it does.
+ */
+export type PanelEvent =
+  | { type: 'ready' }
+  | { type: 'changed'; videos: { project_id: string; video_id: string }[] }
+  | { type: 'blind'; code: string };

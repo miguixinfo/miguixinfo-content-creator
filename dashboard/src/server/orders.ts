@@ -1,6 +1,8 @@
 // The closed list of what a request can make `mcc` do, and of what comes back. The browser
 // sends identifiers, never paths or orders (AD-25, E10-REQ-10.5).
 
+import type { Envelope } from '../shared/api.js';
+
 // As `mcc` writes them, projects and accounts alike: none of them can start with `-` and be taken for an option.
 const PROJECT_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const PROJECT_ID_LENGTH = 64;
@@ -10,9 +12,18 @@ const CURSOR = /^[A-Za-z0-9][A-Za-z0-9_-]{0,399}={0,2}$/;
 // Identifiers as `mcc` makes them: a prefix and a ULID.
 const VIDEO_ID = /^vid_[0-9A-HJKMNP-TV-Z]{26}$/;
 const RENDER_ID = /^rnd_[0-9A-HJKMNP-TV-Z]{26}$/;
-// The only route with a part that changes, and the name it has in the list.
+// The only routes with a part that changes, and the names they have in the lists.
 const ONE_VIDEO = '/api/videos/:id';
-const ONE_VIDEO_PATH = /^\/api\/videos\/([^/]+)$/;
+const PREFLIGHT = `${ONE_VIDEO}/preflight`;
+const APPROVE = `${ONE_VIDEO}/approve`;
+const REJECT = `${ONE_VIDEO}/reject`;
+const OF_ONE_VIDEO = /^\/api\/videos\/([^/]+)(\/[a-z]+)?$/;
+// Where Miguel says that he approved it: it stays in the approval.
+const SOURCE = 'panel';
+const REASON_LENGTH = 2000;
+// Of a text, lines and tabs; no other control character, which no keyboard writes.
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 
 type Parameters = Readonly<Record<string, string>>;
 
@@ -47,6 +58,21 @@ function show(noun: 'project' | 'account', data: Kept): Order {
   };
 }
 
+/** `limit` and `cursor` of a list as arguments; null if one is not what it has to be. */
+function paging({ limit, cursor }: Parameters): string[] | null {
+  const args: string[] = [];
+  if (limit !== undefined) {
+    if (!LIMIT.test(limit) || Number(limit) > MAX_LIMIT) return null;
+    args.push('--limit', limit);
+  }
+  if (cursor !== undefined) {
+    if (!CURSOR.test(cursor)) return null;
+    args.push('--cursor', cursor);
+  }
+  return args;
+}
+
+/** What only reads. */
 const ORDERS: ReadonlyMap<string, Order> = new Map<string, Order>([
   [
     '/api/projects',
@@ -77,19 +103,33 @@ const ORDERS: ReadonlyMap<string, Order> = new Map<string, Order>([
         next_cursor: 'value',
       },
       parameters: ['project', 'limit', 'cursor'],
-      args: ({ project, limit, cursor }) => {
+      args: ({ project, ...rest }) => {
         // Always one project: the library never mixes them (E10-REQ-01.3).
         if (project === undefined || !isProjectId(project)) return null;
-        const args = ['video', 'list', '--project', project];
-        if (limit !== undefined) {
-          if (!LIMIT.test(limit) || Number(limit) > MAX_LIMIT) return null;
-          args.push('--limit', limit);
-        }
-        if (cursor !== undefined) {
-          if (!CURSOR.test(cursor)) return null;
-          args.push('--cursor', cursor);
-        }
-        return args;
+        const page = paging(rest);
+        return page && ['video', 'list', '--project', project, ...page];
+      },
+    },
+  ],
+  [
+    '/api/queue',
+    {
+      // What waits for a decision, of every project and each with its own (E10-REQ-03.1).
+      data: {
+        items: [
+          {
+            project_id: 'value',
+            video_id: 'value',
+            title: 'value',
+            latest_render: { kind: 'value', version: 'value', duration_s: 'value' },
+          },
+        ],
+        next_cursor: 'value',
+      },
+      parameters: ['limit', 'cursor'],
+      args: (given) => {
+        const page = paging(given);
+        return page && ['video', 'list', '--status', 'review', ...page];
       },
     },
   ],
@@ -101,6 +141,7 @@ const ORDERS: ReadonlyMap<string, Order> = new Map<string, Order>([
         video_id: 'value',
         title: 'value',
         status: 'value',
+        rejection: 'value',
         versions: [
           {
             render_id: 'value',
@@ -111,6 +152,7 @@ const ORDERS: ReadonlyMap<string, Order> = new Map<string, Order>([
             frame_rate: 'value',
             approved: 'value',
             latest_final: 'value',
+            fingerprint: 'value',
           },
         ],
       },
@@ -121,31 +163,126 @@ const ORDERS: ReadonlyMap<string, Order> = new Map<string, Order>([
           : null,
     },
   ],
+  [
+    PREFLIGHT,
+    {
+      // Everything that would stop a send (E10-REQ-03.5). It fails when something does, and
+      // then its `data` says what.
+      data: {
+        ready: 'value',
+        impediments: [{ code: 'value', detail: 'value' }],
+        violations: [{ rule: 'value', limit: 'value', measured: 'value' }],
+        publication: { status: 'value', scheduled_at: 'value' },
+      },
+      parameters: ['project', 'account'],
+      args: ({ project, account, video }) =>
+        project !== undefined &&
+        isProjectId(project) &&
+        account !== undefined &&
+        isProjectId(account) &&
+        video !== undefined &&
+        VIDEO_ID.test(video)
+          ? ['publish', 'preflight', video, '--project', project, '--account', account]
+          : null,
+    },
+  ],
+]);
+
+/**
+ * What changes something: each is an order that Miguel has asked for with a button. Its
+ * parameters come in the body, all of them and no other. None grants a permission, nor
+ * schedules, nor publishes (INV-6.15).
+ */
+const DECISIONS: ReadonlyMap<string, Order> = new Map<string, Order>([
+  [
+    APPROVE,
+    {
+      data: { changed: 'value' },
+      parameters: ['project', 'render'],
+      // `--render` is the one that is on the screen: `mcc` refuses it if it is not the last.
+      args: ({ project, render, video }) =>
+        project !== undefined &&
+        isProjectId(project) &&
+        render !== undefined &&
+        isRenderId(render) &&
+        video !== undefined &&
+        VIDEO_ID.test(video)
+          ? [
+              ...['video', 'approve', video, '--project', project, '--render', render],
+              ...['--by', 'owner', '--source', SOURCE, '--actor', 'owner'],
+            ]
+          : null,
+    },
+  ],
+  [
+    REJECT,
+    {
+      data: { changed: 'value' },
+      parameters: ['project', 'reason'],
+      args: ({ project, reason, video }) =>
+        project !== undefined &&
+        isProjectId(project) &&
+        reason !== undefined &&
+        reason.trim() !== '' &&
+        reason.length <= REASON_LENGTH &&
+        !CONTROL.test(reason) &&
+        video !== undefined &&
+        VIDEO_ID.test(video)
+          ? // In one piece, so that a reason that starts with `-` is not taken for an option.
+            [
+              ...['video', 'reject', video, '--project', project, `--reason=${reason.trim()}`],
+              ...['--actor', 'owner'],
+            ]
+          : null,
+    },
+  ],
 ]);
 
 export const ROUTES: readonly string[] = [...ORDERS.keys()];
+export const DECISION_ROUTES: readonly string[] = [...DECISIONS.keys()];
 
-/** The order of a path, with what the path itself says. */
-function orderAt(path: string): { order: Order; inPath: Parameters } | null {
-  const video = ONE_VIDEO_PATH.exec(path)?.[1];
-  const order = ORDERS.get(video === undefined ? path : ONE_VIDEO);
-  return order ? { order, inPath: video === undefined ? {} : { video } } : null;
+/** The name in the lists of a path, with what the path itself says. */
+function routeOf(path: string): { route: string; inPath: Parameters } {
+  const [, video, what = ''] = OF_ONE_VIDEO.exec(path) ?? [];
+  return video === undefined
+    ? { route: path, inPath: {} }
+    : { route: `${ONE_VIDEO}${what}`, inPath: { video } };
 }
 
 export function isVideoPath(path: string): boolean {
-  return ONE_VIDEO_PATH.test(path);
+  return routeOf(path).route === ONE_VIDEO;
 }
 
 /** Null for an unknown route, an unknown or repeated parameter, or a bad value. */
 export function orderFor(path: string, query: URLSearchParams): string[] | null {
-  const found = orderAt(path);
-  if (!found) return null;
+  const { route, inPath } = routeOf(path);
+  const order = ORDERS.get(route);
+  if (!order) return null;
   const given: Record<string, string> = {};
   for (const [name, value] of query) {
-    if (!found.order.parameters.includes(name) || Object.hasOwn(given, name)) return null;
+    if (!order.parameters.includes(name) || Object.hasOwn(given, name)) return null;
     given[name] = value;
   }
-  return found.order.args({ ...given, ...found.inPath });
+  return order.args({ ...given, ...inPath });
+}
+
+/** Null for an unknown decision or a body that is not exactly its parameters, as texts. */
+export function decisionFor(path: string, body: string): string[] | null {
+  const { route, inPath } = routeOf(path);
+  const order = DECISIONS.get(route);
+  if (!order) return null;
+  let given: unknown;
+  try {
+    given = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  if (typeof given !== 'object' || given === null) return null;
+  const entries = Object.entries(given);
+  const known = entries.every(
+    ([name, value]) => order.parameters.includes(name) && typeof value === 'string',
+  );
+  return known ? order.args({ ...(given as Record<string, string>), ...inPath }) : null;
 }
 
 const isValue = (value: unknown) => value === null || typeof value !== 'object';
@@ -169,11 +306,31 @@ function pick(value: unknown, kept: Kept): unknown {
   );
 }
 
+/**
+ * What `mcc publish preflight` answers, without the details that name a file: some are paths
+ * of the disk, even of another project. The code is enough to say what happens.
+ */
+function withoutPaths(envelope: Envelope): Envelope {
+  const data = envelope.data as { impediments?: { detail?: unknown }[] } | null;
+  const impediments = data?.impediments?.map((one) => ({
+    ...one,
+    detail: typeof one.detail === 'string' && !/[/\\]/.test(one.detail) ? one.detail : '',
+  }));
+  return {
+    ...envelope,
+    ...(impediments && { data: { ...data, impediments } }),
+    // It repeats the same lists.
+    error: envelope.error && { ...envelope.error, details: {} },
+  };
+}
+
 /** The envelope of a route with its `data` cut to what the page shows; the rest, as it was. */
 export function trimmed(path: string, body: string): string {
-  const order = orderAt(path)?.order;
-  const envelope = JSON.parse(body) as { data: unknown };
+  const { route } = routeOf(path);
+  const order = ORDERS.get(route) ?? DECISIONS.get(route);
+  const given = JSON.parse(body) as Envelope;
   // The refusals of the panel have none.
-  if (!order || envelope.data === null) return body;
+  if (!order || given.data === null) return body;
+  const envelope = route === PREFLIGHT ? withoutPaths(given) : given;
   return JSON.stringify({ ...envelope, data: pick(envelope.data, order.data) });
 }

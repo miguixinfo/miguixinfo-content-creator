@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
 import { createMccRunner, MAX_WAITING, mccEnvironment } from '../../src/server/mcc.js';
-import { ROUTES } from '../../src/server/orders.js';
+import { DECISION_ROUTES, ROUTES } from '../../src/server/orders.js';
 import { redact } from '../../src/server/redact.js';
 import { createSessions } from '../../src/server/session.js';
 import { envelope, fakeMcc } from '../support/fake.js';
@@ -211,8 +211,16 @@ describe('the limits', () => {
   });
 
   it('keep the closed list of routes closed', () => {
-    const routes = ['/api/projects', '/api/project', '/api/account', '/api/videos'];
-    expect(ROUTES).toEqual([...routes, '/api/videos/:id']);
+    expect(ROUTES).toEqual([
+      '/api/projects',
+      '/api/project',
+      '/api/account',
+      '/api/videos',
+      '/api/queue',
+      '/api/videos/:id',
+      '/api/videos/:id/preflight',
+    ]);
+    expect(DECISION_ROUTES).toEqual(['/api/videos/:id/approve', '/api/videos/:id/reject']);
   });
 
   it('allow a project of 64 characters', async () => {

@@ -118,6 +118,7 @@ Verify: Aprobar en el panel deja el mismo registro que en la CLI; un cambio hech
 - Tamaño: unas 1.200 líneas con tests, en dos PR. Orden de construcción:
   1. En `mcc`: claves, peticiones, firma, exigencia por proyecto y nueva comprobación al enviar.
   2. En el panel: cola, confirmación, rechazo, impedimentos y avisos de cambios.
+  - 2027-01-01, la PO cambia el orden: primero la 2, en dos PR (servidor y pantallas), porque la 1 espera al spike 1.
 - **Lo que hace Miguel (5 minutos).** Abrir el panel, pulsar «Registrar mi huella», poner el dedo, comparar los ocho caracteres que ve con los de
   `mcc owner keys` que le enseña el agente, y decir en qué proyectos la quiere obligatoria.
 - **Cómo funciona la firma.**
