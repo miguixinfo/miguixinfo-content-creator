@@ -8,7 +8,7 @@ import { refusal } from '../../src/server/errors.js';
 import type { Version, VideoDetail } from '../../src/shared/api.js';
 import { createApi } from '../../src/web/api.js';
 import { App } from '../../src/web/App.js';
-import { STORAGE_KEY } from '../../src/web/session.js';
+import { SECTION_KEY, STORAGE_KEY } from '../../src/web/session.js';
 import { clock, frameOf, frameTime, rateOf } from '../../src/web/video.js';
 import { envelope } from '../support/fake.js';
 
@@ -56,6 +56,7 @@ function open({ versions = THREE, detail }: Given = {}) {
         next_cursor: null,
       });
     }
+    if (url.pathname === '/api/queue') return ok({ items: [], next_cursor: null });
     if (url.pathname === '/api/project') return ok({ project: { accounts: [] } });
     if (url.pathname === '/api/videos') {
       const item = { video_id: VIDEO, title: 'Saturno', kind: 'generated', status: 'review' };
@@ -94,6 +95,7 @@ let media: ReturnType<typeof vi.fn<typeof fetch>>;
 
 beforeEach(() => {
   sessionStorage.setItem(STORAGE_KEY, 'secret');
+  sessionStorage.setItem(SECTION_KEY, 'library');
   window.history.replaceState(null, '');
   // jsdom has no media: it only says that it has not.
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
@@ -270,9 +272,13 @@ describe('opening a video', () => {
 
     fireEvent.error(player());
 
-    await vi.waitFor(() => expect(rows()).toHaveLength(4));
-    expect(rows()[2]?.getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByText('Versión 2')).toBeTruthy();
+    // What has arrived is told, not put under what he is watching (E10-REQ-03.12.2).
+    const see = await screen.findByRole('button', { name: 'Ver la versión 4' });
+    expect(rows()).toHaveLength(3);
+    expect(rows()[1]?.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(see);
+    expect(rows()).toHaveLength(4);
+    expect(rows()[0]?.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('pauses to move one frame', async () => {

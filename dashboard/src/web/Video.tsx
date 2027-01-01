@@ -1,14 +1,26 @@
 // The screen of one video (design, «Vídeo»): the player, where it is, and its versions.
-// Trimming, asking for a change, deciding and the checks come with later stories.
+// Trimming, asking for a change and the checks come with later stories.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Version, VideoDetail } from '../shared/api.js';
 import type { Api, Warning } from './api.js';
+import { Deciding, type Missed, type Settled } from './Deciding.js';
 import { Icon } from './Icon.js';
 import { Loading } from './Library.js';
 import { ProblemNotice, WarningNotice } from './Notices.js';
+import { Obstacles } from './Obstacles.js';
+import type { Project } from './projects.js';
 import { useFetch, type Ask } from './useFetch.js';
-import { clock, frameOf, frameTime, length, rateOf, type Rate } from './video.js';
+import {
+  clock,
+  frameOf,
+  frameTime,
+  length,
+  OF_STATUS,
+  rateOf,
+  STATES,
+  type Rate,
+} from './video.js';
 
 const KIND: Readonly<Record<Version['kind'], string>> = { preview: 'Prueba', final: 'Final' };
 const DATE = new Intl.DateTimeFormat('es-ES', {
@@ -36,6 +48,7 @@ function Player({
   retried,
   retry,
   failed,
+  loaded,
 }: {
   project: string;
   version: Version;
@@ -46,6 +59,8 @@ function Player({
   retry: () => void;
   /** Told when it cannot be played. */
   failed: () => void;
+  /** Told when it can. */
+  loaded: () => void;
 }) {
   const player = useRef<HTMLVideoElement>(null);
   const [instant, setInstant] = useState(0);
@@ -121,6 +136,7 @@ function Player({
           controlsList="nodownload"
           playsInline
           preload="metadata"
+          onLoadedMetadata={loaded}
           onTimeUpdate={read}
           onSeeking={read}
           onSeeked={read}
@@ -213,51 +229,161 @@ function Versions({
   );
 }
 
+interface Shown {
+  video: VideoDetail;
+  warnings: Warning[];
+}
+
+/** Whether what Miguel would decide about is the same. */
+function sameToDecide(one: VideoDetail, other: VideoDetail): boolean {
+  const facts = ({ status, versions }: VideoDetail) =>
+    JSON.stringify([
+      status,
+      versions[0]?.render_id,
+      versions.find((version) => version.latest_final)?.render_id,
+      versions.find((version) => version.approved)?.render_id,
+    ]);
+  return facts(one) === facts(other);
+}
+
+/** It has changed while Miguel looked at it: he sees what is new before deciding (12.2). */
+function Changed({ now, before, see }: { now: VideoDetail; before: VideoDetail; see: () => void }) {
+  const newest = now.versions[0];
+  const version = newest && newest.render_id !== before.versions[0]?.render_id ? newest : null;
+  return (
+    <div className="aviso ojo" role="status">
+      <Icon name="warning" />
+      <div>
+        <h2>Este vídeo ha cambiado mientras lo mirabas</h2>
+        {version ? (
+          <p>Acaba de llegar la versión {version.version}. Mírala antes de decidir.</p>
+        ) : (
+          <p>Ahora está así: {STATES[OF_STATUS[now.status]].word}. Míralo antes de decidir.</p>
+        )}
+        <button type="button" className="b t" onClick={see}>
+          {version ? `Ver la versión ${version.version}` : 'Ver cómo está'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function Video({
   api,
   project,
+  owner,
   videoId,
   back,
+  backTo,
+  changed,
+  unsure,
+  ownerless,
+  ownerBusy,
+  touch,
+  say,
+  missed,
+  next,
 }: {
   api: Api;
   project: string;
+  /** Undefined until the projects are read: nothing is decided without saying for whom. */
+  owner: Project | undefined;
   videoId: string;
   back: () => void;
+  /** Where `back` goes, as it is said. */
+  backTo: string;
+  /** Another number when the video has changed: it is read again. */
+  changed: number;
+  /** The panel does not answer, or does not see what changes. */
+  unsure: boolean;
+  /** It is known that there is no way to say for whom it is. */
+  ownerless: boolean;
+  /** Its accounts are being read again. */
+  ownerBusy: boolean;
+  /** Tells the rest of the page that the video has changed. */
+  touch: () => void;
+  say: (text: string) => void;
+  missed: (missed: Missed) => void;
+  /** To what is still waiting. */
+  next: () => void;
 }) {
-  const [held, setHeld] = useState<{ video: VideoDetail; warnings: Warning[] } | null>(null);
+  const [held, setHeld] = useState<Shown | null>(null);
+  // What there is now, when it is not what is on the screen.
+  const [incoming, setIncoming] = useState<Shown | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
+  // The versions that could not be played, until they are.
+  const [broken, setBroken] = useState<ReadonlySet<string>>(new Set());
+  const shown = useRef<Shown | null>(null);
+  const deciding = useRef(false);
+  // The change that is coming is the one that Miguel has just made.
+  const own = useRef(false);
   const ask = useMemo<Ask<VideoDetail>>(() => {
     const path = `/api/videos/${encodeURIComponent(videoId)}?${new URLSearchParams({ project })}`;
-    return (signal) => api<VideoDetail>(path, signal);
-  }, [api, project, videoId]);
-  const keep = useCallback((video: VideoDetail, warnings: Warning[]) => {
-    setHeld({ video, warnings });
-    // The one being watched stays: a later answer does not change what is on the screen.
-    setChosen((last) => last ?? video.versions[0]?.render_id ?? null);
+    return (signal) => {
+      // `changed` is in the question only to ask it again.
+      void changed;
+      return api<VideoDetail>(path, signal);
+    };
+  }, [api, project, videoId, changed]);
+  const show = useCallback((now: Shown) => {
+    shown.current = now;
+    setHeld(now);
+    setIncoming(null);
   }, []);
+  const keep = useCallback(
+    (video: VideoDetail, warnings: Warning[]) => {
+      const now = { video, warnings };
+      const before = shown.current;
+      if (!before) {
+        show(now);
+        setChosen(video.versions[0]?.render_id ?? null);
+      } else if (own.current || sameToDecide(before.video, video)) {
+        own.current = false;
+        show(now);
+      } else if (!deciding.current) {
+        // With an order on its way, what it leaves is read when it ends.
+        setIncoming(now);
+      }
+    },
+    [show],
+  );
   const title = useRef<HTMLHeadingElement>(null);
   const toTitle = useCallback(() => title.current?.focus(), []);
   const { problem, busy, retry, again } = useFetch(ask, keep, toTitle);
   useEffect(() => toTitle(), [toTitle]);
+  const settled = useCallback(
+    ({ done }: Settled) => {
+      own.current = done;
+      touch();
+    },
+    [touch],
+  );
 
   const versions = held?.video.versions ?? [];
   const version = versions.find((one) => one.render_id === chosen) ?? versions[0];
+  const review = held && (held.video.status === 'review' || held.video.status === 'approved');
 
   return (
     <div className="pad vid">
       <div className="cabecera">
-        <button
-          type="button"
-          className="b atras"
-          aria-label="Volver a la biblioteca"
-          onClick={back}
-        >
+        <button type="button" className="b atras" aria-label={`Volver a ${backTo}`} onClick={back}>
           <Icon name="back" />
         </button>
         <h1 ref={title} tabIndex={-1} className="clamp">
           {held?.video.title ?? (problem ? 'Vídeo' : 'Cargando el vídeo…')}
         </h1>
       </div>
+      {held && incoming && (
+        <Changed
+          now={incoming.video}
+          before={held.video}
+          see={() => {
+            show(incoming);
+            setChosen(incoming.video.versions[0]?.render_id ?? null);
+            toTitle();
+          }}
+        />
+      )}
       {problem && (
         <ProblemNotice
           problem={problem}
@@ -282,9 +408,51 @@ export function Video({
             project={project}
             version={version}
             others={versions.length > 1}
-            failed={again}
+            failed={() => {
+              setBroken((last) => new Set(last).add(version.render_id));
+              again();
+            }}
+            loaded={() =>
+              setBroken((last) => new Set([...last].filter((one) => one !== version.render_id)))
+            }
           />
           <Versions versions={versions} chosen={version} choose={setChosen} />
+        </div>
+      )}
+      {review &&
+        owner?.accounts.map((account, index) => (
+          <Obstacles
+            key={account}
+            api={api}
+            project={project}
+            videoId={videoId}
+            account={account}
+            handle={owner.handles?.[index] ?? account}
+            changed={changed}
+          />
+        ))}
+      {held && version && owner && (
+        <Deciding
+          api={api}
+          project={owner}
+          video={held.video}
+          version={version}
+          blocked={unsure || incoming !== null || problem !== null}
+          reading={busy || ownerBusy}
+          broken={broken.has(version.render_id)}
+          decidingRef={deciding}
+          settled={settled}
+          say={say}
+          missed={missed}
+          next={next}
+        />
+      )}
+      {held && version && !owner && ownerless && (
+        <div className="pie pn">
+          <p>
+            <strong>No se puede decidir</strong>
+            <span className="s">No se sabe para qué cuenta es este vídeo.</span>
+          </p>
         </div>
       )}
     </div>

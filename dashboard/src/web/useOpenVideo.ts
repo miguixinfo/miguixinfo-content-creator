@@ -43,7 +43,9 @@ export function useOpenVideo(fallback: () => void) {
     setOpened(video);
   }, []);
   // The entry of the history that `open` made is still there after a reload.
-  const close = useCallback(() => {
+  const close = useCallback((forget = false) => {
+    // What opened it is about to go: the focus is not for it.
+    if (forget) opener.current = null;
     if (inState(window.history.state)) window.history.back();
   }, []);
 

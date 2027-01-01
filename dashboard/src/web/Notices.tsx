@@ -1,9 +1,12 @@
 // What the page says when something goes wrong. Everything of `mcc` is shown as text.
-import { Fragment } from 'react';
+import { createContext, Fragment, useContext } from 'react';
 
 import type { Failure, Warning } from './api.js';
 import { Icon } from './Icon.js';
 import type { Problem } from './useFetch.js';
+
+/** Whether the page already says, above everything, that the panel does not answer. */
+export const LostContext = createContext(false);
 
 interface Retry {
   retry: () => void;
@@ -31,8 +34,8 @@ export function FailureNotice({
   title,
   failures,
   retry,
-  busy,
-}: Retry & { title: string; failures: { of?: string; failure: Failure }[] }) {
+  busy = false,
+}: Partial<Retry> & { title: string; failures: { of?: string; failure: Failure }[] }) {
   return (
     <div className="aviso mal" role="alert">
       <Icon name="warning" />
@@ -57,7 +60,7 @@ export function FailureNotice({
             )}
           </Fragment>
         ))}
-        <RetryButton retry={retry} busy={busy} label="Volver a intentar" />
+        {retry && <RetryButton retry={retry} busy={busy} label="Volver a intentar" />}
       </div>
     </div>
   );
@@ -68,9 +71,14 @@ export function ProblemNotice({
   title = 'No se ha podido leer la biblioteca',
   ...again
 }: Retry & { problem: Problem; title?: string }) {
+  const said = useContext(LostContext);
   if (problem.kind === 'failed') {
     return <FailureNotice title={title} failures={[{ failure: problem.failure }]} {...again} />;
   }
+  return said ? null : <LostNotice {...again} />;
+}
+
+export function LostNotice(again: Retry) {
   return (
     <div className="aviso mal" role="alert">
       <Icon name="warning" />

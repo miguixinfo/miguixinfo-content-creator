@@ -4,6 +4,8 @@ import { LINK_PARAMETER, type SessionGrant } from '../shared/api.js';
 export const STORAGE_KEY = 'mcc-session';
 /** The project that was chosen, to stay on it when the page is loaded again. */
 export const PROJECT_KEY = 'mcc-project';
+/** The section that was open, for the same. */
+export const SECTION_KEY = 'mcc-section';
 
 export interface Browser {
   hash: string;

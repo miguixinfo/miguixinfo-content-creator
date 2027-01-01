@@ -13,7 +13,7 @@ export const STATES: Readonly<Record<State, { word: string; style: string }>> = 
   archived: { word: 'Archivado', style: 'gris' },
 };
 
-const OF_STATUS: Readonly<Record<VideoItem['status'], State>> = {
+export const OF_STATUS: Readonly<Record<VideoItem['status'], State>> = {
   idea: 'draft',
   script: 'draft',
   production: 'changing',

@@ -2499,3 +2499,14 @@ que decide Miguel.
     repetirla. Antes lo guardaba en `video.json` y en el historial. Vale también para la CLI.
   - **Cambios:** se miran todos los proyectos con una sola orden. Lo que no está en `video.json` (una publicación, una pausa)
     no cambia `revision` y no se avisa.
+- 2027-01-01 — Historia 10.4, pantallas: «Por decidir», confirmar, rechazar e impedimentos. Decidido por la PO:
+  - **Los textos propios**, los que no están en el diseño, esperan el visto bueno de Miguel: los de
+    `src/web/obstacles.ts`, los avisos de `Deciding.tsx` y «El panel no ve los cambios».
+  - **Cuándo no se puede decidir:** sin conexión hasta que el panel ha vuelto a mirar, cuando `mcc` no dice qué cambia,
+    mientras se relee el vídeo y mientras hay un cambio sin ver. Un cambio cierra la pregunta y no la vuelve a abrir.
+  - **Aprobar pide además** que la versión en pantalla sea la última final y que se haya podido reproducir.
+  - **Una respuesta perdida no es un fallo:** se dice «No se sabe si se ha aprobado», y se vuelve a leer el vídeo.
+  - **Salir del vídeo no corta la orden:** su resultado se dice donde esté Miguel.
+  - **Pendiente:** `mcc video reject` no recibe el render. Si llega una versión en los segundos que tarda en saberse, el
+    rechazo queda anotado sobre ella. No publica nada; se cerraría con `--render`, como en `approve`.
+  - **Sin construir todavía:** «Reanudar el proyecto», que cambia cosas y no está en esta historia.

@@ -23,6 +23,9 @@ tests/e2e/        Playwright y axe: el panel compilado en un navegador, con un a
 - Lo que cambia algo es un `POST` de la lista `DECISIONS` de `orders.ts`, con sus datos en el cuerpo y `--actor owner`. No
   lleva la señal de la petición: cerrar la página no corta una orden que escribe.
 - `src/server/events.ts` avisa de los cambios comparando `revision` de `mcc video list`; no vigila archivos.
+- Solo `src/web/Deciding.tsx` decide, siempre sobre la versión que está en pantalla. Si el vídeo cambia o se pierde la
+  conexión, sus botones se paran: no añadas otro camino para aprobar.
+- Cada código de impedimento de `mcc` tiene su texto y quién lo resuelve en `src/web/obstacles.ts`; un test lo comprueba.
 - De `data` solo sale lo que la orden declara en `src/server/orders.ts`. Un campo nuevo que la página use se añade
   ahí, en `src/shared/api.ts` y en el test de contrato; nunca rutas, permisos, topes ni credenciales.
 - `src/server/media.ts` es el único sitio que abre un archivo del almacén: solo el que da `mcc asset resolve`, solo en
@@ -51,7 +54,7 @@ npm start --prefix dashboard    # arranca el panel, ya compilado
 
 Las pruebas de navegador (`npm run test:e2e`, tras `npm run build`) necesitan ffmpeg, el `mcc` de `.venv/` y el
 Chromium de Playwright; `MCC_E2E_CHROME=<ruta>` usa otro Chrome, como la CI. No ejecutes `playwright install` si ya
-está instalado. Con `MCC_E2E_SHOTS=<carpeta fuera del repositorio>` dejan capturas de la biblioteca y del vídeo
+está instalado. Con `MCC_E2E_SHOTS=<carpeta fuera del repositorio>` dejan capturas de las pantallas
 (INV-1: nunca en git). Los vídeos de prueba los dibuja ffmpeg en cada ejecución. `playwright-core` va fijado a la
 versión de `@playwright/test`, para que `@axe-core/playwright` no traiga otra.
 
