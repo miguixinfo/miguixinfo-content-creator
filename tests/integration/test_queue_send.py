@@ -333,7 +333,7 @@ def test_what_changes_while_it_uploads_or_waits_stops_the_order(
         elif how == "project":
             assert machine.start("project", "pause", "uno").wait(60) == 0
         elif how == "disabled":
-            settings(machine, enabled=False)
+            assert machine.start("publish", "disable", "--account", "insta").wait(60) == 0
         elif how == "revoked":
             assert machine.start(*AUTHORIZE, "--revoke", "--source", "b").wait(60) == 0
         else:

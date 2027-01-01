@@ -25,7 +25,7 @@ from mcc.publishing.application.reconcile import Reconciling
 from mcc.publishing.application.reserve import Reserves
 from mcc.publishing.application.schedule import Publications, Scheduling, Unscheduling
 from mcc.publishing.application.send import Sending
-from mcc.publishing.application.sent import SentPublication, scheduled_of, sent_of
+from mcc.publishing.application.sent import SentPublication, has_legacy, scheduled_of, sent_of
 from mcc.publishing.application.shadow import Shadow, ShadowDecision
 from mcc.publishing.application.statistics import (
     AccountFigures,
@@ -33,6 +33,7 @@ from mcc.publishing.application.statistics import (
     PublishedPosts,
     Publishings,
 )
+from mcc.publishing.application.switch import Switching
 from mcc.publishing.application.upload import Rehearsal, Uploading
 from mcc.publishing.domain.adoption import Adopted, Legacy
 from mcc.publishing.domain.publication import Draft, may_have_gone_out
@@ -58,6 +59,7 @@ from mcc.workspace.api import (
     new_identifier,
     note_change,
     publication_folder,
+    publishing_switch,
     rehearsed_permission,
     render_file,
     require_account_identifier,
@@ -117,7 +119,33 @@ def publish_commands(control: RenderControl) -> typer.Typer:
     def reconcile(order: Order, not_published: bool, source: str | None) -> CommandResult:
         return _reconciling(control).reconcile(order, not_published, source)
 
-    return publish_app(Operations(draft, schedule, unschedule, preflight, rehearse, reconcile))
+    return publish_app(
+        Operations(
+            draft,
+            schedule,
+            unschedule,
+            preflight,
+            rehearse,
+            reconcile,
+            lambda order: _switching().enable(order),
+            lambda account_id, actor, request_id: _switching().disable(
+                account_id, actor, request_id
+            ),
+        )
+    )
+
+
+def _switching() -> Switching:
+    switch = publishing_switch(_now)
+    return Switching(
+        account_publishing,
+        switch.authorized,
+        switch.last,
+        sent_publications,
+        lambda account_id: has_legacy(every_publication(), JsonPublications(), account_id),
+        switch.turn,
+        _now,
+    )
 
 
 def _publisher() -> Instagram:

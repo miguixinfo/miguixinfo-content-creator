@@ -7,6 +7,7 @@ from typing import Annotated
 import typer
 
 from mcc.publishing.application.draft import Order
+from mcc.publishing.application.switch import EnableOrder
 from mcc.publishing.domain.publication import Draft, Privacy
 from mcc.shared.api import USAGE_ERROR, Actor, CommandError, CommandResult
 
@@ -28,6 +29,8 @@ class Operations:
     rehearse: Callable[[Order], CommandResult]
     # Whether somebody confirms that it did not go out, and where.
     reconcile: Callable[[Order, bool, str | None], CommandResult]
+    enable: Callable[[EnableOrder], CommandResult]
+    disable: Callable[[str, Actor, str], CommandResult]
 
 
 def _order(
@@ -38,9 +41,13 @@ def _order(
     actor: Actor,
     dry_run: bool,
 ) -> Order:
+    return Order(project_id, video_id, account_id, actor, _request(context), dry_run)
+
+
+def _request(context: typer.Context) -> str:
     request_id = context.find_root().obj
     assert isinstance(request_id, str)
-    return Order(project_id, video_id, account_id, actor, request_id, dry_run)
+    return request_id
 
 
 def publish_app(operations: Operations) -> typer.Typer:
@@ -128,6 +135,31 @@ def publish_app(operations: Operations) -> typer.Typer:
             order = _order(context, project_id, video_id, account_id, actor, not execute)
             return operations.rehearse(order)
         return operations.preflight(project_id, video_id, account_id)
+
+    @app.command("enable")
+    def enable_command(
+        context: typer.Context,
+        account_id: Annotated[str, typer.Option("--account", help="Cuenta que se enciende.")],
+        source: Annotated[
+            str | None, typer.Option("--source", help="Mensaje en el que Miguel lo decide.")
+        ] = None,
+        execute: Annotated[
+            bool, typer.Option("--execute", help="La enciende; sin ella, solo dice qué falta.")
+        ] = False,
+        actor: By = Actor.AGENT,
+    ) -> CommandResult:
+        """Hace que mcc publique en una cuenta. Solo con la decisión de Miguel."""
+        order = EnableOrder(account_id, source, actor, _request(context), execute)
+        return operations.enable(order)
+
+    @app.command("disable")
+    def disable_command(
+        context: typer.Context,
+        account_id: Annotated[str, typer.Option("--account", help="Cuenta que se apaga.")],
+        actor: By = Actor.AGENT,
+    ) -> CommandResult:
+        """Apaga una cuenta en el acto, sin pedir ni comprobar nada."""
+        return operations.disable(account_id, actor, _request(context))
 
     @app.command("reconcile")
     def reconcile_command(

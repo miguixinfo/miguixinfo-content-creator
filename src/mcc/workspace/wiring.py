@@ -76,6 +76,7 @@ from mcc.workspace.application.profiles import (
     SyncSettings,
 )
 from mcc.workspace.application.projects import Projects
+from mcc.workspace.application.publishing_switch import PublishingSwitch
 from mcc.workspace.application.send_permission import RenderControl, SendPermissions
 from mcc.workspace.application.status import ProjectChange, ProjectStatus, SendStatus
 from mcc.workspace.application.turns import ProjectTurn, Turns
@@ -687,6 +688,11 @@ def writing_host(project_id: str) -> str:
 def set_credential_status(account_id: str, status: str, credential_ref: str) -> CredentialChange:
     """Only for what the network says of the credential of the account."""
     return _accounts().set_credential_status(account_id, status, credential_ref)
+
+
+def publishing_switch(now: Callable[[], datetime]) -> PublishingSwitch:
+    """Only for `mcc publish enable` and `disable`."""
+    return PublishingSwitch(_projects(), note_change, read_history, now)
 
 
 def account_publications(account_id: str) -> StoredPublications:
