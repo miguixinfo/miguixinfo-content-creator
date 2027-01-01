@@ -92,7 +92,8 @@ export interface QueueItem {
   project_id: string;
   video_id: string;
   title: string;
-  latest_render: LatestRender | null;
+  /** It may be a preview: what is approved is the latest final one. */
+  latest_render: (LatestRender & { kind: Version['kind'] }) | null;
 }
 
 /** `data` of `mcc publish preflight`, also when something stops the send. */

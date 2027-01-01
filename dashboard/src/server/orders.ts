@@ -1,6 +1,8 @@
 // The closed list of what a request can make `mcc` do, and of what comes back. The browser
 // sends identifiers, never paths or orders (AD-25, E10-REQ-10.5).
 
+import type { Envelope } from '../shared/api.js';
+
 // As `mcc` writes them, projects and accounts alike: none of them can start with `-` and be taken for an option.
 const PROJECT_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const PROJECT_ID_LENGTH = 64;
@@ -119,7 +121,7 @@ const ORDERS: ReadonlyMap<string, Order> = new Map<string, Order>([
             project_id: 'value',
             video_id: 'value',
             title: 'value',
-            latest_render: { version: 'value', duration_s: 'value' },
+            latest_render: { kind: 'value', version: 'value', duration_s: 'value' },
           },
         ],
         next_cursor: 'value',
@@ -304,12 +306,31 @@ function pick(value: unknown, kept: Kept): unknown {
   );
 }
 
+/**
+ * What `mcc publish preflight` answers, without the details that name a file: some are paths
+ * of the disk, even of another project. The code is enough to say what happens.
+ */
+function withoutPaths(envelope: Envelope): Envelope {
+  const data = envelope.data as { impediments?: { detail?: unknown }[] } | null;
+  const impediments = data?.impediments?.map((one) => ({
+    ...one,
+    detail: typeof one.detail === 'string' && !/[/\\]/.test(one.detail) ? one.detail : '',
+  }));
+  return {
+    ...envelope,
+    ...(impediments && { data: { ...data, impediments } }),
+    // It repeats the same lists.
+    error: envelope.error && { ...envelope.error, details: {} },
+  };
+}
+
 /** The envelope of a route with its `data` cut to what the page shows; the rest, as it was. */
 export function trimmed(path: string, body: string): string {
   const { route } = routeOf(path);
   const order = ORDERS.get(route) ?? DECISIONS.get(route);
-  const envelope = JSON.parse(body) as { data: unknown };
+  const given = JSON.parse(body) as Envelope;
   // The refusals of the panel have none.
-  if (!order || envelope.data === null) return body;
+  if (!order || given.data === null) return body;
+  const envelope = route === PREFLIGHT ? withoutPaths(given) : given;
   return JSON.stringify({ ...envelope, data: pick(envelope.data, order.data) });
 }

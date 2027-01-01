@@ -106,7 +106,13 @@ const CASES: Record<string, Case> = {
           title: 'Uno',
           status: 'review',
           revision: 3,
-          latest_render: { version: 1, duration_s: 2, render_id: SECRET, ...extra },
+          latest_render: {
+            kind: 'preview',
+            version: 1,
+            duration_s: 2,
+            render_id: SECRET,
+            ...extra,
+          },
           ...extra,
         },
       ],
@@ -118,7 +124,7 @@ const CASES: Record<string, Case> = {
           project_id: 'uno',
           video_id: 'vid_1',
           title: 'Uno',
-          latest_render: { version: 1, duration_s: 2 },
+          latest_render: { kind: 'preview', version: 1, duration_s: 2 },
         },
       ],
       next_cursor: null,
@@ -263,5 +269,31 @@ describe('what leaves the server', () => {
 
     expect(reply.status).toBe(200);
     expect((JSON.parse(reply.body) as { data: unknown }).data).toEqual({ changed: true });
+  });
+
+  it('of what would stop a send has no path of the disk, whatever names it', async () => {
+    const impediments = [
+      { code: 'video_manifest_missing', detail: '/store/projects/ajeno/videos/a/publications' },
+      { code: 'publication_unreadable', detail: 'No válida «projects/ajeno/cuenta.json»' },
+      { code: 'not_scheduled', detail: 'está en draft' },
+    ];
+    const answer = JSON.parse(envelope(5)) as { error: object };
+    const data = { ready: false, impediments, violations: [], publication: null };
+    const error = { ...answer.error, details: { impediments } };
+    mcc.plan({ exit: 5, stdout: JSON.stringify({ ...answer, data, error }) });
+    const { path, query } = CASES['/api/videos/:id/preflight'] as Case;
+
+    const reply = await panel.send(`${path}${query}`, { headers: session });
+
+    expect(reply.body).not.toContain('ajeno');
+    const body = JSON.parse(reply.body) as { data: unknown };
+    expect(body.data).toEqual({
+      ...data,
+      impediments: [
+        { code: 'video_manifest_missing', detail: '' },
+        { code: 'publication_unreadable', detail: '' },
+        { code: 'not_scheduled', detail: 'está en draft' },
+      ],
+    });
   });
 });

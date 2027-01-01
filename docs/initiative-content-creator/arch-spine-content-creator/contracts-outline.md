@@ -1285,14 +1285,17 @@ clave" de "clave inyectada": en modo proxy informa `unknown` hasta usar `--onlin
     `Path=/media`, `Max-Age` de 12 horas), con un secreto distinto del de la sesión y su mismo final. Solo vale en
     `/media`. Un `Sec-Fetch-Site` distinto de `same-origin` es 403; sin él, manda la cookie.
 - **Lo que espera** (historia 10.4): `GET /api/queue` es `video list --status review` de todos los proyectos, con `limit` y
-  `cursor`. `items[]`: `project_id`, `video_id`, `title` y `latest_render` (`version` y `duration_s`, o `null`).
+  `cursor`. `items[]`: `project_id`, `video_id`, `title` y `latest_render` (`kind`, `version` y `duration_s`, o
+  `null`; puede ser una prueba: lo que se aprueba es la última final).
 - **Impedimentos** (historia 10.4): `GET /api/videos/:id/preflight?project=<p>&account=<c>` es `publish preflight`, sin
   `--upload`. Con un impedimento es un error que lleva `data`: `ready`, `impediments[]` (`code`, `detail`), `violations[]`
-  (`rule`, `limit`, `measured`) y `publication` (`status`, `scheduled_at`; `null` si no hay).
+  (`rule`, `limit`, `measured`) y `publication` (`status`, `scheduled_at`; `null` si no hay). Un
+  `detail` con una ruta sale vacío, y `error.details`, siempre.
 - **Decisiones** (historia 10.4): `POST /api/videos/:id/approve` con `{"project", "render"}` y `/reject` con `{"project",
   "reason"}` (de 1 a 2.000 caracteres). JSON, todos los campos y ninguno más; si no, 400 sin lanzar `mcc`. Son `video approve
   --by owner --source panel --actor owner` y `video reject --actor owner`. `data`: `changed`. La misma decisión, mientras la
-  primera sigue en marcha, no se ejecuta otra vez y recibe su respuesta; cerrar la página no la corta.
+  primera sigue en marcha, no se ejecuta otra vez y recibe su respuesta; cerrar la página no la corta. Si se pasa de tiempo o no se
+  entiende, `DECISION_UNKNOWN` (504): puede haberse guardado.
 - **Cambios** (historia 10.4): `GET /api/events`, con la cabecera de la sesión, es un `text/event-stream`. Cada evento es un
   JSON: `{"type": "ready"}` (desde aquí se avisa de todo; lo leído antes puede ser viejo), `{"type": "changed", "videos":
   [{"project_id", "video_id"}]}` y `{"type": "blind", "code"}` (`mcc` no contesta; después llega otro `ready`). Entre medias,

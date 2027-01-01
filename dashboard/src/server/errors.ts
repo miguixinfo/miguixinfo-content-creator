@@ -14,6 +14,12 @@ export const PANEL_ERRORS = {
   MCC_UNAVAILABLE: [503, 'No se puede lanzar mcc.', 'Ejecuta `make hooks` en el repositorio.'],
   MCC_TIMEOUT: [504, 'mcc no ha respondido a tiempo.', 'Espera un momento y vuelve a intentarlo.'],
   MCC_BAD_OUTPUT: [502, 'mcc ha respondido algo que no se entiende.', 'Ejecuta `mcc doctor`.'],
+  // A decision that was cut: it may be written already, so it is not one to repeat blindly.
+  DECISION_UNKNOWN: [
+    504,
+    'No se sabe si la decisión se ha guardado.',
+    'Mira cómo está el vídeo antes de repetirla.',
+  ],
   PANEL_BUSY: [503, 'El panel tiene demasiadas órdenes en espera.', 'Espera un momento.'],
   // Nobody reads it: the request it would answer is gone.
   CANCELLED: [499, 'La petición se ha cortado.', 'Recarga la página.'],

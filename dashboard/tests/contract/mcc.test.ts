@@ -342,7 +342,7 @@ describe('deciding', () => {
       project_id: expect.any(String),
       video_id: expect.any(String),
       title: expect.any(String),
-      latest_render: { version: 1, duration_s: 2 },
+      latest_render: { kind: 'final', version: 1, duration_s: 2 },
     });
   });
 
@@ -389,18 +389,26 @@ describe('deciding', () => {
   });
 
   it('refuses a render that is not the last one, and a reason with a credential', async () => {
+    const path = manifest('cola', 'malo');
+    const video = read(path) as { renders: object[] };
+    const newer = { ...video.renders[0], render_id: `rnd_${'9'.repeat(26)}`, version: 2 };
+    writeFileSync(path, JSON.stringify({ ...video, renders: [...video.renders, newer] }));
     const before = readFileSync(manifest('cola', 'malo'), 'utf8');
     const secret = `sk-${'a1B2'.repeat(10)}`;
     const wrong = await post(`/api/videos/${ids['malo']}/approve`, {
       project: 'cola',
-      render: renders['otro'],
+      render: renders['malo'],
     });
     const told = await post(`/api/videos/${ids['malo']}/reject`, {
       project: 'cola',
       reason: `Mira ${secret}`,
     });
 
-    expect([wrong.status, wrong.exit]).toEqual([404, '4']);
+    expect([wrong.status, wrong.exit, wrong.body.error?.code]).toEqual([
+      409,
+      '5',
+      'RENDER_SUPERSEDED',
+    ]);
     expect([told.status, told.exit]).toEqual([400, '2']);
     expect(JSON.stringify(told.body)).not.toContain(secret);
     expect(readFileSync(manifest('cola', 'malo'), 'utf8')).toBe(before);

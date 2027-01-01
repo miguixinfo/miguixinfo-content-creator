@@ -5,7 +5,12 @@ import type { HttpBindings } from '@hono/node-server';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 
-import { EXIT_CODE_HEADER, SESSION_HEADER, type SessionGrant } from '../shared/api.js';
+import {
+  EXIT_CODE_HEADER,
+  SESSION_HEADER,
+  type Envelope,
+  type SessionGrant,
+} from '../shared/api.js';
 import { refusal, type Answer } from './errors.js';
 import type { RunMcc } from './mcc.js';
 import { createEvents } from './events.js';
@@ -78,6 +83,13 @@ function send(answer: Answer): Response {
   if (answer.exitCode !== null) headers.set(EXIT_CODE_HEADER, String(answer.exitCode));
   if (answer.retryAfterS !== undefined) headers.set('Retry-After', String(answer.retryAfterS));
   return new Response(answer.body, { status: answer.status, headers });
+}
+
+/** A decision whose end is not known is not one that has failed. */
+function settled(answer: Answer): Answer {
+  const { command, error } = JSON.parse(answer.body) as Envelope;
+  const unknown = error?.code === 'MCC_TIMEOUT' || error?.code === 'MCC_BAD_OUTPUT';
+  return command === 'panel' && unknown ? refusal('DECISION_UNKNOWN', answer.exitCode) : answer;
 }
 
 /** The token, only if the body is exactly `{"token": "..."}`. */
@@ -174,7 +186,9 @@ export function createApp({ port, sessions, runMcc, page, entered }: PanelOption
       let answer = deciding.get(key);
       if (!answer) {
         // Without the signal of the request: closing the page does not stop it halfway.
-        answer = runMcc(args).finally(() => deciding.delete(key));
+        answer = runMcc(args)
+          .then(settled)
+          .finally(() => deciding.delete(key));
         deciding.set(key, answer);
       }
       const given = await answer;

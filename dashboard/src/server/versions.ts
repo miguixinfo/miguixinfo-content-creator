@@ -5,7 +5,8 @@ import type { Answer } from './errors.js';
 import { MAX_RUNNING, type RunMcc } from './mcc.js';
 import { isRenderId } from './orders.js';
 
-// One place of the launcher is left free: the video that is being watched asks too.
+// One place of the launcher is left for the rest: the video that is being watched and the
+// look for changes ask too, and wait for each other at worst.
 const AT_ONCE = MAX_RUNNING - 1;
 // Each one is a process of `mcc`: an older version goes without its date and rate.
 const MAX_READ = 20;

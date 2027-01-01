@@ -120,6 +120,14 @@ describe('a decision', () => {
     expect(launched()).toHaveLength(2);
   });
 
+  it('whose answer is not understood may have been written: it is not said to have failed', async () => {
+    mcc.plan({ stdout: 'half an ans' });
+    const reply = await post(APPROVE, { project: 'uno', render: RENDER });
+
+    expect(reply.status).toBe(504);
+    expect(reply.body).toContain('DECISION_UNKNOWN');
+  });
+
   it('goes on to its end when the page is closed', async () => {
     mcc.plan({ waitMs: 500, stdout: envelope(0, { changed: true }) });
     const outgoing = request({
