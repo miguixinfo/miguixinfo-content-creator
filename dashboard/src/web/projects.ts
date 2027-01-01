@@ -9,6 +9,8 @@ export interface Project {
   id: string;
   name: string;
   paused: boolean;
+  /** The identifiers of its accounts, in the order of `handles`. */
+  accounts: string[];
   /** The handles, with their `@`; null if its accounts could not be read. */
   handles: string[] | null;
   /** Null when its accounts could not be read. */
@@ -84,6 +86,7 @@ export async function loadProjects(api: Api, signal: AbortSignal): Promise<Resul
       id: item.project_id,
       name: item.name,
       paused: item.status === 'paused',
+      accounts: own ?? [],
       handles: read ? (named as string[]) : null,
       letter: read ? String.fromCharCode('A'.charCodeAt(0) + (index % 26)) : null,
       tone:

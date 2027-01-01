@@ -52,6 +52,7 @@ const test = base.extend<{ panel: Running; problems: string[] }>({
 
 async function enter(page: Page, panel: Running) {
   await page.goto(panel.link);
+  await page.getByRole('navigation').getByRole('button', { name: 'Biblioteca' }).click();
   await expect(page.getByRole('list', { name: 'Vídeos' })).toBeVisible();
   await page
     .getByRole('group', { name: 'Proyecto' })

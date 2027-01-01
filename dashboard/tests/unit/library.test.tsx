@@ -10,7 +10,7 @@ import { EXIT_CODE_HEADER, SESSION_HEADER, type VideoItem } from '../../src/shar
 import { createApi } from '../../src/web/api.js';
 import { App } from '../../src/web/App.js';
 import { together } from '../../src/web/projects.js';
-import { STORAGE_KEY } from '../../src/web/session.js';
+import { SECTION_KEY, STORAGE_KEY } from '../../src/web/session.js';
 import { RETRY_MS } from '../../src/web/useFetch.js';
 import { facts, length } from '../../src/web/video.js';
 import { envelope, fakeMcc } from '../support/fake.js';
@@ -58,6 +58,8 @@ function panel({
   const asked: string[] = [];
   const request = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://localhost');
+    // What waits is asked for apart, for the number of the menu: `deciding.test.tsx`.
+    if (url.pathname === '/api/queue') return ok({ items: [], next_cursor: null });
     asked.push(`${url.pathname}${url.search}`);
     expect(new Headers(init?.headers).get(SESSION_HEADER)).toBe('secret');
     const other = await instead?.(url);
@@ -98,7 +100,10 @@ const cards = () => within(screen.getByRole('list', { name: 'Vídeos' })).getAll
 const filter = () => screen.getByLabelText<HTMLSelectElement>('Estado');
 const options = () => [...filter().options].map((option) => option.textContent);
 
-beforeEach(() => sessionStorage.setItem(STORAGE_KEY, 'secret'));
+beforeEach(() => {
+  sessionStorage.setItem(STORAGE_KEY, 'secret');
+  sessionStorage.setItem(SECTION_KEY, 'library');
+});
 afterEach(() => {
   cleanup();
   sessionStorage.clear();
@@ -200,13 +205,13 @@ describe('where Miguel is', () => {
     expect(together(['@a', '@b', '@c'])).toBe('@a, @b y @c');
   });
 
-  it('offers only the library in the menu', async () => {
+  it('offers what waits and the library in the menu', async () => {
     open();
     await screen.findByText('Este proyecto todavía no tiene vídeos');
 
     const buttons = within(screen.getByRole('navigation')).getAllByRole('button');
     expect(buttons.map((button) => [button.textContent, button.matches(':disabled')])).toEqual([
-      ['Por decidirNo disponible aún', true],
+      ['Por decidir', false],
       ['Biblioteca', false],
       ['ConversaciónNo disponible aún', true],
     ]);

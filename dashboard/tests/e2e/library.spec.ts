@@ -74,11 +74,14 @@ const test = base.extend<{ panel: Running; seen: Seen }>({
 });
 
 const videos = (page: Page) => page.getByRole('list', { name: 'Vídeos' }).getByRole('listitem');
+const library = (page: Page) =>
+  page.getByRole('navigation').getByRole('button', { name: 'Biblioteca' }).click();
 const project = (page: Page, name: string) =>
   page.getByRole('group', { name: 'Proyecto' }).getByRole('button', { name });
 
 async function open(page: Page, panel: Running) {
   await page.goto(panel.link);
+  await library(page);
   await expect(videos(page).first()).toBeVisible();
 }
 
@@ -201,6 +204,7 @@ test('shows the error of an order of mcc with its exit code', async ({ page }) =
   const panel = await runPanel(broken, join(folder, 'failing'));
   try {
     await page.goto(panel.link);
+    await library(page);
 
     const notice = page.getByRole('alert').first();
     await expect(notice).toContainText('Código para el agente: MANIFEST_INVALID');
@@ -477,6 +481,7 @@ test('moves the focus to what a key has brought', async ({ page, panel }) => {
     });
   });
   await page.goto(panel.link);
+  await library(page);
   await expect(page.getByRole('alert')).toBeVisible();
   failing = false;
 

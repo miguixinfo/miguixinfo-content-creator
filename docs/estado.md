@@ -19,7 +19,8 @@ Decidido por Miguel el 2026-12-29:
 
 1. ~~Terminar el reproductor del panel (historia 10.3).~~ Hecho el 2026-12-29.
 2. **En curso:** pasar a publicar: 5.1, 5.4, 5.5, 5.6, ensayo en paralelo (5.8) y relevo (5.10). El resto del panel va
-   después.
+   después. Mientras corren los 7 días de ensayo se avanza en el panel con lo que no depende de Miguel: de la historia
+   10.4 están la cola, aprobar, rechazar y los impedimentos; falta la firma con huella, que espera a la prueba 10.1.
 
 Las historias 5.4, 5.5 y 5.6 están construidas y probadas con un servidor falso: `mcc` sabe publicar una vez, resolver
 los envíos dudosos, retirar lo caducado, usar la reserva, pararse si la red rechaza la clave y anotar los resultados.
@@ -47,6 +48,8 @@ Antes del relevo falta, además de su sí:
   `instagram_manage_insights`, que hace falta para medir visitas (historia 5.6): sin él se guardan
   vacías. Con él puesto hay que repetir la comparación con el sistema antiguo.
 - Ensayo en paralelo (5.8): el sí al único ensayo de subida contra la cuenta real.
+- [Prueba 10.1](initiative-content-creator/tickets/epic-dashboard/tickets/spike-agent-session.md): en su ordenador. De
+  ella dependen la firma con huella (10.4) y las historias 10.6 y 10.7.
 - La cifra del punto 4.
 
 Las bandas de cada OKR están en la [iniciativa](initiative-content-creator/initiative-content-creator.md#okrs); aquí no

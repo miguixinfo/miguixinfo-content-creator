@@ -10,12 +10,14 @@ import { facts, stateOf, STATES, type State } from './video.js';
 
 interface Held {
   pages: number;
+  /** What `changed` was when it began to be read. */
+  since: number;
   items: VideoItem[];
   next: string | null;
   warnings: Warning[];
 }
 
-const NOTHING: Held = { pages: 0, items: [], next: null, warnings: [] };
+const NOTHING: Held = { pages: 0, since: 0, items: [], next: null, warnings: [] };
 const EVERY_STATE = Object.keys(STATES) as State[];
 
 export function Loading() {
@@ -57,19 +59,30 @@ function Card({ video, open }: { video: VideoItem; open: Open }) {
 }
 
 // What `mcc` gives at most: a filter needs every video, in as few orders as it can.
-const ALL_AT_ONCE = '500';
+const ALL_AT_ONCE = 500;
+const PAGE = 50;
+
+interface Read {
+  page: Page<VideoItem>;
+  since: number;
+  /** It takes the place of what there was. */
+  afresh: boolean;
+}
 
 export function Library({
   api,
   project,
   recovered,
   open,
+  changed = 0,
 }: {
   api: Api;
   project: string;
   open: Open;
   /** Told when a retry asked by hand has worked. */
   recovered: () => void;
+  /** Another number when a video of the project has changed: the list is read again. */
+  changed?: number;
 }) {
   const [held, setHeld] = useState(NOTHING);
   // Pages asked for so far. A filter asks for all: it has to see every video.
@@ -79,20 +92,35 @@ export function Library({
   const more = held.pages === 0 || held.next !== null;
   const pending = more && held.pages < wanted;
   const every = wanted === Number.POSITIVE_INFINITY;
-  const ask = useMemo<Ask<Page<VideoItem>> | null>(() => {
-    if (!pending) return null;
+  // What is on the screen is old: it stays there until what takes its place has come.
+  const old = held.pages > 0 && held.since !== changed;
+  const shownNow = held.items.length;
+  const ask = useMemo<Ask<Read> | null>(() => {
+    if (!pending && !old) return null;
     const query = new URLSearchParams({ project });
-    if (every) query.set('limit', ALL_AT_ONCE);
-    if (held.next !== null) query.set('cursor', held.next);
-    return (signal) => api<Page<VideoItem>>(`/api/videos?${query}`, signal);
-  }, [api, project, pending, every, held.next]);
-  const keep = useCallback((page: Page<VideoItem>, warnings: Warning[]) => {
-    setHeld((last) => ({
-      pages: last.pages + 1,
-      items: [...last.items, ...page.items],
-      next: page.next_cursor,
-      warnings: [...last.warnings, ...warnings],
-    }));
+    if (old) query.set('limit', String(Math.min(Math.max(shownNow, PAGE), ALL_AT_ONCE)));
+    else if (every) query.set('limit', String(ALL_AT_ONCE));
+    if (!old && held.next !== null) query.set('cursor', held.next);
+    return async (signal) => {
+      const result = await api<Page<VideoItem>>(`/api/videos?${query}`, signal);
+      return result.kind === 'ok'
+        ? { ...result, data: { page: result.data, since: changed, afresh: old } }
+        : result;
+    };
+  }, [api, project, pending, every, held.next, old, shownNow, changed]);
+  const keep = useCallback(({ page, since, afresh }: Read, warnings: Warning[]) => {
+    setHeld((last) =>
+      afresh
+        ? { pages: last.pages, since, items: page.items, next: page.next_cursor, warnings }
+        : {
+            pages: last.pages + 1,
+            // A page that came later does not make the ones before it newer.
+            since: last.pages === 0 ? since : last.since,
+            items: [...last.items, ...page.items],
+            next: page.next_cursor,
+            warnings: [...last.warnings, ...warnings],
+          },
+    );
   }, []);
   const { problem, busy, retry, again } = useFetch(ask, keep, recovered);
 
