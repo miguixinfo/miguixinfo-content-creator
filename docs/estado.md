@@ -1,6 +1,6 @@
 # Estado
 
-**Última actualización:** 2026-12-30
+**Última actualización:** 2027-01-01
 
 - **Objetivo:** crear, editar y publicar vídeos con agentes de IA, y llegar a monetizarlos.
 - **Fase actual:** 3 de 4, automatizar. Instagram publica un vídeo al día, todavía con el sistema antiguo.
@@ -24,9 +24,21 @@ Decidido por Miguel el 2026-12-29:
 Las historias 5.4, 5.5 y 5.6 están construidas y probadas con un servidor falso: `mcc` sabe publicar una vez, resolver
 los envíos dudosos, retirar lo caducado, usar la reserva, pararse si la red rechaza la clave y anotar los resultados.
 La cuenta real sigue apagada en `mcc`. El ensayo en paralelo (5.8) empezó el 2026-12-31 con el sí de Miguel; el primer
-día completo es el 1 de enero y hacen falta 7 limpios seguidos. Antes de encender una cuenta hay que medir cuánto tarda
-en verse en una máquina lo que escribe la otra, y decidir qué se hace con el control de calidad de los vídeos
-importados, que hoy los detendría.
+día completo es el 1 de enero y hacen falta 7 limpios seguidos. Las órdenes
+del relevo (5.10) están construidas: comprobar si se puede, encender, apagar y volver atrás. Ninguna autoriza a
+encender la cuenta: eso lo decide Miguel con el informe de los 7 días.
+
+Antes del relevo falta, además de su sí:
+
+- Los 7 días limpios y el ensayo de subida.
+- Comprobar la credencial con `mcc doctor --online --execute`, que hoy consta como `unknown`.
+- Medir cuánto tarda en verse en una máquina lo que escribe la otra.
+- Que no quede nada pendiente en la cola antigua: lo que siga en ella no puede salir con `mcc`. Desde ese día los vídeos
+  se hacen con `mcc`, también la reserva.
+- Escribir la referencia de la prueba del corte simulado, que aún no consta. Las de los dos vídeos rehechos y las
+  mediciones están en [decisiones](decisions.md).
+- Que `mcc migrate relief-check` dé la cuenta por lista: rutina antigua parada con `PAUSA`, `mcc migrate legacy`
+  repetido, ningún envío dudoso y 4 horas sin nada previsto.
 
 ## Lo que espera a Miguel
 
