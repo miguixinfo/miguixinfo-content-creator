@@ -15,6 +15,7 @@ from mcc.media.domain.video import (
     Mastered,
     Probe,
     VideoStream,
+    nearest_frame,
 )
 from mcc.media.wiring import AudioTool, VideoTool, audio_tool, video_tool
 
@@ -37,6 +38,7 @@ __all__ = [
     "VideoTool",
     "VideoUnreadable",
     "audio_tool",
+    "nearest_frame",
     "video_tool",
     "wav_bytes",
 ]

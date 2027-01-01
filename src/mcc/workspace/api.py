@@ -10,7 +10,7 @@ from mcc.workspace.application.accounts import (
     CredentialChange,
     require_account_identifier,
 )
-from mcc.workspace.application.approvals import NewRender
+from mcc.workspace.application.approvals import NewRender, require_current_final
 from mcc.workspace.application.documents import TextStore
 from mcc.workspace.application.measurements import MeasuredVideo, MetricsFile, ProjectVideos
 from mcc.workspace.application.profiles import (
@@ -106,6 +106,7 @@ from mcc.workspace.wiring import (
     sync_settings,
     transition_video,
     video_approval,
+    video_document,
     video_folder,
     video_records,
     video_sheet,
@@ -199,6 +200,7 @@ __all__ = [
     "render_seconds",
     "repository_brain",
     "require_account_identifier",
+    "require_current_final",
     "reserve_used",
     "reserve_videos",
     "scratch_folder",
@@ -214,6 +216,7 @@ __all__ = [
     "sync_warnings",
     "transition_video",
     "video_approval",
+    "video_document",
     "video_folder",
     "video_records",
     "video_sheet",

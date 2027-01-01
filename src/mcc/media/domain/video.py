@@ -1,6 +1,8 @@
 """What is measured of a video file, and how its sound is brought to the target."""
 
+import math
 from dataclasses import dataclass
+from fractions import Fraction
 from typing import Final
 
 from mcc.media.domain.audio import TARGET_LUFS, TOLERANCE_LU, Loudness
@@ -12,6 +14,11 @@ TRUE_PEAK_MAX_DB: Final = -1.0
 # Where the ceiling of the limiter goes when the encoding leaves a peak over the maximum.
 _CEILING_AFTER_DB: Final = -1.2
 MASTER_PASSES: Final = 5
+
+
+def nearest_frame(seconds: float, rate: Fraction) -> int:
+    """The frame that starts closest to that instant; halfway, the later one."""
+    return math.floor(Fraction(seconds) * rate + Fraction(1, 2))
 
 
 @dataclass(frozen=True)

@@ -253,6 +253,14 @@ class Videos:
         folder, snapshot = find(manifests, project_id, video_id, project["kind"])
         return _sheet_of(manifests, project, folder, snapshot.document)
 
+    def document(self, project_id: str, video_id: str) -> Document:
+        """`video.json` as it is; nothing is written."""
+        require_video_id(video_id)
+        manifests, _ = self.projects.open_project(project_id, writes=False)
+        project = self.projects.snapshot(manifests.project(project_id), project_id).document
+        _, snapshot = find(manifests, project_id, video_id, project["kind"])
+        return snapshot.document
+
     def render_seconds(self, project_id: str, video_id: str, render_id: str) -> float | None:
         """How long a registered render lasts; None if the video has none with that name."""
         require_video_id(video_id)

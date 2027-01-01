@@ -199,6 +199,11 @@ def video_sheet(project_id: str, video_id: str) -> VideoSheet:
     return _videos().sheet(project_id, video_id)
 
 
+def video_document(project_id: str, video_id: str) -> dict[str, Any]:
+    """The manifest of a video, only to read it."""
+    return _videos().document(project_id, video_id)
+
+
 def scratch_folder(project_id: str) -> str:
     """`MCC_SCRATCH_DIR`, checked: it may not exist yet, and it never shares a tree with the
     store, so that nothing written there can reach a project (INV-13)."""

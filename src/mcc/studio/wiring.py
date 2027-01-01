@@ -18,7 +18,7 @@ from mcc.shared.api import (
     ProcessRunner,
     SchemaDocument,
 )
-from mcc.studio.adapters.inbound.commands import add_compose, add_frames, add_render
+from mcc.studio.adapters.inbound.commands import add_compose, add_frames, add_render, add_trim
 from mcc.studio.adapters.outbound.files import VideoFiles
 from mcc.studio.adapters.outbound.packages import differences
 from mcc.studio.adapters.outbound.qa import QaFiles
@@ -39,6 +39,7 @@ from mcc.studio.application.health import (
     PackagesCheck,
 )
 from mcc.studio.application.render import Order, Renderer, passed_control
+from mcc.studio.application.trim import Trimmer
 from mcc.studio.domain.frames import Reviewer
 from mcc.workspace.api import (
     NewRender,
@@ -50,6 +51,7 @@ from mcc.workspace.api import (
     store_render,
     sweep_renders,
     transition_video,
+    video_document,
     video_folder,
     video_sheet,
 )
@@ -91,9 +93,34 @@ def add_video_commands(
         renders = _renderer(runner, repository, environment)
         return renders.render(order, preview=preview, dry_run=dry_run)
 
+    def trim(
+        project_id: str,
+        video_id: str,
+        request_id: str,
+        actor: Actor,
+        render_id: str,
+        in_s: float,
+        out_s: float,
+        dry_run: bool,
+    ) -> CommandResult:
+        order = Order(project_id, video_id, request_id, actor)
+        trimmer = Trimmer(
+            video_sheet,
+            video_document,
+            video_tool,
+            _work,
+            RenderRecords(),
+            _Videos(proofs(lambda folder: False, runner, repository, environment)),
+            _turn,
+            _now,
+            version("miguixinfo-content-creator"),
+        )
+        return trimmer.trim(order, render_id, in_s, out_s, dry_run=dry_run)
+
     add_compose(app, compose)
     add_frames(app, sheet, review)
     add_render(app, render)
+    add_trim(app, trim)
 
 
 def proofs(
@@ -161,12 +188,6 @@ def _renderer(
     def renderer() -> HyperframesRenderer:
         return HyperframesRenderer(repository, runner, environment.get(CHROME_VARIABLE, ""))
 
-    def work(project_id: str) -> RenderWork:
-        return RenderWork(scratch_folder(project_id))
-
-    def turn(project_id: str, video_id: str) -> AbstractContextManager[None]:
-        return store_lock(project_id, f"render-{video_id}", timeout=RENDER_TURN_S)
-
     def reviewed(video: VideoSheet) -> bool:
         return _frames(runner, repository, environment).reviewed(video)
 
@@ -177,10 +198,10 @@ def _renderer(
         reviewed,
         renderer,
         video_tool,
-        work,
+        _work,
         RenderRecords(),
         _Videos(asked),
-        turn,
+        _turn,
         _now,
         version("miguixinfo-content-creator"),
     )
@@ -216,6 +237,14 @@ def _frames(
         return store_lock(project_id, f"qa-{video_id}", timeout=30)
 
     return Frames(_composer(repository), sampler, QaFiles(), writable, turn, _now)
+
+
+def _work(project_id: str) -> RenderWork:
+    return RenderWork(scratch_folder(project_id))
+
+
+def _turn(project_id: str, video_id: str) -> AbstractContextManager[None]:
+    return store_lock(project_id, f"render-{video_id}", timeout=RENDER_TURN_S)
 
 
 def _now() -> str:

@@ -83,3 +83,30 @@ def add_render(
         request_id = context.find_root().obj
         assert isinstance(request_id, str)
         return render(project_id, video_id, request_id, actor, preview, dry_run)
+
+
+def add_trim(
+    app: typer.Typer,
+    trim: Callable[[str, str, str, Actor, str, float, float, bool], CommandResult],
+) -> None:
+    @app.command("trim")
+    def trim_command(
+        context: typer.Context,
+        video_id: Annotated[str, typer.Argument(help="Identificador `vid_…` del vídeo.")],
+        project_id: Annotated[str, typer.Option("--project", help="Proyecto del vídeo.")],
+        render_id: Annotated[
+            str, typer.Option("--render", help="La última versión final, `rnd_…`.")
+        ],
+        in_s: Annotated[float, typer.Option("--in", help="Segundo en que empieza.")],
+        out_s: Annotated[float, typer.Option("--out", help="Segundo en que acaba.")],
+        actor: Annotated[Actor, typer.Option("--actor", help="Quién pide el cambio.")] = (
+            Actor.AGENT
+        ),
+        dry_run: Annotated[
+            bool, typer.Option("--dry-run", help="Comprueba sin recortar ni escribir.")
+        ] = False,
+    ) -> CommandResult:
+        """Guarda un tramo de la última versión final como otra versión."""
+        request_id = context.find_root().obj
+        assert isinstance(request_id, str)
+        return trim(project_id, video_id, request_id, actor, render_id, in_s, out_s, dry_run)

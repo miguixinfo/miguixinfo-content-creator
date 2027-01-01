@@ -2510,3 +2510,19 @@ que decide Miguel.
   - **Pendiente:** `mcc video reject` no recibe el render. Si llega una versión en los segundos que tarda en saberse, el
     rechazo queda anotado sobre ella. No publica nada; se cerraría con `--render`, como en `approve`.
   - **Sin construir todavía:** «Reanudar el proyecto», que cambia cosas y no está en esta historia.
+- 2027-01-01 — Historia 10.5, primera parte: `mcc video trim`. **Pendiente de que el arquitecto confirme** lo añadido a
+  contracts-outline.md. Decidido por la PO:
+  - **Sin `mcc edl trim` todavía:** la historia lo pone en la misma parte, pero cambia un `edl.json` que aún no existe (historias
+    7.9 y 7.10, que esperan a las pruebas 7.1 a 7.3 con Miguel). El recorte de un vídeo generado no depende de ellas. La historia
+    10.5 sigue abierta hasta entonces.
+  - **El fotograma más cercano** lo da `mcc.media.api.nearest_frame` (a medio camino, el siguiente). La 7.9 debe usar esa misma
+    función y no otra.
+  - **Ajustes de la imagen:** los que usa HyperFrames en el render final (H.264 `high`, CRF 15, sin fotogramas B). El sonido se
+    guarda sin pérdida hasta igualar el volumen: se codifica una sola vez.
+  - **Solo se recorta lo que dice cómo se hizo.** Una versión importada, o con la procedencia perdida, da `EVIDENCE_MISSING`.
+  - **Un recorte que falla el control** no escribe `qa/quality.json`: ese archivo sigue hablando de la versión vigente.
+  - **Turno:** el mismo que un render del vídeo. Si llega otra versión final mientras se recorta, gana ella (`RENDER_SUPERSEDED`).
+  - **Cancelar:** un SIGTERM al grupo de procesos para también ffmpeg. Mientras se codifica no deja versión, y lo que quede en la
+    carpeta de trabajo lo borra el siguiente recorte o render. Si llega justo al registrar, puede quedar un `vNNN.mp4` sin
+    registrar, que la siguiente versión sustituye, o la versión ya guardada: el panel relee el vídeo después de cancelar.
+  - **Límite de tiempo:** 5 minutos más 30 segundos por cada segundo de vídeo, como un render.

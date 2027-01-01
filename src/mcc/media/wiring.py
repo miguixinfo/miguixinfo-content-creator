@@ -1,5 +1,8 @@
 """Builds the media adapters. Only `cli` calls this."""
 
+from collections.abc import Callable
+from fractions import Fraction
+
 from mcc.media.adapters.outbound.ffmpeg import Ffmpeg
 from mcc.media.adapters.outbound.files import FileTools
 from mcc.media.application.health import FiltersCheck
@@ -48,6 +51,20 @@ class VideoTool:
 
     def master(self, source: str, target: str) -> Mastered:
         return master(self._files, source, target)
+
+    def cut(
+        self,
+        source: str,
+        target: str,
+        rate: Fraction,
+        first: int,
+        last: int,
+        heard: Callable[[int], None],
+    ) -> None:
+        self._files.cut(source, target, rate, first, last, heard)
+
+    def version(self) -> str:
+        return self._files.version()
 
 
 def video_tool() -> VideoTool:

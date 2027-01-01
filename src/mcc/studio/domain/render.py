@@ -32,6 +32,17 @@ def time_limit(duration_s: float) -> float:
 
 
 @dataclass(frozen=True)
+class Trim:
+    """The part of an untrimmed render that a version keeps, in its frames: a trim of a trim
+    says the same render, so that the picture is encoded again only once."""
+
+    source_render_id: str
+    first_frame: int
+    # Not in.
+    end_frame: int
+
+
+@dataclass(frozen=True)
 class Provenance:
     """`renders/vNNN.json`: what a version was made from and with."""
 
@@ -54,6 +65,9 @@ class Provenance:
     # The profile it passed; None for a preview, which is not controlled.
     profile: str | None
     output_sha256: str
+    # Of a version made from another one: which one was trimmed, and what is left.
+    parent_render_id: str | None = None
+    trim: Trim | None = None
 
 
 @dataclass(frozen=True)
