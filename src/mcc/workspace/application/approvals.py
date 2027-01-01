@@ -188,7 +188,7 @@ class Approvals:
                 raise CommandError(
                     INVALID_TRANSITION,
                     f"El vídeo ha pasado a {status} y ya no admite este render.",
-                    "Repite `mcc video render` si sigue haciendo falta.",
+                    "Repite la orden si sigue haciendo falta.",
                     details={"from": status, "allowed": []},
                 )
             if new.parent is not None:
@@ -208,7 +208,7 @@ class Approvals:
                 raise CommandError(
                     RENDER_CHANGED,
                     "El archivo renderizado ya no es el que se midió: no se registra.",
-                    "Repite `mcc video render`.",
+                    "Repite la orden.",
                 )
             self.files.place(folder, path, new.source, sha256)
             render_id = self.new_render_id()
@@ -238,13 +238,7 @@ class Approvals:
         source: str | None,
     ) -> CommandResult:
         """E02-REQ-05.6 to 05.8, INV-6.2 and 6.3."""
-        if not rules.is_render_id(render_id):
-            # The value is not repeated: it could be a secret typed in the wrong place.
-            raise CommandError(
-                INVALID_IDENTIFIER,
-                "El identificador del render no es válido.",
-                "Usa el `render_id` del render que se ha visto: `rnd_` y 26 caracteres.",
-            )
+        require_render_id(render_id)
         if approver == rules.Approver.OWNER and (source is None or not permissions.is_text(source)):
             raise _usage("Una aprobación de Miguel necesita `--source`.")
         if approver == rules.Approver.STANDING and source is not None:
@@ -550,8 +544,19 @@ def _require_review(video: Document, target: VideoStatus) -> None:
     )
 
 
+def require_render_id(render_id: str) -> None:
+    if not rules.is_render_id(render_id):
+        # The value is not repeated: it could be a secret typed in the wrong place.
+        raise CommandError(
+            INVALID_IDENTIFIER,
+            "El identificador del render no es válido.",
+            "Usa el `render_id` del render que se ha visto: `rnd_` y 26 caracteres.",
+        )
+
+
 def require_current_final(video: Document, render_id: str) -> Document:
     """That render of the video, only if it is still the current final one."""
+    require_render_id(render_id)
     named = [r for r in video["renders"] if r["render_id"] == render_id]
     if not named:
         raise CommandError(

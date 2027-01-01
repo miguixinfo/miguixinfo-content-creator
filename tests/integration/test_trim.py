@@ -218,6 +218,74 @@ def test_a_render_registered_while_trimming_wins(
     assert not (final.folder / "renders" / "v002.mp4").exists()
 
 
+def test_a_control_that_cannot_be_written_does_not_hide_the_version(final: World) -> None:
+    final.approve()
+    quality = final.folder / "qa" / "quality.json"
+    quality.unlink()
+    quality.mkdir()
+
+    document = final.made.m.ok(*order(final, 0, 2))
+
+    assert [w["code"] for w in document["warnings"]] == ["QUALITY_NOT_WRITTEN"]
+    assert document["data"]["render"] == final.manifest["renders"][-1]
+    assert (final.status, final.manifest["approval"]) == ("review", None)
+
+
+def test_a_source_changed_while_trimming_is_discarded(
+    final: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cut = FileTools.cut
+
+    def then_change(self: FileTools, source: str, *args: Any) -> None:
+        cut(self, source, *args)
+        Path(source).write_bytes(b"another thing")
+
+    monkeypatch.setattr(FileTools, "cut", then_change)
+    before = final.manifest
+
+    found, document = final.made.m.run(*order(final, 0, 2))
+
+    assert (found, document["error"]["code"]) == (5, "RENDER_CHANGED")
+    assert final.manifest == before
+
+
+def test_a_video_sent_back_while_trimming_takes_no_version(
+    final: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cut = FileTools.cut
+    asked = order(final, 0, 2)
+
+    def then_back(self: FileTools, *args: Any) -> None:
+        cut(self, *args)
+        manifest = final.manifest | {"status": "production"}
+        (final.folder / "video.json").write_text(json.dumps(manifest), "utf-8")
+
+    monkeypatch.setattr(FileTools, "cut", then_back)
+
+    found, document = final.made.m.run(*asked)
+
+    assert (found, document["error"]["code"]) == (5, "INVALID_TRANSITION")
+    assert (final.status, len(final.manifest["renders"])) == ("production", 1)
+    assert not (final.folder / "renders" / "v002.mp4").exists()
+
+
+def test_a_render_that_is_not_an_identifier_is_not_repeated(final: World) -> None:
+    error = refused(final, 3, "INVALID_IDENTIFIER", render="not-a-render")
+
+    assert "not-a-render" not in json.dumps(error)
+
+
+def test_an_unknown_profile_is_said_before_encoding(
+    final: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = final.made.m.folder("uno") / "project.yaml"
+    text = project.read_text("utf-8")
+    project.write_text(text.replace("output_profile: null", "output_profile: cine"))
+    monkeypatch.setattr(FileTools, "cut", None)
+
+    refused(final, 3, "MANIFEST_INVALID")
+
+
 @pytest.mark.parametrize("status", ["production", "archived"])
 def test_a_state_without_a_version_to_look_at_is_refused(final: World, status: str) -> None:
     if status == "archived":

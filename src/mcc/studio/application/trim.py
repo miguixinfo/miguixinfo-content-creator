@@ -25,9 +25,10 @@ from mcc.shared.api import (
     WRONG_VIDEO_KIND,
     CommandError,
     CommandResult,
+    WarningInfo,
 )
 from mcc.studio.application.render import MediaTool, Order, Records, VideoStore, WorkFolder, measure
-from mcc.studio.domain.quality import Measures, judge, profile_for
+from mcc.studio.domain.quality import Measures, Profile, judge, profile_for
 from mcc.studio.domain.render import Provenance, QualityRecord, Trim, record_name
 from mcc.workspace.api import NewRender, VideoSheet, require_current_final
 
@@ -62,6 +63,7 @@ class Cut:
     made: Provenance
     source: Mapping[str, Any]
     trim: Trim
+    profile: Profile
 
     @property
     def seconds(self) -> float:
@@ -139,7 +141,11 @@ class Trimmer:
                 "Recupéralo, por ejemplo con `mcc sync pull`, o vuelve a renderizar el vídeo.",
                 details={"render_id": trim.source_render_id},
             )
-        return Cut(video, parent, made, source, trim)
+        # An unknown profile is said before encoding, as `video render` does.
+        profile = profile_for(
+            f"{video.project_folder.rstrip('/')}/project.yaml", video.output_profile, made.aspect
+        )
+        return Cut(video, parent, made, source, trim, profile)
 
     def _made(self, video: VideoSheet, parent: Mapping[str, Any]) -> Provenance:
         """How that version was made; without it there is nothing to say of the new one."""
@@ -210,10 +216,7 @@ class Trimmer:
         measures: Measures,
         mark: str,
     ) -> QualityRecord:
-        video, made = cut.video, cut.made
-        profile = profile_for(
-            f"{video.project_folder.rstrip('/')}/project.yaml", video.output_profile, made.aspect
-        )
+        made, profile = cut.made, cut.profile
         failures = judge(measures, profile, cut.seconds, made.fps)
         record = QualityRecord(
             order.project_id,
@@ -232,7 +235,8 @@ class Trimmer:
         raise CommandError(
             QUALITY_FAILED,
             f"El recorte no pasa el control de calidad: {listed}.",
-            "La versión anterior sigue igual. Prueba con otro tramo.",
+            "La versión anterior sigue igual. Si falla el volumen, prueba con otro tramo; si no, "
+            "vuelve a hacer el vídeo con `mcc video render`.",
             details={
                 "failures": [asdict(failure) for failure in failures],
                 "measures": asdict(measures),
@@ -292,8 +296,20 @@ class Trimmer:
             ),
             TRIM_STATES,
         )
-        # Only now is it the last control of a final render of the video.
-        self.records.write_quality(_folder(cut.video), quality)
+        warnings = stored.warnings
+        try:
+            # Only now is it the last control of a final render of the video.
+            self.records.write_quality(_folder(cut.video), quality)
+        except CommandError as error:
+            # The version is registered: saying that the order failed would be false. Its own
+            # provenance keeps the measures and the profile that it passed.
+            warnings = (
+                *warnings,
+                WarningInfo(
+                    "QUALITY_NOT_WRITTEN",
+                    f"El recorte está guardado, pero no su `qa/quality.json`: {error.message}",
+                ),
+            )
         entry = stored.data["render"]
         data: dict[str, Any] = {
             "changed": True,
@@ -306,7 +322,7 @@ class Trimmer:
             "quality": {"profile": quality.profile, "passed": True},
         }
         text = f"Recorte guardado en {data['path']}: el vídeo está en {data['status']}."
-        return CommandResult(data=data, text=text, warnings=stored.warnings)
+        return CommandResult(data=data, text=text, warnings=warnings)
 
 
 def _part(made: Provenance, in_s: float, out_s: float) -> Trim:

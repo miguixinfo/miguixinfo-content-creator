@@ -2522,5 +2522,7 @@ que decide Miguel.
   - **Solo se recorta lo que dice cómo se hizo.** Una versión importada, o con la procedencia perdida, da `EVIDENCE_MISSING`.
   - **Un recorte que falla el control** no escribe `qa/quality.json`: ese archivo sigue hablando de la versión vigente.
   - **Turno:** el mismo que un render del vídeo. Si llega otra versión final mientras se recorta, gana ella (`RENDER_SUPERSEDED`).
-  - **Cancelar:** un SIGTERM al grupo de procesos para también ffmpeg y no deja versión. Lo que quede en la carpeta de trabajo lo
-    borra el siguiente recorte o render.
+  - **Cancelar:** un SIGTERM al grupo de procesos para también ffmpeg. Mientras se codifica no deja versión, y lo que quede en la
+    carpeta de trabajo lo borra el siguiente recorte o render. Si llega justo al registrar, puede quedar un `vNNN.mp4` sin
+    registrar, que la siguiente versión sustituye, o la versión ya guardada: el panel relee el vídeo después de cancelar.
+  - **Límite de tiempo:** 5 minutos más 30 segundos por cada segundo de vídeo, como un render.

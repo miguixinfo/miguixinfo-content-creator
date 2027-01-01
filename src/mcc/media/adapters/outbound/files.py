@@ -171,6 +171,8 @@ class FileTools:
              "-af", sound, "-r", f"{rate.numerator}/{rate.denominator}", *_PICTURE,
              "-c:a", "alac", "-map_metadata", "-1", *_BITEXACT,
              "-f", "mp4", f"file:{target}"],
+            # Far over what a slow computer takes; what goes before the part is read too.
+            timeout_s=TIMEOUT_S + 30.0 * float(last / rate),
             heard=progress,
         )  # fmt: skip
 
