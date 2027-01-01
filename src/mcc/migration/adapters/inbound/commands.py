@@ -6,6 +6,7 @@ from typing import Annotated
 import typer
 
 from mcc.migration.application.export_registry import ExportOrder
+from mcc.migration.application.relief_check import CheckOrder
 from mcc.migration.application.shadow import ShadowOrder
 from mcc.migration.application.shadow_report import ReportOrder
 from mcc.shared.api import Actor, CommandResult
@@ -17,6 +18,7 @@ def migrate_app(
     shadow_run: Callable[[ShadowOrder], CommandResult],
     shadow_report: Callable[[ReportOrder], CommandResult],
     export_registry: Callable[[ExportOrder], CommandResult],
+    relief_check: Callable[[CheckOrder], CommandResult],
 ) -> typer.Typer:
     app = typer.Typer(rich_markup_mode=None, help="Migración desde el sistema antiguo.")
 
@@ -97,5 +99,26 @@ def migrate_app(
     ) -> CommandResult:
         """Escribe el registro antiguo con todo lo que mcc envió o pudo enviar."""
         return export_registry(ExportOrder(source, project, account, target))
+
+    @app.command("relief-check")
+    def relief_check_command(
+        context: typer.Context,
+        source: Annotated[str, typer.Option("--from", help="Carpeta antigua; solo se lee.")],
+        project: Annotated[str, typer.Option("--project", help="Proyecto de esa carpeta.")],
+        account: Annotated[str, typer.Option("--account", help="Cuenta, apagada en mcc.")],
+        at: Annotated[
+            list[str], typer.Option("--at", help="Hora de la rutina; repetible, como en el ensayo.")
+        ],
+        done: Annotated[
+            list[str] | None,
+            typer.Option("--done", help="`criterio=referencia` de lo que mcc no mide; repetible."),
+        ] = None,
+        actor: Annotated[Actor, typer.Option("--actor", help="Quién lo comprueba.")] = Actor.AGENT,
+    ) -> CommandResult:
+        """Dice, criterio a criterio, si la cuenta puede pasar a mcc. No enciende nada."""
+        order = CheckOrder(
+            source, project, account, tuple(at), tuple(done or ()), actor, context.obj
+        )
+        return relief_check(order)
 
     return app

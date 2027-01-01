@@ -20,13 +20,14 @@ from mcc.migration.adapters.outbound.store import (
 from mcc.migration.application.export_registry import ExportOrder, ExportRegistry
 from mcc.migration.application.import_legacy import ImportLegacy
 from mcc.migration.application.import_studio import ImportStudio
+from mcc.migration.application.relief_check import CheckOrder, ReliefCheck
 from mcc.migration.application.shadow import ShadowOrder, ShadowRun
 from mcc.migration.application.shadow_report import ReportOrder, ShadowReport
 from mcc.migration.application.source import LegacySource
 from mcc.migration.domain.legacy import TIMEZONE
-from mcc.publishing.api import sent_publications, shadow_decision
+from mcc.publishing.api import scheduled_times, sent_publications, shadow_decision
 from mcc.shared.api import CommandResult, SchemaDocument
-from mcc.workspace.api import RenderControl, account_publishing, declared_host_role
+from mcc.workspace.api import RenderControl, account_publishing, declared_host_role, note_change
 
 __all__ = ["contract_documents", "migrate_commands"]
 
@@ -97,7 +98,24 @@ def migrate_commands(repository: Callable[[], Path], control: RenderControl) -> 
             declared_host_role,
         ).run(order)
 
-    return migrate_app(import_legacy, import_studio, shadow_run, shadow_report, export_registry)
+    def relief_check(order: CheckOrder) -> CommandResult:
+        check = ReliefCheck(
+            account_publishing,
+            open_source,
+            shadow_report,
+            lambda order: import_legacy(
+                order.folder, order.request_id, True, False, (order.project_id, order.account_id)
+            ),
+            sent_publications,
+            scheduled_times,
+            note_change,
+            _now,
+        )
+        return check.run(order)
+
+    return migrate_app(
+        import_legacy, import_studio, shadow_run, shadow_report, export_registry, relief_check
+    )
 
 
 def contract_documents() -> tuple[SchemaDocument, ...]:

@@ -942,6 +942,19 @@ posteriores están en
   - **Pendiente:** si el archivo de un envío dudoso antiguo cambió después de importarlo, reimportar en un almacén vacío
     se queda con la huella nueva. Las dos siguen en el registro, así que nada se repite.
   - **Nunca sustituye un archivo.** Con la cuenta encendida exporta y avisa: así se puede ensayar la vuelta atrás.
+- 2027-01-01 — Historia 5.10 (b): `mcc migrate relief-check`. Decidido por la PO:
+  - **Lo que `mcc` no mide** (dos vídeos rehechos, ensayo de subida, mismas mediciones que `medir.py` y corte simulado) se
+    da por cumplido con una referencia en `--done`. Se pide en cada comprobación y queda en el historial.
+  - **El sí de Miguel** no es un criterio de esta orden: lo pide `mcc publish enable --source`.
+  - **Lo vencido cuenta como previsto** mientras aún pueda salir, porque saldría nada más encender. Una reserva no cuenta:
+    no tiene hora.
+  - **Todo lo que la importación aún traería** deja el relevo por no listo, también una ficha: hay que repetir `mcc
+    migrate legacy` antes. Por eso `--dry-run` dice ahora en `plan.changes` si cambiaría algo de lo que ya está.
+  - **Cada línea viva de la cola antigua** tiene que estar programada en `mcc`, también si se desprogramó a mano. Si no
+    va a salir, se quita de la cola antigua. Las líneas de otra cuenta no cuentan.
+  - **La carpeta que se miró** queda en el resultado y en el historial: con una copia, `PAUSA` no dice nada de la viva.
+  - **Pendiente antes del relevo:** un vídeo importado no tiene control de calidad de `mcc`. Con la cuenta encendida no
+    saldría (`quality_not_passed`), aunque el ensayo lo aparte.
 
 ## Resultados de spikes
 

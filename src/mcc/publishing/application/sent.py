@@ -1,6 +1,6 @@
 """What an account sent, or may have, whatever its video is now (E05-REQ-01.13)."""
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -36,16 +36,34 @@ def sent_of(
 ) -> tuple[SentPublication, ...]:
     """Raises for a file that cannot be read: leaving one out would let it go out twice."""
     found = []
+    for project_id, folder, held in _of_account(stored, codec, account_id):
+        document = dead_closed(held, now)
+        if may_have_gone_out(document):
+            found.append(_sent(project_id, folder, document))
+    return tuple(sorted(found, key=lambda s: (_instant(s.at), s.publication_id)))
+
+
+def scheduled_of(
+    stored: StoredPublications, codec: Codec, account_id: str
+) -> tuple[tuple[str, datetime], ...]:
+    """(publication, when) of what waits for its time."""
+    return tuple(
+        (document["publication_id"], datetime.fromisoformat(document["scheduled_at"]))
+        for _, _, document in _of_account(stored, codec, account_id)
+        if document["status"] == Status.SCHEDULED
+    )
+
+
+def _of_account(
+    stored: StoredPublications, codec: Codec, account_id: str
+) -> Iterator[tuple[str, str, dict[str, Any]]]:
+    """(project, folder of the video, publication)."""
     for file in stored.files:
         document = codec.parse(file.path, file.content)
-        # Its name or its content: either is enough to take it as of the account.
         folder, _, name = file.path.rsplit("/", 3)[1:]
-        if account_id not in (document["account_id"], name.removesuffix(".json")):
-            continue
-        document = dead_closed(document, now)
-        if may_have_gone_out(document):
-            found.append(_sent(file.project_id, folder, document))
-    return tuple(sorted(found, key=lambda s: (_instant(s.at), s.publication_id)))
+        # Its name or its content: either is enough to take it as of the account.
+        if account_id in (document["account_id"], name.removesuffix(".json")):
+            yield file.project_id, folder, document
 
 
 def _sent(project_id: str, folder: str, document: Mapping[str, Any]) -> SentPublication:

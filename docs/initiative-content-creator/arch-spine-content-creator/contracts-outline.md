@@ -88,7 +88,7 @@ Progreso en stderr: `{"type":"progress","stage":"render","pct":42,"request_id":"
 | Material real | `media ingest, probe, telemetry, proxies, analyze, sheets`; `edl validate, render, frames, export` | E07 |
 | Tendencias | `trends collect, list` | E08 |
 | Extensión | `integrations list, validate`; `skills lint` | E01 (lint), E09 |
-| Migración | `migrate legacy, studio, shadow-run, shadow-report, export-registry` | E02 a E05 |
+| Migración | `migrate legacy, studio, shadow-run, shadow-report, export-registry, relief-check` | E02 a E05 |
 
 ## Almacén (E02)
 
@@ -797,6 +797,17 @@ una línea `enviado` con la huella del archivo antiguo. `data.changed`, `data.pa
 Errores: `OUTPUT_PATH_INVALID` (3, con `details.reason`: `inside_source`, en la carpeta antigua o en el almacén; `exists`,
 `no_folder`, `not_a_file` o `unwritable`), `LEGACY_SOURCE_INVALID` (3) y `MANIFEST_INVALID` (3). Avisos:
 `ACCOUNT_STILL_ENABLED`, `NOT_THE_RUNNER`, `LEGACY_REGISTER_MISSING`, `EXPORT_WITHOUT_FINGERPRINT` y `LEGACY_QUEUE_PENDING`.
+
+`mcc migrate relief-check --from --project --account --at HH:MM [--at …] [--done <criterio>=<referencia> …] [--actor]`
+(historia 5.10): dice si la cuenta puede pasar a `mcc`. No enciende nada. `data.ready`, `data.changed`, `data.source`
+(la carpeta mirada) y `data.criteria[]` (`criterion`, `met`, `details`), siempre todos:
+
+- Medidos: `shadow_days` (7 días limpios seguidos hasta ayer), `import_complete` (`details.missing[]`: `source`, `reason` y
+  `sha256`), `no_doubts`, `routine_paused` (existe `diario/PAUSA`) y `free_window` (nada previsto en 4 horas en ninguna cola).
+- Con referencia: `videos_rebuilt`, `upload_rehearsed`, `metrics_equal` y `cut_simulated`.
+
+Solo si está listo añade al historial el evento `account.relief_ready`, con la carpeta y las referencias en `reason`. No estarlo no es un
+error. Errores: `ACCOUNT_ENABLED` (5), `USAGE_ERROR` (2) y los de `shadow-report`.
 
 ## Resumen de un proyecto
 

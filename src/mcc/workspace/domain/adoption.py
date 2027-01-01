@@ -126,6 +126,8 @@ class AdoptedProject:
     niche: str | None = None
     # The name of the project as stored, which may not be the one of the source.
     name: str | None = None
+    # In a dry run, whether it would write.
+    pending: bool = False
 
 
 @dataclass(frozen=True)
@@ -142,6 +144,8 @@ class AdoptedVideo:
     history_recorded: bool = True
     # The legacy publication state that the store had, for a video that was already there.
     previous_publication: str | None = None
+    # In a dry run, whether it would write.
+    pending: bool = False
 
 
 # What may be added next to the manifests: the inputs of a video, the typeface of the

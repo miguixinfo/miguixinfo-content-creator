@@ -229,6 +229,7 @@ class Adoption:
             history_recorded=all(recorded),
             niche=project.get("niche"),
             name=project.get("name"),
+            pending=dry_run and bool(writes),
         )
 
     def video(
@@ -265,7 +266,9 @@ class Adoption:
             # Checked before the file is copied: a refusal leaves nothing behind.
             folder.check(VIDEO_FILE, document)
             if dry_run:
-                return adoption.AdoptedVideo(False, "imported", relative, document["status"], None)
+                return adoption.AdoptedVideo(
+                    False, "imported", relative, document["status"], None, pending=True
+                )
             if seed.file is not None:
                 self.renders.add(
                     folder.path(""), adoption.FIRST_RENDER, seed.file.path, seed.file.sha256
@@ -424,7 +427,7 @@ class Adoption:
         document = video | {"legacy": updated, "revision": video["revision"] + 1}
         if dry_run:
             folder.check(VIDEO_FILE, document)
-            return found
+            return replace(found, pending=True)
         written = folder.replace(VIDEO_FILE, document, existing.fingerprint)
         recorded = True
         if written.changed:

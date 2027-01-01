@@ -691,6 +691,12 @@ def _with_publications(
             if entry["outcome"] == "imported":
                 creates += [f"{entry['folder']}/video.json", f"{entry['folder']}/renders/v001.mp4"]
         creates += sent.creates
+        data["plan"]["changes"] = (
+            data["plan"]["changes"]
+            or bool(creates)
+            or any(a.pending for a in reserves.adopted)
+            or any(e["outcome"] in ("created", "updated") for e in sent.entries)
+        )
     warnings = list(report.warnings)
     warnings += [
         WarningInfo(RECORD_EXCLUDED, f"{e['source']}: {e['reason']}.")
@@ -1085,7 +1091,10 @@ def _report(
             # A video file has its own lines above.
             if k["outcome"] == "imported" and k["destination"].endswith(".md")
         ]
-        data["plan"] = {"creates": creates}
+        # Also what it would change of what is there, which has no line in `creates`.
+        changes = bool(creates) or project.pending or any(v.pending for v in adopted)
+        changes = changes or any(r.added for r in measured.results)
+        data["plan"] = {"creates": creates, "changes": changes}
     warnings = [
         WarningInfo(RECORD_EXCLUDED, f"{e['source']}: {e['reason']}.") for e in findings.excluded
     ]

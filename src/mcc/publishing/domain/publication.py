@@ -22,6 +22,8 @@ PUBLISHED: Final = "publication.published"
 FAILED: Final = "publication.failed"
 UNKNOWN: Final = "publication.unknown"
 MEASURED: Final = "publication.measured"
+# An account of the old system may be switched on here (E05-REQ-02.5). Its time counts (INV-7.12).
+RELIEF_READY: Final = "account.relief_ready"
 # Far above what any network admits: its own limits are checked when scheduling.
 TEXT_LIMIT: Final = 10_000
 # An open attempt older than this is of a process that died.
