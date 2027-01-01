@@ -603,7 +603,8 @@ stderr con la etapa `trim`.
 - Aviso `QUALITY_NOT_WRITTEN`: el recorte está registrado, pero no se ha podido escribir su `qa/quality.json`.
 - Códigos: `TRIM_INVALID` (3, con `details.duration_s` y `min_s`: fuera de la versión, menos de 1 segundo o entera), `WRONG_VIDEO_KIND`
   (3), `RENDER_SUPERSEDED` (5), `RENDER_NOT_FOUND` (4), `INVALID_TRANSITION` (5, ni `review` ni `approved`), `EVIDENCE_MISSING` (3, no
-  consta cómo se hizo), `INVALID_IDENTIFIER` (3), `RENDER_CHANGED` (5), `RENDER_FAILED` (3), `QUALITY_FAILED` (3), `WRITE_LOCKED` (5) y `TOOL_MISSING` (7).
+  consta cómo se hizo), `INVALID_IDENTIFIER` (3), `MANIFEST_INVALID` (3, perfil de salida
+  desconocido), `RENDER_CHANGED` (5), `RENDER_FAILED` (3), `QUALITY_FAILED` (3), `WRITE_LOCKED` (5) y `TOOL_MISSING` (7).
 
 **Gasto (JSONL)**, `projects/<p>/spend/<yyyymm>-<host_id>.jsonl` (historia 4.3): `schema_version`, `entry_id` (`spn_` y un
 ULID), `at` (UTC, con `+00:00`), `host_id`, `provider`, `unit`, `kind`, `amount`, `quote_id`, `subject_id`,
