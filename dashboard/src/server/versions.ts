@@ -21,6 +21,21 @@ const fields = (value: unknown): Fields =>
   typeof value === 'object' && value !== null ? (value as Fields) : {};
 const text = (value: unknown) => (typeof value === 'string' ? value : null);
 
+const SHA256 = /^[0-9a-f]{64}$/;
+
+/** `a3f9…c21`: enough for Miguel to compare it, as the design writes it. */
+function short(sha256: unknown): string | null {
+  const whole = text(sha256) ?? '';
+  return SHA256.test(whole) ? `${whole.slice(0, 4)}…${whole.slice(-3)}` : null;
+}
+
+/** Why it was rejected, while it is. */
+function rejectionOf(video: Fields): string | null {
+  if (video['status'] !== 'rejected' || !Array.isArray(video['decisions'])) return null;
+  const last = video['decisions'].map(fields).findLast((one) => one['decision'] === 'rejected');
+  return text(last?.['reason']);
+}
+
 /** The versions of a video as `video.json` has them, the newest first. */
 function versionsOf(video: Fields): Version[] {
   const renders = (Array.isArray(video['renders']) ? video['renders'] : []).map(fields);
@@ -36,6 +51,7 @@ function versionsOf(video: Fields): Version[] {
     frame_rate: null,
     approved: render['render_id'] === approved,
     latest_final: render === final,
+    fingerprint: short(render['sha256']),
   }));
 }
 
@@ -93,6 +109,7 @@ export async function withVersions(
     video_id: video['id'],
     title: video['title'],
     status: video['status'],
+    rejection: rejectionOf(video),
     versions,
   } as VideoDetail;
   return { ...shown, body: JSON.stringify({ ...envelope, data, warnings }) };

@@ -2483,3 +2483,19 @@ que decide Miguel.
     intentar» en el reproductor, «Este vídeo todavía no tiene ninguna versión.», «Cuando el agente monte una, la verás
     aquí.», «Esta versión no guarda su cadencia: no se puede avanzar fotograma a fotograma.», «No se ha podido leer el
     vídeo» y «Aviso al leer el vídeo».
+- 2027-01-01 — Historia 10.4, servidor del panel: decidir, impedimentos y cambios. **Pendiente de que el arquitecto confirme**
+  lo añadido a contracts-outline.md.
+  - **De la PO, orden cambiado:** la historia pone primero la firma con huella en `mcc` y después el panel. La firma espera al
+    spike 10.1, que necesita a Miguel. Se construye antes la segunda parte, que no depende de ella: cola, aprobar, rechazar,
+    impedimentos y cambios. La historia sigue abierta hasta E10-REQ-03.8 a 03.16. Mientras tanto ningún proyecto exige
+    firma, así que aprobar en el panel vale lo mismo que `--by owner` en la CLI: bajo palabra.
+  - **Dato nuevo para esa firma:** la historia cuenta con el Touch ID de un Mac y Miguel prefiere ahora un PC con Linux. El
+    spike 10.1 tiene que probar allí qué puede verificar a la persona en `localhost`.
+  - **Origen de la aprobación:** `panel`, fijo. Quien llama no lo elige.
+  - **Doble pulsación:** se comparte la respuesta mientras la orden está en marcha. Después, repetirla llega a `mcc`, que la
+    rechaza porque el vídeo ya no está en `review`.
+  - **Una decisión no se corta** al cerrar la página, a diferencia de las lecturas: solo al cerrar el panel o a los 30 s.
+  - **Motivo de un rechazo:** `mcc video reject` rechaza (código 2, `USAGE_ERROR`) el que parece llevar una credencial, sin
+    repetirla. Antes lo guardaba en `video.json` y en el historial. Vale también para la CLI.
+  - **Cambios:** se miran todos los proyectos con una sola orden. Lo que no está en `video.json` (una publicación, una pausa)
+    no cambia `revision` y no se avisa.

@@ -54,6 +54,34 @@ const since = (before: number) =>
     .map((call) => call.args?.join(' '));
 
 describe('a video and its versions', () => {
+  it('says why it was rejected, only while it is, and the ends of each fingerprint', async () => {
+    const decisions = [
+      { decision: 'rejected', reason: 'Antes' },
+      { decision: 'approved', source: 'x' },
+      { decision: 'rejected', reason: 'Demasiado largo' },
+    ];
+    const video = {
+      id: VIDEO,
+      title: 'Saturno',
+      approval: null,
+      decisions,
+      renders: [
+        { ...render(2, 'final'), sha256: `a3f9${'0'.repeat(57)}c21` },
+        { ...render(1, 'final'), sha256: 'not a fingerprint' },
+      ],
+    };
+    mcc.plan({ stdout: envelope(0, { video: { ...video, status: 'rejected' } }) });
+    const rejected = (await ask()).body.data;
+    mcc.plan({ stdout: envelope(0, { video: { ...video, status: 'review' } }) });
+    const reviewed = (await ask()).body.data;
+
+    expect([rejected.rejection, reviewed.rejection]).toEqual(['Demasiado largo', null]);
+    expect(rejected.versions.map((one: { fingerprint: string }) => one.fingerprint)).toEqual([
+      'a3f9…c21',
+      null,
+    ]);
+  });
+
   it('gives each version with its facts and both marks, the newest first', async () => {
     mcc.plan({
       stdout: shown([render(1, 'final'), render(2, 'final'), render(3, 'preview')], {
@@ -76,11 +104,13 @@ describe('a video and its versions', () => {
       frame_rate: '30000/1001',
       approved,
       latest_final: latest,
+      fingerprint: 'aaaa…aaa',
     });
     expect(body.data).toStrictEqual({
       video_id: VIDEO,
       title: 'Saturno',
       status: 'review',
+      rejection: null,
       versions: [
         version(3, 'preview', false, false),
         version(2, 'final', false, true),

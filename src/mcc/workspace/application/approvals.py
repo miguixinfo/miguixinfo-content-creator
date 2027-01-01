@@ -25,6 +25,7 @@ from mcc.shared.api import (
     CommandError,
     CommandResult,
 )
+from mcc.shared.domain.secrets import looks_secret
 from mcc.workspace.application.accounts import is_timezone, require_account
 from mcc.workspace.application.permissions import Order
 from mcc.workspace.application.projects import Manifests, ManifestStore, Snapshot
@@ -324,6 +325,13 @@ class Approvals:
         """E02-REQ-06.3."""
         if not permissions.is_text(reason):
             raise _usage("Rechazar un vídeo necesita un motivo en `--reason`.")
+        if looks_secret(reason):
+            # It would stay in the manifest and in the history (INV-2): it is not repeated.
+            raise CommandError(
+                USAGE_ERROR,
+                "El motivo parece llevar una credencial: no se guarda.",
+                "Escríbelo sin claves ni contraseñas.",
+            )
 
         def decide(reading: Reading) -> Change | None:
             video = reading.video

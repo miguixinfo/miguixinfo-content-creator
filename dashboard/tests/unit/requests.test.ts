@@ -2,7 +2,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { PANEL_ERRORS } from '../../src/server/errors.js';
-import { ROUTES } from '../../src/server/orders.js';
+import { DECISION_ROUTES, ROUTES } from '../../src/server/orders.js';
 import { fakeMcc } from '../support/fake.js';
 import { send, startPanel, type Panel, type Reply } from '../support/panel.js';
 
@@ -30,7 +30,8 @@ const untouched = () => mcc.calls().length === launched;
 const code = (reply: Reply) => (JSON.parse(reply.body) as { error: { code: string } }).error.code;
 
 // Every route of the list, so that a new one is covered by itself.
-const API = [...ROUTES, '/api/unknown'];
+const API = [...ROUTES, ...DECISION_ROUTES, '/api/events', '/api/unknown'];
+const VIDEO = `vid_${'1'.repeat(26)}`;
 
 describe('the session', () => {
   it.each([
@@ -209,6 +210,22 @@ describe('only identifiers and known orders', () => {
     `${videos}&limit=1e2`,
     `${videos}&cursor=a%20b`,
     `${videos}&cursor=`,
+    // What waits, of every project: it takes no other filter.
+    '/api/queue?project=uno',
+    '/api/queue?status=idea',
+    '/api/queue?limit=501',
+    // The changes.
+    '/api/events?since=1',
+    // What would stop a send.
+    `/api/videos/${VIDEO}/preflight`,
+    `/api/videos/${VIDEO}/preflight?project=uno`,
+    `/api/videos/${VIDEO}/preflight?project=uno&account=--upload`,
+    `/api/videos/${VIDEO}/preflight?project=uno&account=uno&upload=1`,
+    '/api/videos/--upload/preflight?project=uno&account=uno',
+    // A decision is not a question.
+    `/api/videos/${VIDEO}/approve?project=uno`,
+    `/api/videos/${VIDEO}/reject?project=uno`,
+    `/api/videos/${VIDEO}/trim?project=uno`,
   ])('answers 400 to %s without launching mcc', async (path) => {
     const reply = await panel.send(path, { headers: session });
 

@@ -2,7 +2,7 @@
 // of the permissions, of the money or of the credentials.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { ROUTES } from '../../src/server/orders.js';
+import { DECISION_ROUTES, ROUTES } from '../../src/server/orders.js';
 import { envelope, fakeMcc } from '../support/fake.js';
 import { startPanel, type Panel } from '../support/panel.js';
 
@@ -10,6 +10,7 @@ import { startPanel, type Panel } from '../support/panel.js';
 const RENDER = `rnd_${'1'.repeat(26)}`;
 
 const SECRET = 'must-not-leave';
+const SHA256 = `a3f9${'0'.repeat(57)}c21`;
 const extra = { path: `/home/${SECRET}`, extra: SECRET };
 
 interface Case {
@@ -95,6 +96,34 @@ const CASES: Record<string, Case> = {
       next_cursor: 'YWJj',
     },
   },
+  '/api/queue': {
+    query: '',
+    given: {
+      items: [
+        {
+          project_id: 'uno',
+          video_id: 'vid_1',
+          title: 'Uno',
+          status: 'review',
+          revision: 3,
+          latest_render: { version: 1, duration_s: 2, render_id: SECRET, ...extra },
+          ...extra,
+        },
+      ],
+      next_cursor: null,
+    },
+    kept: {
+      items: [
+        {
+          project_id: 'uno',
+          video_id: 'vid_1',
+          title: 'Uno',
+          latest_render: { version: 1, duration_s: 2 },
+        },
+      ],
+      next_cursor: null,
+    },
+  },
   '/api/videos/:id': {
     path: `/api/videos/vid_${'1'.repeat(26)}`,
     query: '?project=uno',
@@ -112,7 +141,7 @@ const CASES: Record<string, Case> = {
             kind: 'final',
             duration_s: 2,
             path: SECRET,
-            sha256: SECRET,
+            sha256: SHA256,
           },
         ],
         approval: { render_id: RENDER, sha256: SECRET, source: SECRET },
@@ -127,6 +156,7 @@ const CASES: Record<string, Case> = {
       video_id: 'vid_1',
       title: 'Uno',
       status: 'approved',
+      rejection: null,
       versions: [
         {
           render_id: RENDER,
@@ -137,12 +167,42 @@ const CASES: Record<string, Case> = {
           frame_rate: '30',
           approved: true,
           latest_final: true,
+          fingerprint: 'a3f9…c21',
         },
       ],
     },
     // A video that cannot be read has no data at all.
     failed: null,
   },
+  '/api/videos/:id/preflight': {
+    path: `/api/videos/vid_${'1'.repeat(26)}/preflight`,
+    query: '?project=uno&account=cuenta-uno',
+    given: {
+      ready: false,
+      impediments: [{ code: 'project_paused', detail: 'pausado', ...extra }],
+      violations: [{ rule: 'duration', limit: '90 s', measured: '91 s', ...extra }],
+      publication: {
+        publication_id: SECRET,
+        status: 'scheduled',
+        scheduled_at: '2026-12-24T10:00:00Z',
+        render_id: SECRET,
+        sha256: SHA256,
+      },
+      ...extra,
+    },
+    kept: {
+      ready: false,
+      impediments: [{ code: 'project_paused', detail: 'pausado' }],
+      violations: [{ rule: 'duration', limit: '90 s', measured: '91 s' }],
+      publication: { status: 'scheduled', scheduled_at: '2026-12-24T10:00:00Z' },
+    },
+  },
+};
+
+/** The bodies of the decisions, which all answer the same. */
+const BODIES: Record<string, object> = {
+  '/api/videos/:id/approve': { project: 'uno', render: RENDER },
+  '/api/videos/:id/reject': { project: 'uno', reason: 'Largo' },
 };
 
 const mcc = fakeMcc();
@@ -183,6 +243,25 @@ describe('what leaves the server', () => {
       expect(reply.headers['x-mcc-exit-code']).toBe(String(exit));
       expect(JSON.parse(reply.body)).toStrictEqual({ ...answer, data: shown });
       expect(reply.body).not.toContain(SECRET);
+      expect(reply.body).not.toContain(SHA256);
     },
   );
+
+  it('has a body for every decision', () => {
+    expect(Object.keys(BODIES)).toEqual(DECISION_ROUTES);
+  });
+
+  it.each(DECISION_ROUTES)('of %s is only whether it has changed something', async (route) => {
+    const video = { id: 'vid_1', approval: { source: SECRET }, ...extra };
+    mcc.plan({ stdout: envelope(0, { changed: true, video, path: SECRET }) });
+
+    const reply = await panel.send(route.replace(':id', `vid_${'1'.repeat(26)}`), {
+      method: 'POST',
+      headers: { ...session, origin: panel.origin, 'content-type': 'application/json' },
+      body: JSON.stringify(BODIES[route]),
+    });
+
+    expect(reply.status).toBe(200);
+    expect((JSON.parse(reply.body) as { data: unknown }).data).toEqual({ changed: true });
+  });
 });

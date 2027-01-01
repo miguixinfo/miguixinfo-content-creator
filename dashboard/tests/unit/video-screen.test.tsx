@@ -24,6 +24,7 @@ function version(number: number, more: Partial<Version> = {}): Version {
     frame_rate: '30',
     approved: false,
     latest_final: false,
+    fingerprint: 'a3f9…c21',
     ...more,
   };
 }
@@ -60,7 +61,13 @@ function open({ versions = THREE, detail }: Given = {}) {
       const item = { video_id: VIDEO, title: 'Saturno', kind: 'generated', status: 'review' };
       return ok({ items: [{ ...item, latest_render: null }], next_cursor: null });
     }
-    const data: VideoDetail = { video_id: VIDEO, title: 'Saturno', status: 'review', versions };
+    const data: VideoDetail = {
+      video_id: VIDEO,
+      title: 'Saturno',
+      status: 'review',
+      rejection: null,
+      versions,
+    };
     return detail?.() ?? ok(data);
   });
   const api = createApi(request as unknown as typeof fetch, sessionStorage);
