@@ -709,7 +709,8 @@ Errores (historia 5.3, pendientes de confirmar por el arquitecto): `PUBLICATION_
   `attempts` en `error.details` y, si hubo respuesta, `status`, `code` y `subcode`.
 - `queue list --account` (historia 5.4): `data.account` (`account_id`, `enabled`, `runner`, `host_role`, `max_per_day`,
   `sent_today`, `sent_undated`), `data.items[]` (lo programado, por orden de hora, con `project_id`, `publication_id`, `video_id`,
-  `status`, `scheduled_at`, `scheduled_at_local` y `due`) y `data.sending[]` (lo que está en `publishing`).
+  `status`, `scheduled_at`, `scheduled_at_local` y `due`), `data.sending[]` (lo que está en `publishing`), `data.failed[]` (lo que
+  la red rechazó) y `data.copies[]` (copias de un archivo que cambiaron dos máquinas).
 - `queue tick --account` sin `--execute`: `data.changed: false`, `data.account` y `data.plan` (`ready`, `publication`
   con los campos de `queue list`, y `impediments[]` y `violations[]` como en `preflight`). Añade los impedimentos
   `not_the_runner`, `send_in_progress` y `daily_limit_reached`, y `abandoned[]`, lo que cerraría antes por llevar más
@@ -780,6 +781,17 @@ las horas de la rutina. `data.changed`, `data.clean_days` (los últimos seguidos
 Con `--explain` añade a `shadow/` una línea de `type` `explanation` (motivo, autor y fecha). Errores: `DIFFERENCE_NOT_FOUND`
 (4), `MANIFEST_INVALID` (3) con una línea ilegible en `shadow/`, `LEGACY_SOURCE_INVALID` (3). Avisos `SHADOW_FILE_IGNORED` y
 `LEGACY_REGISTER_UNREADABLE`.
+
+## Resumen de un proyecto
+
+`mcc status --project <id>` (historia 5.8, INV-11.9). Solo lee y no usa la red. `data.project_id`, `data.status`,
+`data.accounts[]` (`account_id`, `enabled`, `credential_status`, `queue[]`, `sending[]`, `failed[]`,
+`copies[]`, `measurements[]`, `measurements_failed[]` y `unmeasurable[]`, solo de ese proyecto), `data.spend[]` (como `budget status`) y `data.alerts[]`, lo que está en rojo:
+`code`, `account_id`, `publication_id`, `video_id` y `detail`. Códigos: `publication_late` (vencida y en la cola),
+`publication_unconfirmed`, `publication_failed`, `publication_copy` (dos copias del archivo),
+`publication_unmeasurable`, `account_stopped` (credencial rechazada), `store_paused`, `project_paused`, `project_archived`,
+`spend_unreliable` y `unreadable`. Lo que no se pudo leer sale como `null` y con su alerta. Con alertas la orden termina bien. Si lo impide
+un archivo de otro proyecto, no se nombra (INV-13). Los conflictos con la nube se ven con `mcc sync status`, que usa la red.
 
 ## Sincronización (E06)
 

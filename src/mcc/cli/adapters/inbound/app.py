@@ -15,6 +15,7 @@ def build_app(
     report_version: Callable[[], CommandResult],
     export_schemas: Callable[[Path], CommandResult],
     doctor: Callable[[str], CommandResult],
+    status: Callable[[str], CommandResult],
     diagnose_integration: Callable[[str, bool], CommandResult],
     # The account, and whether to use the network.
     diagnose_account: Callable[[str, bool], CommandResult],
@@ -88,6 +89,13 @@ def build_app(
         if profile is not None:
             raise typer.BadParameter("--profile no se combina con --integration")
         return diagnose_integration(integration, online)
+
+    @app.command("status")
+    def project_status(
+        project: Annotated[str, typer.Option("--project", help="Proyecto que se resume.")],
+    ) -> CommandResult:
+        """Resume la cola, las mediciones y el gasto de un proyecto, y lo que está en rojo."""
+        return status(project)
 
     skills = typer.Typer(rich_markup_mode=None, help="Skills propias (mcc-*).")
     app.add_typer(skills, name="skills")

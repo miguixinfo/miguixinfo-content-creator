@@ -1,6 +1,7 @@
 """Builds the metrics adapters. Only `cli` calls this."""
 
 from datetime import UTC, datetime
+from typing import Any
 
 import typer
 
@@ -24,6 +25,11 @@ def metrics_commands() -> typer.Typer:
         lambda account_id: _collecting().plan(account_id),
         lambda order: _collecting().collect(order),
     )
+
+
+def pending_measurements(account_id: str) -> dict[str, Any]:
+    """What `mcc metrics collect` would measure. Read only, and no network."""
+    return _collecting().pending(account_id)
 
 
 def _collecting() -> Collecting:

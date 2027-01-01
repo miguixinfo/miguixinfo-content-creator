@@ -924,6 +924,10 @@ posteriores están en
     la rutina, es una diferencia (`repeated`): `mcc` no lo reconoció. Un ensayo a una hora que no es de la rutina deja
     ese día incompleto sin remedio: hay que cuidar el `--at` de la tarea programada.
   - **`left_out`** solo se enseña: puede ser de otro día.
+- 2026-12-30 — Historia 5.8 (c): `mcc status`. Decidido por la PO: una publicación vencida es alerta también con la cuenta
+  apagada, una medición pendiente no lo es, y las ventanas de medición perdidas solo salen en `metrics collect`.
+  Una publicación rechazada (`failed`) sigue en rojo hasta que se programe otra vez. Los conflictos con la nube no salen
+  aquí porque verlos usa la red: solo las copias en conflicto que ya están en el almacén.
 
 ## Resultados de spikes
 

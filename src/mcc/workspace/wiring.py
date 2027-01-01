@@ -757,6 +757,17 @@ def account_commands() -> typer.Typer:
     return account_app(create, show, set_limits)
 
 
+def project_state(project_id: str) -> CommandResult:
+    """The manifest of a project that exists. Read only."""
+    return _projects().show(project_id)
+
+
+def store_paused() -> bool:
+    """INV-8: whether the whole store is stopped. Read only."""
+    manifests, _ = _projects().open_store(writes=False)
+    return manifests.paused()
+
+
 def project_commands() -> typer.Typer:
 
     def create(new: NewProject, dry_run: bool) -> CommandResult:
@@ -764,9 +775,6 @@ def project_commands() -> typer.Typer:
 
     def list_all() -> CommandResult:
         return _projects().list_all()
-
-    def show(project_id: str) -> CommandResult:
-        return _projects().show(project_id)
 
     def validate(project_id: str | None) -> CommandResult:
         return _projects().validate(project_id)
@@ -805,7 +813,7 @@ def project_commands() -> typer.Typer:
     return project_app(
         create,
         list_all,
-        show,
+        project_state,
         validate,
         change,
         add_account,

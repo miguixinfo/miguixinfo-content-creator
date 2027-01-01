@@ -122,6 +122,11 @@ class Collecting:
         _, run = self._survey(account_id)
         return _result(run, plan=True)
 
+    def pending(self, account_id: str) -> dict[str, Any]:
+        """The data of `plan`, with what cannot be read among it instead of an error."""
+        _, run = self._survey(account_id)
+        return run.data(plan=True)
+
     def collect(self, order: Order) -> CommandResult:
         """It measures also with the account switched off: measuring does not publish (AD-13)."""
         account = self.account(order.account_id)

@@ -209,6 +209,11 @@ def shadow_decision(account_id: str, at: datetime, control: RenderControl) -> Sh
     return Shadow(queue).decide(account_id)
 
 
+def queue_state(account_id: str, control: RenderControl) -> CommandResult:
+    """The queue of an account as `mcc queue list` gives it. Read only."""
+    return _queue(control).list_queue(account_id)
+
+
 def _reconciling(control: RenderControl) -> Reconciling:
     return Reconciling(
         _queue(control),

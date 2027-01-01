@@ -15,6 +15,7 @@ from mcc.cli.adapters.outbound.package_version import PackageVersion
 from mcc.cli.adapters.outbound.skill_folders import SkillFolders
 from mcc.cli.application.doctor import run_doctor
 from mcc.cli.application.skills import SkillLinksCheck, lint_skills
+from mcc.cli.application.status import Sections, report_status
 from mcc.cli.application.version import report_version
 from mcc.editing import wiring as editing
 from mcc.integrations import wiring as integrations
@@ -53,6 +54,7 @@ def create_app() -> typer.Typer:
         lambda: report_version(source),
         lambda directory: export_contracts(directory, _module_documents()),
         _doctor,
+        _status,
         integrations.integration_diagnosis(project_root),
         publishing.account_diagnosis,
         lint,
@@ -97,6 +99,18 @@ def _module_documents() -> tuple[SchemaDocument, ...]:
         *migration.contract_documents(),
         *editing.contract_documents(),
     )
+
+
+def _status(project_id: str) -> CommandResult:
+    sections = Sections(
+        lambda project: workspace.project_state(project).data["project"],
+        workspace.store_paused,
+        lambda account: workspace.account_publishing(account).credential_status,
+        lambda account: publishing.queue_state(account, studio.render_control).data,
+        lambda account: metrics.pending_measurements(account),
+        lambda project: integrations.budget_status(project).data,
+    )
+    return report_status(sections, project_id)
 
 
 def _doctor(profile: str) -> CommandResult:
