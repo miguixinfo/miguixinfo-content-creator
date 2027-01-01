@@ -909,7 +909,7 @@ posteriores están en
   - **Decide como si la cuenta estuviera encendida** y esta fuera la máquina que publica: se lee así, sin escribirlo en
     ningún sitio. Un test de arquitectura impide que nadie más use esa vista, porque quien envía enviaría con ella.
   - **Lo que se aparta** (`ignored`): el control de calidad de los vídeos importados, que nunca lo pasaron. **Antes del
-    relevo** hay que resolverlo: encendida la cuenta, `quality_not_passed` sí los detendría.
+    relevo** hay que resolverlo: encendida la cuenta, `quality_not_passed` sí los detendría (decidido en la 5.10).
   - **No se aparta** una publicación sin identificar (`unidentified_publication`): detendría la cola de verdad.
   - **`project_turn`** lo usa ahora también `shadow_file.py`, que comprueba cada línea con su modelo antes de escribirla;
     el test de arquitectura que lista quién puede usarlo lo recoge.
@@ -953,8 +953,8 @@ posteriores están en
   - **Cada línea viva de la cola antigua** tiene que estar programada en `mcc`, también si se desprogramó a mano. Si no
     va a salir, se quita de la cola antigua. Las líneas vencidas y las de otra cuenta no cuentan.
   - **La carpeta que se miró** queda en el resultado y en el historial: con una copia, `PAUSA` no dice nada de la viva.
-  - **Pendiente antes del relevo:** un vídeo importado no tiene control de calidad de `mcc`. Con la cuenta encendida no
-    saldría (`quality_not_passed`), aunque el ensayo lo aparte.
+  - **Un vídeo importado no sale con `mcc`:** no tiene su control de calidad (`quality_not_passed`) y no se hace una
+    excepción. El relevo se hace con la cola antigua vacía, y la reserva se rehace con `mcc`.
 - 2027-01-01 — Historia 5.10 (c): `mcc publish enable` y `disable`. Decidido por la PO:
   - **Integrarlas no autoriza el relevo.** Ninguna cuenta real se enciende sin el mensaje de Miguel para esa cuenta.
   - **Volver a encender una cuenta relevada pide otra comprobación**, aunque la anterior tenga menos de 60 minutos: con
