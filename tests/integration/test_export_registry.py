@@ -203,7 +203,7 @@ def test_a_measured_one_is_still_published(imported: Machine, source: Path, targ
 def test_every_line_of_the_old_register_stays_also_what_mcc_does_not_know(
     imported: Machine, source: Path, target: Path
 ) -> None:
-    unknown = {"huella": "e" * 64, "archivo": "sin-ficha.mp4", "estado": "enviado", "otro": "ñ"}
+    unknown = {"huella": "e" * 64, "archivo": ["raro"], "estado": "enviado", "otro": "ñ"}
     blank = {"archivo": "sin-huella.mp4", "estado": "publicado"}
     queue.change(source, queue.REGISTER, lambda r: [*r, unknown, blank])
 
@@ -297,6 +297,9 @@ def test_an_old_file_that_cannot_be_read_stops_it(
     refused(imported, "LEGACY_SOURCE_INVALID", "outside_source", *order(source, target))
 
     assert not target.exists()
+    # Once its line of the queue has the link, nothing would send it.
+    queue.change(source, queue.QUEUE, lambda q: q[2].update(enlace=LINK.format("503abcde")))
+    assert len(export(imported, source, target)[1]) == 3
 
 
 def test_only_what_is_of_the_account_is_added(

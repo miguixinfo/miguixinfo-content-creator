@@ -939,6 +939,8 @@ posteriores están en
     añade otra línea, `enviado`, con la huella del archivo antiguo. Al reimportar sale `extra_fingerprint`: un segundo
     relevo queda por no listo hasta revisarlo. Si se rehízo como otro vídeo, con otro nombre, no hay forma de saberlo:
     antes de quitar `PAUSA` se compara a mano la cola con lo publicado.
+  - **Pendiente:** si el archivo de un envío dudoso antiguo cambió después de importarlo, reimportar en un almacén vacío
+    se queda con la huella nueva. Las dos siguen en el registro, así que nada se repite.
   - **Nunca sustituye un archivo.** Con la cuenta encendida exporta y avisa: así se puede ensayar la vuelta atrás.
 
 ## Resultados de spikes

@@ -69,7 +69,12 @@ class ExportRegistry:
         kept = len(lines)
         # What another account sent says nothing of this one.
         known = [line for line in lines if not legacy.of_another_account(line, *own)]
-        names = {line.get("archivo") for line in known if line.get("estado") in registry.STATES}
+        names = {
+            file
+            for line in known
+            if isinstance(file := line.get("archivo"), str)
+            and line.get("estado") in registry.STATES
+        }
         queued = [
             entry
             for _, raw, entry in register_of(source, legacy.QUEUE, legacy.queue_entry, [])
@@ -145,12 +150,16 @@ def _old_files(
 
     `mcc` may have sent another render, which the old publisher would take for a new video.
     """
-    videos = [e.video for e in queued if e.video and name in (f"{e.card}.mp4", _name(e.video))]
+    entries = [e for e in queued if name in (f"{e.card}.mp4", _name(e.video))]
+    videos = [e.video for e in entries if e.video]
+    waiting = any(not e.published for e in entries)
     found = []
     for path in dict.fromkeys([f"{legacy.DAILY}/{name}", *videos]):
         try:
             file = source.file(path)
         except Unreadable as error:
+            if not waiting and not name.startswith("reserva-"):
+                continue  # Nothing would send it: it does not hold the way back.
             raise CommandError(
                 LEGACY_SOURCE_INVALID,
                 "No se puede leer en la carpeta antigua un vídeo que ya se envió.",
