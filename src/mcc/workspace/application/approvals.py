@@ -75,6 +75,8 @@ class NewRender:
     # The provenance of the version it gets, given its identifier, its number and the file's
     # fingerprint.
     provenance: Callable[[str, int, str], bytes]
+    # The final render it is made from: it must still be the current one.
+    parent: str | None = None
 
 
 class RenderFiles(Protocol):
@@ -189,6 +191,8 @@ class Approvals:
                     "Repite `mcc video render` si sigue haciendo falta.",
                     details={"from": status, "allowed": []},
                 )
+            if new.parent is not None:
+                require_current_final(video, new.parent)
             version = rules.next_version(video["renders"])
             path = f"{rules.RENDERS}/v{version:03d}.mp4"
             record = f"{rules.RENDERS}/v{version:03d}.json"
@@ -254,7 +258,7 @@ class Approvals:
             # A revocation voids an approval, and only Miguel can give it again as is.
             if not (approver == rules.Approver.OWNER and self._voided(order, reading)):
                 _require_review(video, VideoStatus.APPROVED)
-            render = _seen(video, render_id)
+            render = require_current_final(video, render_id)
             sha256 = self.files.digest(reading.folder.path(""), render["path"]).sha256
             if sha256 != render["sha256"]:
                 raise CommandError(
@@ -546,8 +550,8 @@ def _require_review(video: Document, target: VideoStatus) -> None:
     )
 
 
-def _seen(video: Document, render_id: str) -> Document:
-    """The render that was seen, only if it is still the current final one."""
+def require_current_final(video: Document, render_id: str) -> Document:
+    """That render of the video, only if it is still the current final one."""
     named = [r for r in video["renders"] if r["render_id"] == render_id]
     if not named:
         raise CommandError(
@@ -560,8 +564,8 @@ def _seen(video: Document, render_id: str) -> Document:
     if current is None or current["render_id"] != render_id:
         raise CommandError(
             RENDER_SUPERSEDED,
-            "Ese no es el render final vigente: no se aprueba algo distinto de lo que hay.",
-            "Revisa el último render final y aprueba ese.",
+            "Ese no es el render final vigente.",
+            "Mira el último render final y repite la orden con ese.",
             details={"render_id": render_id},
         )
     document: Document = named[0]

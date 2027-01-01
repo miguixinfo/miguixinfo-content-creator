@@ -238,6 +238,12 @@
     "RENDER_FAILED": {
       "exit_code": 3
     },
+    "TRIM_INVALID": {
+      "exit_code": 3
+    },
+    "WRONG_VIDEO_KIND": {
+      "exit_code": 3
+    },
     "SHEET_NOT_FOUND": {
       "exit_code": 4
     },

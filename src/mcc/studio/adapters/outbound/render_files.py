@@ -19,13 +19,14 @@ from mcc.studio.adapters.outbound.qa import put, write_bytes
 from mcc.studio.adapters.outbound.scratch import ScratchCompositions
 from mcc.studio.domain.frames import QA
 from mcc.studio.domain.quality import Measures, QualityFailure
-from mcc.studio.domain.render import QUALITY_FILE, Provenance, QualityRecord
+from mcc.studio.domain.render import QUALITY_FILE, Provenance, QualityRecord, Trim
 
 # The file of the work folder that did not pass.
 REJECTED: Final = "failed.mp4"
 _JSON_LIMIT: Final = 256 * 1024
 _Hash = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 _ProjectId = Annotated[str, Field(min_length=1, max_length=64)]
+_RenderId = Annotated[str, Field(pattern=r"^rnd_[0-9A-HJKMNP-TV-Z]{26}$")]
 _VideoId = Annotated[str, Field(pattern=r"^vid_[0-9A-HJKMNP-TV-Z]{26}$")]
 
 
@@ -61,16 +62,23 @@ class InputModel(_Model):
     sha256: _Hash
 
 
+class TrimModel(_Model):
+    source_render_id: _RenderId
+    first_frame: Annotated[int, Field(ge=0)]
+    # Not in.
+    end_frame: Annotated[int, Field(ge=1)]
+
+
 class RenderModel(_Model):
     """`renders/vNNN.json`, with the names of the contract."""
 
     schema_version: Literal[1]
     project_id: _ProjectId
     video_id: _VideoId
-    render_id: Annotated[str, Field(pattern=r"^rnd_[0-9A-HJKMNP-TV-Z]{26}$")]
+    render_id: _RenderId
     version: Annotated[int, Field(ge=1)]
     kind: Literal["preview", "final"]
-    # For a render made from another one (`video trim`); none yet.
+    # For a render made from another one (`video trim`).
     parent_render_id: str | None
     # The profile it passed; none for a preview.
     profile: str | None
@@ -90,6 +98,8 @@ class RenderModel(_Model):
     size_bytes: int
     sha256: _Hash
     measures: MeasuresModel
+    # Only in a trimmed version.
+    trim: TrimModel | None = None
 
 
 class FailureModel(_Model):
@@ -123,10 +133,10 @@ class RenderRecords:
         said["tools"] = dict(provenance.tools)
         said["settings"] = dict(provenance.settings)
         measures = provenance.measures
+        # Left out of the others, which are read as before by an older `mcc`.
         return _bytes(
             RenderModel(
                 schema_version=1,
-                parent_render_id=None,
                 width=measures.width,
                 height=measures.height,
                 duration_s=measures.duration_s,
@@ -134,7 +144,8 @@ class RenderRecords:
                 size_bytes=measures.bytes,
                 sha256=mark,
                 **said,
-            )
+            ),
+            leave_out={"trim"} if provenance.trim is None else None,
         )
 
     def provenance(self, folder: str, name: str) -> Provenance | None:
@@ -159,6 +170,8 @@ class RenderRecords:
             Measures(**found.measures.model_dump()),
             found.profile,
             found.sha256,
+            found.parent_render_id,
+            None if found.trim is None else Trim(**found.trim.model_dump()),
         )
 
     def write_quality(self, folder: str, record: QualityRecord) -> None:
@@ -247,8 +260,8 @@ def _load[Loaded: _Model](model: type[Loaded], folder: str, name: str) -> Loaded
         return None
 
 
-def _bytes(model: BaseModel) -> bytes:
-    said = model.model_dump(mode="json")
+def _bytes(model: BaseModel, leave_out: set[str] | None = None) -> bytes:
+    said = model.model_dump(mode="json", exclude=leave_out)
     return (json.dumps(said, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
 
 

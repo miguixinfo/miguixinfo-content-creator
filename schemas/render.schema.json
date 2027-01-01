@@ -248,6 +248,33 @@
       ],
       "title": "MeasuresModel",
       "type": "object"
+    },
+    "TrimModel": {
+      "additionalProperties": false,
+      "properties": {
+        "source_render_id": {
+          "pattern": "^rnd_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Source Render Id",
+          "type": "string"
+        },
+        "first_frame": {
+          "minimum": 0,
+          "title": "First Frame",
+          "type": "integer"
+        },
+        "end_frame": {
+          "minimum": 1,
+          "title": "End Frame",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "source_render_id",
+        "first_frame",
+        "end_frame"
+      ],
+      "title": "TrimModel",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -427,6 +454,17 @@
     },
     "measures": {
       "$ref": "#/$defs/MeasuresModel"
+    },
+    "trim": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TrimModel"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     }
   },
   "required": [

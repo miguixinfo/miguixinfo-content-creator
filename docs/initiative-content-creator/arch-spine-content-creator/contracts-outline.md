@@ -240,12 +240,13 @@ Importación del sistema antiguo (historia 2.9, `mcc.migration`; desaparece tras
   solo añaden lo que falta, y `record_publication`.
 
 **`renders/vNNN.json`** (historia 4.8, `schemas/render.schema.json`): `project_id`, `video_id`, `render_id`,
-`version`, `kind` (`preview` o `final`), `parent_render_id` (`null` hasta `video trim`), `profile` (`null` en una
+`version`, `kind` (`preview` o `final`), `parent_render_id` (la versión recortada; si no es un recorte, `null`), `profile` (`null` en una
 vista previa), `fingerprint`, `inputs[]` (`path` lógico, `sha256`), `engine`, `pieces`, `aspect`, `tools` (nombre y
 versión), `settings` (calidad, procesos, captura, corte de red y ganancia aplicada), `width`, `height`, `fps`,
 `duration_s`, `loudness_lufs`, `size_bytes`, `sha256`, `measures` (con `container_duration_s`, `video_duration_s` y
 `audio_duration_s`) y `created_at`. `tools` incluye `mcc`; sin espacio de red propio, `settings.network` es `proxy` y
-hay `settings.network_warning`. No lleva `host_id` ni rutas
+hay `settings.network_warning`. Solo en un recorte (historia 10.5), `trim`: `source_render_id` (siempre una versión sin recortar),
+`first_frame` y `end_frame`, que no se incluye, en fotogramas de esa versión. No lleva `host_id` ni rutas
 absolutas (**pendiente de que el arquitecto lo confirme**).
 
 **`qa/quality.json`** (historia 4.8, `schemas/quality.schema.json`): el último control de un render final: `passed`,
@@ -588,6 +589,19 @@ propio y solo aísla el *proxy*).
   `expected_frames`), `RENDER_FAILED` (3; `details.asked[]` si pidió algo a la red, o `details.log`),
   `REVISION_CONFLICT` (5, la composición cambió), `EVIDENCE_MISSING` (3), `INVALID_TRANSITION` (5), `WRITE_LOCKED`
   (5, hay otro render del vídeo), `RENDER_CHANGED` (5, lo renderizado cambió entre medir y registrar), `TOOL_MISSING` (7).
+
+`mcc video trim <video_id> --project <p> --render <render_id> --in <s> --out <s> [--actor] [--dry-run]` (historia 10.5).
+Solo vídeo generado, y actúa sin `--execute`. Guarda un tramo de la última versión final como otra versión final, que queda en
+`review`; si el vídeo estaba aprobado, retira la aprobación. `data`: `changed`, `video_id`, `kind`, `parent_render_id`,
+`trim`, `duration_s`, `render`, `path`, `provenance`, `status`, `measures` y `quality`; con `--dry-run`, `plan`. El progreso va a
+stderr con la etapa `trim`.
+
+- `--in` y `--out` son segundos de esa versión y van al fotograma más cercano; el de `--out` no se incluye.
+- Recortar un recorte vuelve a codificar desde la versión sin recortar. Ninguna versión anterior cambia.
+- Pasa el mismo control que un render final. Si no lo pasa, `QUALITY_FAILED` no cambia nada del vídeo, tampoco `qa/quality.json`.
+- Códigos: `TRIM_INVALID` (3, con `details.duration_s` y `min_s`: fuera de la versión, menos de 1 segundo o entera), `WRONG_VIDEO_KIND`
+  (3), `RENDER_SUPERSEDED` (5), `RENDER_NOT_FOUND` (4), `INVALID_TRANSITION` (5, ni `review` ni `approved`), `EVIDENCE_MISSING` (3, no
+  consta cómo se hizo), `RENDER_CHANGED` (5), `RENDER_FAILED` (3), `QUALITY_FAILED` (3), `WRITE_LOCKED` (5) y `TOOL_MISSING` (7).
 
 **Gasto (JSONL)**, `projects/<p>/spend/<yyyymm>-<host_id>.jsonl` (historia 4.3): `schema_version`, `entry_id` (`spn_` y un
 ULID), `at` (UTC, con `+00:00`), `host_id`, `provider`, `unit`, `kind`, `amount`, `quote_id`, `subject_id`,

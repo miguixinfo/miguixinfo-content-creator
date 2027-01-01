@@ -123,6 +123,66 @@ def passed_control(records: "Records", folder: str, render: Mapping[str, Any]) -
     )
 
 
+def measure(
+    media: MediaTool, records: "Records", folder: Path, output: Path, fps: int, preview: bool
+) -> tuple[Path, Measures, dict[str, Any], str]:
+    """The file to keep, with its sound corrected if it is a final one, its measures and
+    its SHA-256, taken before measuring: only that file is registered."""
+    sound: dict[str, Any] = {}
+    try:
+        found = media.probe(str(output))
+        # With no picture there is nothing to master: the control says what is missing.
+        if not preview and found.video is not None and found.audio is not None:
+            final = folder / "final.mp4"
+            mastered = media.master(str(output), str(final))
+            output = final
+            sound = {"gain_db": mastered.gain_db, "ceiling_db": mastered.ceiling_db}
+        mark = records.file_sha256(output)
+        found = media.probe(str(output))
+        loudness = None if found.audio is None else media.loudness(str(output))
+    except VideoUnreadable as error:
+        raise CommandError(
+            RENDER_FAILED,
+            f"No se puede medir lo renderizado: {error}.",
+            "Repite la orden; si sigue, comprueba `mcc doctor --profile studio`.",
+        ) from error
+    if records.file_sha256(output) != mark:
+        raise CommandError(
+            RENDER_CHANGED,
+            "Lo renderizado ha cambiado mientras se medía: se descarta.",
+            "Repite la orden.",
+        )
+    picture, audio = found.video, found.audio
+    rate = None if picture is None else picture.average_rate
+    return (
+        output,
+        Measures(
+            bytes=found.size_bytes,
+            video_streams=found.video_streams,
+            audio_streams=found.audio_streams,
+            video_codec=None if picture is None else picture.codec,
+            video_profile=None if picture is None else picture.profile,
+            pix_fmt=None if picture is None else picture.pix_fmt,
+            width=None if picture is None else picture.width,
+            height=None if picture is None else picture.height,
+            nominal_rate=None if picture is None else picture.nominal_rate,
+            average_rate=rate,
+            frames=None if picture is None else picture.frames,
+            duration_s=None if picture is None else round(picture.frames / fps, 3),
+            container_duration_s=found.container_duration_s,
+            video_duration_s=found.video_duration_s,
+            audio_duration_s=found.audio_duration_s,
+            audio_codec=None if audio is None else audio.codec,
+            channels=None if audio is None else audio.channels,
+            sample_rate=None if audio is None else audio.sample_rate,
+            integrated_lufs=None if loudness is None else loudness.integrated_lufs,
+            true_peak_dbtp=None if loudness is None else loudness.true_peak_db,
+        ),
+        sound,
+        mark,
+    )
+
+
 @dataclass(frozen=True)
 class Order:
     project_id: str
@@ -185,7 +245,9 @@ class Renderer:
                     seconds=time_limit(built.timings.duration_s),
                     progress=_progress,
                 )
-                output, measures, sound, mark = self._measure(folder, output, built.fps, preview)
+                output, measures, sound, mark = measure(
+                    self.media(), self.records, folder, output, built.fps, preview
+                )
                 self._unchanged(order, built)
                 if not preview:
                     self._control(
@@ -290,66 +352,6 @@ class Renderer:
             data["plan"]["to"] = VideoStatus.REVIEW.value
         text = "Se renderizaría: no se ha escrito ni renderizado nada."
         return CommandResult(data=data, text=text, warnings=built.warnings)
-
-    def _measure(
-        self, folder: Path, output: Path, fps: int, preview: bool
-    ) -> tuple[Path, Measures, dict[str, Any], str]:
-        """The file to keep, with its sound corrected if it is a final one, its measures and
-        its SHA-256, taken before measuring: only that file is registered."""
-        media = self.media()
-        sound: dict[str, Any] = {}
-        try:
-            found = media.probe(str(output))
-            # With no picture there is nothing to master: the control says what is missing.
-            if not preview and found.video is not None and found.audio is not None:
-                final = folder / "final.mp4"
-                mastered = media.master(str(output), str(final))
-                output = final
-                sound = {"gain_db": mastered.gain_db, "ceiling_db": mastered.ceiling_db}
-            mark = self.records.file_sha256(output)
-            found = media.probe(str(output))
-            loudness = None if found.audio is None else media.loudness(str(output))
-        except VideoUnreadable as error:
-            raise CommandError(
-                RENDER_FAILED,
-                f"No se puede medir lo renderizado: {error}.",
-                "Repite la orden; si sigue, comprueba `mcc doctor --profile studio`.",
-            ) from error
-        if self.records.file_sha256(output) != mark:
-            raise CommandError(
-                RENDER_CHANGED,
-                "Lo renderizado ha cambiado mientras se medía: se descarta.",
-                "Repite la orden.",
-            )
-        picture, audio = found.video, found.audio
-        rate = None if picture is None else picture.average_rate
-        return (
-            output,
-            Measures(
-                bytes=found.size_bytes,
-                video_streams=found.video_streams,
-                audio_streams=found.audio_streams,
-                video_codec=None if picture is None else picture.codec,
-                video_profile=None if picture is None else picture.profile,
-                pix_fmt=None if picture is None else picture.pix_fmt,
-                width=None if picture is None else picture.width,
-                height=None if picture is None else picture.height,
-                nominal_rate=None if picture is None else picture.nominal_rate,
-                average_rate=rate,
-                frames=None if picture is None else picture.frames,
-                duration_s=None if picture is None else round(picture.frames / fps, 3),
-                container_duration_s=found.container_duration_s,
-                video_duration_s=found.video_duration_s,
-                audio_duration_s=found.audio_duration_s,
-                audio_codec=None if audio is None else audio.codec,
-                channels=None if audio is None else audio.channels,
-                sample_rate=None if audio is None else audio.sample_rate,
-                integrated_lufs=None if loudness is None else loudness.integrated_lufs,
-                true_peak_dbtp=None if loudness is None else loudness.true_peak_db,
-            ),
-            sound,
-            mark,
-        )
 
     def _unchanged(self, order: Order, built: Built) -> None:
         """E04-REQ-10.7: what was drawn is still what the video says."""

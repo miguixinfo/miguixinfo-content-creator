@@ -6,11 +6,14 @@ opened. Argument lists, a time limit, a minimal environment and bounded answers.
 
 import json
 import os
+import re
 import selectors
 import shutil
 import subprocess
 import time
+from collections.abc import Callable
 from dataclasses import replace
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, Final
 
@@ -37,6 +40,13 @@ _ENTRIES: Final = (
 _CAMERA_INPUT: Final = (
     "-protocol_whitelist", "file", "-format_whitelist", "mov,matroska,webm,avi,mpegts",
 )  # fmt: skip
+# As HyperFrames draws a final render, so that a trimmed one looks the same (story 4.8).
+_PICTURE: Final = (
+    "-c:v", "libx264", "-preset", "medium", "-crf", "15", "-bf", "0", "-profile:v", "high",
+    "-pix_fmt", "yuv420p",
+)  # fmt: skip
+SOUND_RATE: Final = 48_000
+_FRAME: Final = re.compile(rb"^frame=\s*([0-9]+)\n", re.M)
 _BITEXACT: Final = ("-fflags", "+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact")
 
 
@@ -123,12 +133,59 @@ class FileTools:
              "-movflags", "+faststart", "-f", "mp4", f"file:{target}"],
         )  # fmt: skip
 
+    def cut(
+        self,
+        source: str,
+        target: str,
+        rate: Fraction,
+        first: int,
+        last: int,
+        heard: Callable[[int], None],
+    ) -> None:
+        """The frames from `first` up to `last`, which is not in, with their sound, as a final
+        render is encoded. The sound is kept whole for `remaster`, which encodes it once, and
+        is filled with silence to the end of the picture. `heard` is told of each percent."""
+        start, end = (round(frame * SOUND_RATE / rate) for frame in (first, last))
+        picture = f"trim=start_frame={first}:end_frame={last},setpts=PTS-STARTPTS"
+        sound = (
+            f"aresample={SOUND_RATE},apad,atrim=start_sample={start}:end_sample={end},"
+            "asetpts=PTS-STARTPTS"
+        )
+        said = bytearray()
+        told = -1
+
+        def progress(chunk: bytes) -> None:
+            nonlocal told
+            said.extend(chunk)
+            done = _FRAME.findall(said)
+            del said[: said.rfind(b"\n") + 1]
+            percent = min(100, 100 * int(done[-1]) // (last - first)) if done else -1
+            if percent > told:
+                told = percent
+                heard(percent)
+
+        self._run(
+            "ffmpeg",
+            ["-nostdin", "-hide_banner", "-v", "error", "-nostats", "-progress", "pipe:1", "-y",
+             *_INPUT, "-i", f"file:{source}", "-map", "0:v:0", "-map", "0:a:0", "-vf", picture,
+             "-af", sound, "-r", f"{rate.numerator}/{rate.denominator}", *_PICTURE,
+             "-c:a", "alac", "-map_metadata", "-1", *_BITEXACT,
+             "-f", "mp4", f"file:{target}"],
+            heard=progress,
+        )  # fmt: skip
+
+    def version(self) -> str:
+        """That of ffmpeg."""
+        said = self._run("ffmpeg", ["-version"])[0].decode("utf-8", "replace").split()
+        return said[2] if len(said) > 2 else "desconocida"
+
     def _run(
         self,
         tool: str,
         arguments: list[str],
         pass_fds: tuple[int, ...] = (),
         timeout_s: float = TIMEOUT_S,
+        heard: Callable[[bytes], None] | None = None,
     ) -> tuple[bytes, bytes]:
         executable = shutil.which(tool)
         if executable is None:
@@ -148,7 +205,7 @@ class FileTools:
                 env={"PATH": os.environ.get("PATH", os.defpath), "LC_ALL": "C"},
             ) as process:
                 try:
-                    answered = _answer(process, tool, time.monotonic() + timeout_s)
+                    answered = _answer(process, tool, time.monotonic() + timeout_s, heard)
                 finally:
                     if process.poll() is None:
                         process.kill()
@@ -161,7 +218,12 @@ class FileTools:
         return answered
 
 
-def _answer(process: subprocess.Popen[bytes], tool: str, deadline: float) -> tuple[bytes, bytes]:
+def _answer(
+    process: subprocess.Popen[bytes],
+    tool: str,
+    deadline: float,
+    heard: Callable[[bytes], None] | None,
+) -> tuple[bytes, bytes]:
     """What it writes, read as it comes: one that says too much is stopped there."""
     said, logged = bytearray(), bytearray()
     with selectors.DefaultSelector() as selector:
@@ -176,6 +238,9 @@ def _answer(process: subprocess.Popen[bytes], tool: str, deadline: float) -> tup
                 chunk = os.read(key.fd, _CHUNK)
                 if not chunk:
                     selector.unregister(key.fileobj)
+                    continue
+                if heard is not None and key.data is said:
+                    heard(chunk)
                     continue
                 key.data.extend(chunk)
                 if key.data is said and len(said) > _ANSWER_LIMIT:
