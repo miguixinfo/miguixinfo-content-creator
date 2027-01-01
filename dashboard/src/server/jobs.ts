@@ -26,7 +26,7 @@ const STATES: readonly Job['state'][] = [
   'interrupted',
 ];
 // Of a text of `mcc`, what may be a path of this computer.
-const PATH = /file:|(^|[^\p{L}\p{N}_/])(~?\/|[A-Za-z]:\\|\\\\)\S/iu;
+const PATH = /\bfile:\/|(^|[^\p{L}\p{N}_/])(~?\/|[A-Za-z]:\\|\\\\)\S/iu;
 const UNSAID = 'mcc no lo ha hecho.';
 
 /** As it is written: with the port, which says whose it is. */

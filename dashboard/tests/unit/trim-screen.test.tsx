@@ -310,8 +310,8 @@ describe('a trim', () => {
   it('is cancelled', async () => {
     const { posts, tell } = await started({ post: () => ok({ job: job() }) });
 
-    // The button that was pressed is gone: this one takes its place.
-    expect(document.activeElement).toBe(button('Cancelar el recorte'));
+    // The button that was pressed is gone; a second press does not cancel.
+    expect(document.activeElement).toBe(bar().getByRole('status'));
     await act(async () => fireEvent.click(button('Cancelar el recorte')));
     // Until it has stopped.
     await tell({ type: 'job', job: job({ pct: 30 }) });

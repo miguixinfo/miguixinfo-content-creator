@@ -165,6 +165,7 @@ describe('a trim', () => {
     ['Falta file:///home/x/a.mp4', 'mcc no lo ha hecho.'],
     ['Falta /.secreto/a.mp4', 'mcc no lo ha hecho.'],
     ['Falta /ñandú/a.mp4', 'mcc no lo ha hecho.'],
+    ['VIDEO_PROFILE: es Main', 'VIDEO_PROFILE: es Main'],
     ['El año/mes no vale', 'El año/mes no vale'],
   ])('that fails keeps why, without paths: %s', async (message, kept) => {
     const { jobs, running } = world();

@@ -151,10 +151,11 @@ export function MarksOf({
 /** What takes the place of the buttons of deciding while it runs. */
 export function Running({ job, cancel }: { job: Job; cancel: () => Promise<boolean> }) {
   const [stopping, setStopping] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
+  const status = useRef<HTMLElement>(null);
   useEffect(() => {
-    // The button that asked for it is gone, and the focus with it.
-    if (document.activeElement === document.body) button.current?.focus();
+    // The button that asked for it is gone, and the focus with it. Not to the one that cancels:
+    // a second press would undo the first.
+    if (document.activeElement === document.body) status.current?.focus();
   }, []);
   const waits = job.state === 'waiting';
   const words = waits
@@ -165,12 +166,13 @@ export function Running({ job, cancel }: { job: Job; cancel: () => Promise<boole
   return (
     <div className="marcha">
       <div>
-        <strong role="status">{words}</strong>
+        <strong ref={status} tabIndex={-1} role="status">
+          {words}
+        </strong>
         {!waits && <span>{job.pct} %</span>}
       </div>
       <progress max={100} value={job.pct} aria-label="Avance del recorte" />
       <button
-        ref={button}
         type="button"
         className="b"
         aria-disabled={stopping}
