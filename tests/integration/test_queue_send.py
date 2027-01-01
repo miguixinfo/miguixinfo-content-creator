@@ -333,7 +333,7 @@ def test_what_changes_while_it_uploads_or_waits_stops_the_order(
         elif how == "project":
             assert machine.start("project", "pause", "uno").wait(60) == 0
         elif how == "disabled":
-            settings(machine, enabled=False)
+            assert machine.start("publish", "disable", "--account", "insta").wait(60) == 0
         elif how == "revoked":
             assert machine.start(*AUTHORIZE, "--revoke", "--source", "b").wait(60) == 0
         else:
@@ -361,21 +361,37 @@ def test_what_changes_while_it_uploads_or_waits_stops_the_order(
     assert network.calls["publish"] == 0
 
 
-def test_a_pause_in_the_last_moment_stops_the_order(
-    machine: Machine, video: bytes, network: FakeInstagram, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("how", "exit_code", "code"),
+    [("pause", 5, "INVALID_TRANSITION"), ("disable", 6, "AUTHORIZATION_REQUIRED")],
+)
+def test_a_pause_or_a_switch_off_in_the_last_moment_stops_the_order(
+    machine: Machine,
+    video: bytes,
+    network: FakeInstagram,
+    monkeypatch: pytest.MonkeyPatch,
+    how: str,
+    exit_code: int,
+    code: str,
 ) -> None:
     add(machine, video, "una", -1)
     write = TextFolder.write
 
     def pausing(self: TextFolder, name: str, content: bytes, previous: bytes | None) -> Written:
         written = write(self, name, content, previous)
-        if json.loads(content)["attempts"][-1]["commit_started_at"] is not None:
+        if json.loads(content)["attempts"][-1]["commit_started_at"] is None or done:
+            return written
+        done.append(how)
+        if how == "pause":
             (machine.store / "PAUSE").write_text("")
+        else:
+            assert machine.start("publish", "disable", "--account", "insta").wait(60) == 0
         return written
 
+    done: list[str] = []
     monkeypatch.setattr(TextFolder, "write", pausing)
 
-    failed(machine, 5, "INVALID_TRANSITION")
+    failed(machine, exit_code, code)
 
     assert ended(machine, "failed", "rejected")["commit_started_at"] is not None
     assert network.calls["publish"] == 0

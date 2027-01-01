@@ -364,6 +364,8 @@ class Sending:
         # The machine may have been asleep: the attempt may be closed, or the time gone.
         self._require_own(attempt)
         self._require_time(attempt)
+        # INV-8.4: it may have been switched off meanwhile.
+        self._require_this_machine(attempt.account_id)
         # INV-8.2: the last thing before the order.
         if (block := self.can_send(attempt.project_id).block) is not None:
             raise CommandError(

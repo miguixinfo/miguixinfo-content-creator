@@ -20,6 +20,7 @@ from mcc.workspace.application.profiles import (
     SyncSettings,
 )
 from mcc.workspace.application.projects import Written, sync_warnings
+from mcc.workspace.application.publishing_switch import SwitchOrder
 from mcc.workspace.application.send_permission import RenderControl
 from mcc.workspace.application.status import ProjectChange, SendStatus
 from mcc.workspace.application.turns import LineFile, ProjectTurn
@@ -84,6 +85,7 @@ from mcc.workspace.wiring import (
     project_videos,
     publication_folder,
     publishing_approval,
+    publishing_switch,
     read_yaml,
     register_render,
     rehearsed_permission,
@@ -146,6 +148,7 @@ __all__ = [
     "SpendingLimit",
     "StoredPublication",
     "StoredPublications",
+    "SwitchOrder",
     "SyncSettings",
     "TextStore",
     "VideoApproval",
@@ -188,6 +191,7 @@ __all__ = [
     "project_videos",
     "publication_folder",
     "publishing_approval",
+    "publishing_switch",
     "read_yaml",
     "register_render",
     "rehearsed_permission",

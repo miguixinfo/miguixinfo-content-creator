@@ -54,6 +54,14 @@ def scheduled_of(
     )
 
 
+def has_legacy(stored: StoredPublications, codec: Codec, account_id: str) -> bool:
+    """Whether any came from the old system, sent or pending."""
+    return any(
+        document["imported"] or document.get("legacy_digest") is not None
+        for _, _, document in _of_account(stored, codec, account_id)
+    )
+
+
 def _of_account(
     stored: StoredPublications, codec: Codec, account_id: str
 ) -> Iterator[tuple[str, str, dict[str, Any]]]:

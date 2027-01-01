@@ -147,7 +147,7 @@ class Accounts:
         if changed:
             # The account has no history of its own: it goes in that of each project that uses it.
             told = (_limits_text(before, limits), _limits_text(limits, limits))
-            for project_id in _projects_of(manifests, order.account_id):
+            for project_id in projects_of(manifests, order.account_id):
                 warnings += self._noted(project_id, order, told)
         data: dict[str, Any] = {"changed": changed, "account": public_account(document)}
         text = f"Límites de «{order.account_id}» guardados."
@@ -295,7 +295,7 @@ def _limits_text(values: Mapping[str, Any], names: Mapping[str, object]) -> str:
     )
 
 
-def _projects_of(manifests: Manifests, account_id: str) -> list[str]:
+def projects_of(manifests: Manifests, account_id: str) -> list[str]:
     """Those that use the account. One that cannot be read has no history to write in."""
     found = []
     for project_id in manifests.project_ids():

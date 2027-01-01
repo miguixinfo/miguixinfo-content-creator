@@ -83,7 +83,7 @@ Progreso en stderr: `{"type":"progress","stage":"render","pct":42,"request_id":"
 | Vídeo | `video create, list, show, transition, set-hypothesis, set-reserve, add-fact, approve, reject, archive`; `asset resolve` | E02 |
 | Cerebro | `brain context, index, compare, grade, new` | E03 |
 | Estudio | `script validate`; `voice take, review`; `video compose, frames, render, trim`; `budget status, approve` | E04 |
-| Publicación | `publish draft, schedule, unschedule, preflight, reconcile`; `queue list, tick`; `metrics collect` | E05 |
+| Publicación | `publish draft, schedule, unschedule, preflight, reconcile, enable, disable`; `queue list, tick`; `metrics collect` | E05 |
 | Nube | `sync status, push, pull, resolve, cleanup` | E06 |
 | Material real | `media ingest, probe, telemetry, proxies, analyze, sheets`; `edl validate, render, frames, export` | E07 |
 | Tendencias | `trends collect, list` | E08 |
@@ -808,6 +808,20 @@ Errores: `OUTPUT_PATH_INVALID` (3, con `details.reason`: `inside_source`, en la 
 
 Solo si está listo añade al historial el evento `account.relief_ready`, con la carpeta y las referencias en `reason`. No estarlo no es un
 error. Errores: `ACCOUNT_ENABLED` (5), `USAGE_ERROR` (2) y los de `shadow-report`.
+
+`mcc publish enable --account --source <mensaje> [--execute] [--actor]` (historia 5.10): hace que `mcc` publique en esa
+cuenta. Sin `--source`, `USAGE_ERROR` (2). Sin `--execute` no cambia nada: `data.plan` dice si se puede (`changes`) y qué
+lo impide (`impediments[]`: `code` y `detail`). Con `--execute` falla con el primer impedimento y todos sus códigos en
+`details.impediments`:
+
+- `no_standing_authorization`, `platform_unsupported` y `credential_not_valid`: `AUTHORIZATION_REQUIRED` (6).
+- `doubtful_send`: `PUBLICATION_UNKNOWN` (9). Se cierra con `mcc publish reconcile`.
+- `relief_not_ready`: `RELIEF_REQUIRED` (5). La cuenta tiene publicaciones del sistema antiguo y no consta un
+  `account.relief_ready` de los últimos 60 minutos y posterior al último encendido o apagado.
+
+`mcc publish disable --account [--actor]` la apaga en el acto, sin origen y sin comprobar nada, también con el almacén en
+pausa. Las dos devuelven `data.changed`, `data.account_id` y `data.enabled`, y anotan `account.publishing_enabled` o
+`account.publishing_disabled` con autor y origen en el historial de cada proyecto que usa la cuenta.
 
 ## Resumen de un proyecto
 

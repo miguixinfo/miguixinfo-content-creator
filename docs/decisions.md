@@ -955,6 +955,16 @@ posteriores están en
   - **La carpeta que se miró** queda en el resultado y en el historial: con una copia, `PAUSA` no dice nada de la viva.
   - **Pendiente antes del relevo:** un vídeo importado no tiene control de calidad de `mcc`. Con la cuenta encendida no
     saldría (`quality_not_passed`), aunque el ensayo lo aparte.
+- 2027-01-01 — Historia 5.10 (c): `mcc publish enable` y `disable`. Decidido por la PO:
+  - **Integrarlas no autoriza el relevo.** Ninguna cuenta real se enciende sin el mensaje de Miguel para esa cuenta.
+  - **Volver a encender una cuenta relevada pide otra comprobación**, aunque la anterior tenga menos de 60 minutos: con
+    ella apagada pudo publicar el sistema antiguo. Para parar un rato se usa la pausa del proyecto o del almacén.
+  - **Encender no vuelve a mirar el hueco de 4 horas.** Lo mira `relief-check`, y vale los mismos 60 minutos.
+  - **Basta una autorización permanente** vigente en un proyecto que use la cuenta. Cada envío comprueba la del suyo.
+  - **Una credencial sin comprobar** (`unknown`) tampoco vale: antes, `mcc doctor --online --execute`.
+  - **Encender se anota antes de hacerlo:** si se corta a medias, sigue apagada. Apagar, al revés: apaga, luego anota.
+  - **Pendiente:** apagar puede esperar hasta 10 segundos a que otra orden suelte la cuenta y salir con `WRITE_LOCKED`.
+    Se repite, o se crea `PAUSE` en el almacén.
 
 ## Resultados de spikes
 

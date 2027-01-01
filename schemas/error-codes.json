@@ -127,6 +127,9 @@
     "ACCOUNT_ENABLED": {
       "exit_code": 5
     },
+    "RELIEF_REQUIRED": {
+      "exit_code": 5
+    },
     "DIFFERENCE_NOT_FOUND": {
       "exit_code": 4
     },
