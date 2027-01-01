@@ -10,21 +10,23 @@ import typer
 from mcc.migration.adapters.inbound.commands import migrate_app
 from mcc.migration.adapters.outbound.contracts import NewContracts
 from mcc.migration.adapters.outbound.legacy_folder import LegacyFolder
+from mcc.migration.adapters.outbound.new_file import NewFile
 from mcc.migration.adapters.outbound.shadow_file import ShadowLines, shadow_schema
 from mcc.migration.adapters.outbound.store import (
     PublicationRegister,
     RepositoryBrain,
     WorkspaceStore,
 )
+from mcc.migration.application.export_registry import ExportOrder, ExportRegistry
 from mcc.migration.application.import_legacy import ImportLegacy
 from mcc.migration.application.import_studio import ImportStudio
 from mcc.migration.application.shadow import ShadowOrder, ShadowRun
 from mcc.migration.application.shadow_report import ReportOrder, ShadowReport
 from mcc.migration.application.source import LegacySource
 from mcc.migration.domain.legacy import TIMEZONE
-from mcc.publishing.api import shadow_decision
+from mcc.publishing.api import sent_publications, shadow_decision
 from mcc.shared.api import CommandResult, SchemaDocument
-from mcc.workspace.api import RenderControl, account_publishing
+from mcc.workspace.api import RenderControl, account_publishing, declared_host_role
 
 __all__ = ["contract_documents", "migrate_commands"]
 
@@ -35,6 +37,14 @@ def _today() -> date:
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+def store_root() -> str:
+    return WorkspaceStore().write_roots()[0]
+
+
+def open_source(folder: str) -> LegacySource:
+    return LegacyFolder(folder, store_root())
 
 
 def migrate_commands(repository: Callable[[], Path], control: RenderControl) -> typer.Typer:
@@ -75,12 +85,19 @@ def migrate_commands(repository: Callable[[], Path], control: RenderControl) -> 
         return rehearsal.run(order)
 
     def shadow_report(order: ReportOrder) -> CommandResult:
-        def open_source(folder: str) -> LegacySource:
-            return LegacyFolder(folder, WorkspaceStore().write_roots()[0])
-
         return ShadowReport(account_publishing, open_source, ShadowLines(), _now).run(order)
 
-    return migrate_app(import_legacy, import_studio, shadow_run, shadow_report)
+    def export_registry(order: ExportOrder) -> CommandResult:
+        return ExportRegistry(
+            account_publishing,
+            open_source,
+            store_root,
+            sent_publications,
+            NewFile(),
+            declared_host_role,
+        ).run(order)
+
+    return migrate_app(import_legacy, import_studio, shadow_run, shadow_report, export_registry)
 
 
 def contract_documents() -> tuple[SchemaDocument, ...]:

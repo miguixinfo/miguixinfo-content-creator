@@ -5,6 +5,7 @@ from typing import Annotated
 
 import typer
 
+from mcc.migration.application.export_registry import ExportOrder
 from mcc.migration.application.shadow import ShadowOrder
 from mcc.migration.application.shadow_report import ReportOrder
 from mcc.shared.api import Actor, CommandResult
@@ -15,6 +16,7 @@ def migrate_app(
     import_studio: Callable[[str, str, str, bool], CommandResult],
     shadow_run: Callable[[ShadowOrder], CommandResult],
     shadow_report: Callable[[ReportOrder], CommandResult],
+    export_registry: Callable[[ExportOrder], CommandResult],
 ) -> typer.Typer:
     app = typer.Typer(rich_markup_mode=None, help="Migración desde el sistema antiguo.")
 
@@ -83,5 +85,17 @@ def migrate_app(
         """Compara cada día ensayado, hasta ayer, con lo que publicó la rutina antigua."""
         order = ReportOrder(source, project, account, tuple(at), since, explain, reason, actor)
         return shadow_report(order)
+
+    @app.command("export-registry")
+    def export_registry_command(
+        source: Annotated[str, typer.Option("--from", help="Carpeta antigua; solo se lee.")],
+        project: Annotated[str, typer.Option("--project", help="Proyecto de esa carpeta.")],
+        account: Annotated[str, typer.Option("--account", help="Cuenta que vuelve atrás.")],
+        target: Annotated[
+            str, typer.Option("--to", help="Archivo nuevo, fuera de la carpeta antigua.")
+        ],
+    ) -> CommandResult:
+        """Escribe el registro antiguo con todo lo que mcc envió o pudo enviar."""
+        return export_registry(ExportOrder(source, project, account, target))
 
     return app

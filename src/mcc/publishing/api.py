@@ -2,6 +2,7 @@
 
 from mcc.publishing.application.credential import with_warnings
 from mcc.publishing.application.ports import Figures
+from mcc.publishing.application.sent import SentPublication
 from mcc.publishing.application.shadow import ShadowDecision
 from mcc.publishing.application.statistics import PublishedPost, PublishedPosts, ReadRefused
 from mcc.publishing.domain.adoption import Adopted, Legacy
@@ -13,6 +14,7 @@ from mcc.publishing.wiring import (
     close_post,
     published_posts,
     recorded_files,
+    sent_publications,
     shadow_decision,
 )
 
@@ -23,6 +25,7 @@ __all__ = [
     "PublishedPost",
     "PublishedPosts",
     "ReadRefused",
+    "SentPublication",
     "ShadowDecision",
     "Status",
     "account_figures",
@@ -33,6 +36,7 @@ __all__ = [
     "may_have_gone_out",
     "published_posts",
     "recorded_files",
+    "sent_publications",
     "shadow_decision",
     "text_problem",
     "with_warnings",
