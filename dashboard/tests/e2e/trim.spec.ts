@@ -320,6 +320,7 @@ test('shows how it goes, also after a reload, and is cancelled without a trace',
 
   await expect(page.getByText('36 %')).toBeVisible();
   await expect(page.getByText('Recortando el vídeo')).toBeVisible();
+  await expect(button(page, 'Cancelar el recorte')).toBeFocused();
   await expect(page.getByRole('button', { name: /Aprobar|Rechazar/ })).toHaveCount(0);
   await looked(page, 'en-curso');
   await page.reload();
@@ -334,6 +335,7 @@ test('shows how it goes, also after a reload, and is cancelled without a trace',
   await button(page, 'Cancelar el recorte').click();
 
   await expect(page.getByText('Recorte cancelado. No se ha creado ninguna versión.')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
   await expect(button(page, 'Aprobar la v1')).toBeEnabled();
   expect(readFileSync(join(video.home, 'video.json'), 'utf8')).toBe(before);
   expect(readdirSync(join(video.home, 'renders')).sort()).toEqual(['v001.json', 'v001.mp4']);

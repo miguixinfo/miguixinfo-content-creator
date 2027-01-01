@@ -2540,6 +2540,8 @@ que decide Miguel.
     parte de 04.11 que enseña qué cambió en un montaje.
   - **Diferencias con el diseño:** no está la tira de imágenes sobre las marcas; las marcas se ponen también escribiendo
     `3.500` o `3,5`. Se añade la lista «Recortes», con los de los últimos 30 días de ese vídeo.
+  - **Cancelar cuando el recorte ya se ha guardado** no lo deshace: el panel vuelve a leer el vídeo y solo dice «No se ha creado
+    ninguna versión» si es así. Si la hay, avisa de la versión nueva.
   - **«Comprobando la calidad»** sale desde el 90 %, cuando `mcc` ya tiene la imagen.
   - **Pendiente del visto bueno del dueño**, textos que el diseño no tiene: «Escribe la entrada y la salida así: 0:05,000.», «Si lo
     recortas, tendrás que aprobarlo otra vez.», «El recorte espera su turno», «Cancelando…», «No se ha podido recortar», «No se sabe si

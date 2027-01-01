@@ -1,6 +1,14 @@
 // The trims that run behind the page (E10-REQ-03.20 to 03.24), with a fake `mcc` and with real
 // processes where stopping them is what matters.
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -154,6 +162,10 @@ describe('a trim', () => {
     ['mide 720x1280 y no 1080x1920; va a 29/1', 'mide 720x1280 y no 1080x1920; va a 29/1'],
     ['No se ha podido leer «/home/x/store/a.mp4».', 'mcc no lo ha hecho.'],
     ['Falta C:\\store\\a.mp4', 'mcc no lo ha hecho.'],
+    ['Falta file:///home/x/a.mp4', 'mcc no lo ha hecho.'],
+    ['Falta /.secreto/a.mp4', 'mcc no lo ha hecho.'],
+    ['Falta /ñandú/a.mp4', 'mcc no lo ha hecho.'],
+    ['El año/mes no vale', 'El año/mes no vale'],
   ])('that fails keeps why, without paths: %s', async (message, kept) => {
     const { jobs, running } = world();
     await ask(jobs, trim(1));
@@ -250,6 +262,22 @@ describe('what is written', () => {
     expect(readdirSync(folder())).not.toContain(`job_${'a'.repeat(32)}.json`);
   });
 
+  it('goes after 30 days, also that of a port that nobody uses and what was half written', async () => {
+    await world().jobs.list();
+    const old = new Date(Date.now() - 31 * 86_400_000);
+    const names = [`job_${'a'.repeat(32)}.json`, `job_${'b'.repeat(32)}.json.part`, 'notes.json'];
+    for (const name of names) {
+      writeFileSync(join(folder(), name), JSON.stringify({ port: 4999 }));
+      utimesSync(join(folder(), name), old, old);
+    }
+    const recent = `job_${'c'.repeat(32)}.json.part`;
+    writeFileSync(join(folder(), recent), '{}');
+
+    await world().jobs.list();
+
+    expect(readdirSync(folder()).sort()).toEqual([recent, 'notes.json']);
+  });
+
   it('cannot be kept without a folder: nothing runs, and it is asked again', async () => {
     let value: unknown = null;
     const runMcc = async () => ({ status: 200, exitCode: 0, body: envelope(0, settings(value)) });
@@ -295,6 +323,17 @@ describe('a long order', () => {
 
     expect((await answer).body).toContain('CANCELLED');
     expect(Date.now() - started).toBeLessThan(4000);
+    const pid = mcc.calls()[1]?.pid ?? 0;
+    await vi.waitFor(async () => expect(await alive(pid)).toBe(false));
+  });
+
+  it('leaves nothing behind when only what it started does not listen', async () => {
+    const stop = new AbortController();
+    const { mcc, answer } = run({ hang: true, stubborn: true }, stop.signal, 60_000);
+    await vi.waitFor(() => expect(mcc.calls()).toHaveLength(2), 5000);
+    stop.abort();
+
+    expect((await answer).body).toContain('CANCELLED');
     const pid = mcc.calls()[1]?.pid ?? 0;
     await vi.waitFor(async () => expect(await alive(pid)).toBe(false));
   });

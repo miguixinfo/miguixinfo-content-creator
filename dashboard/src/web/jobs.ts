@@ -18,6 +18,8 @@ function later(one: Job | undefined, other: Job): Job {
 export interface Jobs {
   /** The newest first. */
   all: Job[];
+  /** Those that this page has seen running. */
+  seen: ReadonlySet<string>;
   problem: Problem | null;
   hear: (job: Job) => void;
 }
@@ -25,7 +27,10 @@ export interface Jobs {
 /** `every` is another number when they have to be read again; `api` is null without a session. */
 export function useJobs(api: Api | null, every: number): Jobs {
   const [known, setKnown] = useState<ReadonlyMap<string, Job>>(new Map());
+  const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
   const keep = useCallback((jobs: readonly Job[]) => {
+    const going = jobs.filter(active).map((job) => job.job_id);
+    if (going.length > 0) setSeen((last) => new Set([...last, ...going]));
     setKnown((last) => {
       const now = new Map(last);
       for (const job of jobs) now.set(job.job_id, later(last.get(job.job_id), job));
@@ -55,5 +60,5 @@ export function useJobs(api: Api | null, every: number): Jobs {
     [known],
   );
   const hear = useCallback((job: Job) => keep([job]), [keep]);
-  return { all, problem, hear };
+  return { all, seen, problem, hear };
 }

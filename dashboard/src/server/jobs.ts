@@ -15,7 +15,7 @@ const MAX_WAITING = 20;
 const KEPT_MS = 30 * 24 * 60 * 60 * 1000;
 /** What a page is given: the newest ones. */
 const MAX_LISTED = 200;
-const JOB_FILE = /^(job_[0-9a-f]{32})\.json$/;
+const JOB_FILE = /^(job_[0-9a-f]{32})\.json(\.part)?$/;
 const MAX_FILE_BYTES = 16 * 1024;
 const STATES: readonly Job['state'][] = [
   'waiting',
@@ -26,7 +26,7 @@ const STATES: readonly Job['state'][] = [
   'interrupted',
 ];
 // Of a text of `mcc`, what may be a path of this computer.
-const PATH = /(^|[^\w/])(~?\/|[A-Za-z]:\\|\\\\)\w/;
+const PATH = /file:|(^|[^\p{L}\p{N}_/])(~?\/|[A-Za-z]:\\|\\\\)\S/iu;
 const UNSAID = 'mcc no lo ha hecho.';
 
 /** As it is written: with the port, which says whose it is. */
@@ -145,11 +145,18 @@ export function createJobs({
     const folder = await folderOf();
     const jobs = new Map<string, Job>();
     for (const name of await promises.readdir(folder)) {
-      const id = JOB_FILE.exec(name)?.[1];
+      const [, id, draft] = JOB_FILE.exec(name) ?? [];
       if (id === undefined) continue;
       const path = join(folder, name);
-      const stat = await promises.lstat(path);
-      if (!stat.isFile() || stat.size > MAX_FILE_BYTES) continue;
+      // Another panel may have just taken it away.
+      const stat = await promises.lstat(path).catch(() => null);
+      if (!stat?.isFile()) continue;
+      if (Date.now() - stat.mtimeMs > KEPT_MS) {
+        // Whoever wrote it: the panel of its port may never come back.
+        await promises.rm(path, { force: true });
+        continue;
+      }
+      if (draft || stat.size > MAX_FILE_BYTES) continue;
       const job = read(await promises.readFile(path, 'utf8'), id, port);
       if (!job) continue;
       if (Date.now() - Date.parse(job.created_at) > KEPT_MS) {

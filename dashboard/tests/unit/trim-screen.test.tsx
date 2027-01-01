@@ -259,6 +259,7 @@ describe('a trim', () => {
   async function started(given?: Partial<World>) {
     const made = await watch(given);
     write('Salida', '22');
+    button('Recortar a 0:22').focus();
     await act(async () => fireEvent.click(button('Recortar a 0:22')));
     return made;
   }
@@ -309,13 +310,48 @@ describe('a trim', () => {
   it('is cancelled', async () => {
     const { posts, tell } = await started({ post: () => ok({ job: job() }) });
 
+    // The button that was pressed is gone: this one takes its place.
+    expect(document.activeElement).toBe(button('Cancelar el recorte'));
     await act(async () => fireEvent.click(button('Cancelar el recorte')));
+    // Until it has stopped.
+    await tell({ type: 'job', job: job({ pct: 30 }) });
+    expect(button('Cancelando…').getAttribute('aria-disabled')).toBe('true');
     expect(posts[1]).toEqual({ path: `/api/jobs/${job().job_id}/cancel`, body: {} });
     await tell({ type: 'job', job: job({ state: 'cancelled' }) });
 
-    expect(screen.getByText('Recorte cancelado. No se ha creado ninguna versión.')).toBeTruthy();
+    const said = 'Recorte cancelado. No se ha creado ninguna versión.';
+    expect(await screen.findByText(said)).toBeTruthy();
     expect(button('Aprobar la v3').disabled).toBe(false);
     expect(field('Salida').value).toBe('0:22,000');
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+  });
+
+  it('cancelled when its version was already there does not say that there is none', async () => {
+    const { world, tell } = await started();
+    await act(async () => fireEvent.click(button('Cancelar el recorte')));
+    world.video = trimmed();
+    await tell({ type: 'job', job: job({ state: 'cancelled' }) });
+
+    expect(await screen.findByText(/Acaba de llegar la versión 4/)).toBeTruthy();
+    expect(screen.getByText('Recorte cancelado.')).toBeTruthy();
+    expect(screen.queryByText(/No se ha creado ninguna versión/)).toBeNull();
+  });
+
+  it('that could not be cancelled can be cancelled again', async () => {
+    let first = true;
+    await started({
+      post: () => {
+        if (first) {
+          first = false;
+          return ok({ job: job() });
+        }
+        throw new TypeError('fetch failed');
+      },
+    });
+
+    await act(async () => fireEvent.click(button('Cancelar el recorte')));
+
+    expect(button('Cancelar el recorte').getAttribute('aria-disabled')).toBe('false');
   });
 
   it('that fails says why', async () => {
@@ -372,6 +408,15 @@ describe('coming back', () => {
       ...{ project: 'uno', render: RENDER(3) },
       ...{ in_s: '1.000', out_s: '22.000' },
     });
+  });
+
+  it('tells an old failure only in the list', async () => {
+    const failure = { code: 'QUALITY_FAILED', message: 'No pasa el control.', hint: '' };
+    await watch({ jobs: [job({ state: 'failed', failure })] });
+
+    const list = await screen.findByRole('region', { name: 'Recortes' });
+    expect(list.textContent).toContain('No pasa el control.');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('does not say that it was cut when it did leave a version', async () => {

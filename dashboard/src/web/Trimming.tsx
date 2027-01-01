@@ -1,6 +1,6 @@
 // Trimming (design, «Vídeo»): the marks of the part that is kept, the trim while it runs and
 // what came of the ones before. The page asks for it; `mcc video trim` does it.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { Job, Version } from '../shared/api.js';
 import { FailureNotice } from './Notices.js';
@@ -149,8 +149,13 @@ export function MarksOf({
 }
 
 /** What takes the place of the buttons of deciding while it runs. */
-export function Running({ job, cancel }: { job: Job; cancel: () => Promise<void> }) {
+export function Running({ job, cancel }: { job: Job; cancel: () => Promise<boolean> }) {
   const [stopping, setStopping] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    // The button that asked for it is gone, and the focus with it.
+    if (document.activeElement === document.body) button.current?.focus();
+  }, []);
   const waits = job.state === 'waiting';
   const words = waits
     ? 'El recorte espera su turno'
@@ -165,14 +170,15 @@ export function Running({ job, cancel }: { job: Job; cancel: () => Promise<void>
       </div>
       <progress max={100} value={job.pct} aria-label="Avance del recorte" />
       <button
+        ref={button}
         type="button"
         className="b"
         aria-disabled={stopping}
         onClick={() => {
           if (stopping) return;
           setStopping(true);
-          // It stays so until the job says how it ended, or the panel does not answer.
-          void cancel().finally(() => setStopping(false));
+          // It stays so until the job says how it ended, unless it could not be asked.
+          void cancel().then((asked) => setStopping(asked));
         }}
       >
         {stopping ? 'Cancelando…' : 'Cancelar el recorte'}
@@ -184,16 +190,20 @@ export function Running({ job, cancel }: { job: Job; cancel: () => Promise<void>
 /** What came of the last trim, while nothing newer has taken its place. */
 export function LastTrim({
   job,
+  seen,
   version,
   again,
   disabled,
 }: {
   job: Job;
+  /** Whether it ran with this page open: an old failure is told only in the list. */
+  seen: boolean;
   version: Version;
   again: () => void;
   disabled: boolean;
 }) {
   if (job.state === 'failed' && job.failure) {
+    if (!seen) return null;
     const failure = {
       ...job.failure,
       exitCode: job.exit_code === null ? null : String(job.exit_code),
@@ -258,6 +268,7 @@ export function Trims({ jobs, versions }: { jobs: Job[]; versions: Version[] }) 
               <span className="s">
                 {source === undefined ? '' : `De la ${source}, `}de {clock(Number(job.in_s))} a{' '}
                 {clock(Number(job.out_s))}. {WHEN.format(new Date(job.created_at))}
+                {job.state === 'failed' && job.failure && `. ${job.failure.message}`}
               </span>
             </li>
           );

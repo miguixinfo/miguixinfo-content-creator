@@ -26,6 +26,14 @@ if (plan.straggler) {
   child.unref();
   record({ event: 'child', pid: child.pid });
 }
+if (plan.stubborn) {
+  // It says so once it does not listen: before, a signal would still end it.
+  const code = `process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); process.send('ready')`;
+  const child = spawn(process.execPath, ['-e', code], {
+    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+  });
+  child.once('message', () => record({ event: 'child', pid: child.pid }));
+}
 if (plan.stderr) process.stderr.write(plan.stderr);
 if (plan.hang) setInterval(() => {}, 1000);
 else {

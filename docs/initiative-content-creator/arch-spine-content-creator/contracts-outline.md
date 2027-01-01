@@ -1326,7 +1326,7 @@ clave" de "clave inyectada": en modo proxy informa `unknown` hasta usar `--onlin
   - `job`: `job_id`, `project_id`, `video_id`, `render_id`, `in_s`, `out_s`, `state` (`waiting`, `running`, `done`, `failed`,
     `cancelled` o `interrupted`), `stage`, `pct`, `created_at`, `ended_at`, `made` (el número de la versión), `failure` (`code`,
     `message`, `hint`) y `exit_code`.
-  - Se escriben en `MCC_STATE_DIR/dashboard/jobs/<job_id>.json`, sin rutas, con `schema_version` y `port`. Se borran a los 30 días.
+  - Se escriben en `MCC_STATE_DIR/dashboard/jobs/<job_id>.json`, sin rutas, con `schema_version` y `port`. Al arrancar un panel se borran los de más de 30 días.
     Corren dos a la vez y uno por vídeo; esperan 20 como mucho (`PANEL_BUSY`).
   - Cancelar manda SIGTERM al grupo de `mcc` y, a los 10 segundos, SIGKILL. Lo que un panel dejó a medias sale como `interrupted`
     (`JOB_INTERRUPTED`) cuando arranca otro en el mismo puerto. Otros códigos: `PANEL_JOB_NOT_FOUND` (404) y `JOBS_UNAVAILABLE`

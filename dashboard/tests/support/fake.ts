@@ -12,6 +12,8 @@ export interface Plan {
   stderr?: string;
   /** A child that outlives `mcc` holding only stderr. */
   straggler?: boolean;
+  /** A child that does not end when it is asked to, and holds no output. */
+  stubborn?: boolean;
   /** It does not end when it is asked to. */
   deaf?: boolean;
   /** Other answers for some orders, by their first two words: `asset resolve`. */

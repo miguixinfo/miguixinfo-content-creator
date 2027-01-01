@@ -313,6 +313,8 @@ const UNANSWERED: Failure = {
   exitCode: null,
 };
 
+const CANCELLED = 'Recorte cancelado.';
+
 /** Whether what Miguel would decide about is the same. */
 function sameToDecide(one: VideoDetail, other: VideoDetail): boolean {
   const facts = ({ status, versions }: VideoDetail) =>
@@ -406,6 +408,8 @@ export function Video({
   const mine = jobs.all.filter((job) => job.project_id === project && job.video_id === videoId);
   const working = mine.find(active) ?? null;
   const trimming = useRef(false);
+  // One was cancelled, and what there is now has not been read: it may have left a version.
+  const cancelled = useRef(false);
   const ask = useMemo<Ask<VideoDetail>>(() => {
     const path = `/api/videos/${encodeURIComponent(videoId)}?${new URLSearchParams({ project })}`;
     return (signal) => {
@@ -430,13 +434,15 @@ export function Video({
         // What Miguel has just had made is what he wants to see.
         if (own.current === 'trim') setChosen(video.versions[0]?.render_id ?? null);
         own.current = false;
+        if (cancelled.current) say(`${CANCELLED} No se ha creado ninguna versión.`);
         show(now);
       } else if (!deciding.current && !trimming.current) {
         // With an order on its way, what it leaves is read when it ends.
         setIncoming(now);
       }
+      if (!trimming.current) cancelled.current = false;
     },
-    [show],
+    [show, say],
   );
   const title = useRef<HTMLHeadingElement>(null);
   const toTitle = useCallback(() => title.current?.focus(), []);
@@ -465,13 +471,16 @@ export function Video({
         if (job.state === 'done' && job.made !== null) {
           say(`Versión ${job.made} lista.${source ? ` La ${source.version} se conserva.` : ''}`);
         }
-        if (job.state === 'cancelled') say('Recorte cancelado. No se ha creado ninguna versión.');
+        cancelled.current = job.state === 'cancelled';
+        if (cancelled.current) say(CANCELLED);
+        // The button that had the focus is gone.
+        if (document.activeElement === document.body) toTitle();
         // Whatever it was, what there is now is read: `mcc` may have finished in time.
         touch();
       }
     }
     trimming.current = running.current.size > 0;
-  }, [all, project, videoId, say, touch]);
+  }, [all, project, videoId, say, touch, toTitle]);
 
   const versions = held?.video.versions ?? [];
   const version = versions.find((one) => one.render_id === chosen) ?? versions[0];
@@ -507,11 +516,13 @@ export function Video({
     else if (result.kind === 'offline') setRefused(UNANSWERED);
   }
 
-  async function cancel({ job_id }: Job) {
+  /** Whether it has been asked for. */
+  async function cancel({ job_id }: Job): Promise<boolean> {
     const path = `/api/jobs/${job_id}/cancel`;
     const result = await api<{ job: Job }>(path, new AbortController().signal, {});
     if (result.kind === 'ok') jobs.hear(result.data.job);
     else if (result.kind === 'failed') setRefused(result.failure);
+    return result.kind === 'ok';
   }
 
   const review = held && (held.video.status === 'review' || held.video.status === 'approved');
@@ -565,6 +576,7 @@ export function Video({
       {trimmable && last?.render_id === version?.render_id && last && version && (
         <LastTrim
           job={last}
+          seen={jobs.seen.has(last.job_id)}
           version={version}
           disabled={stopped}
           again={() => void trim(last.render_id, last.in_s, last.out_s)}

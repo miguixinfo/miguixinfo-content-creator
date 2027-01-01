@@ -238,6 +238,8 @@ function launch(
       clearTimeout(timer);
       clearTimeout(drain);
       clearTimeout(grace);
+      // `mcc` has ended: what it started and did not listen is of no use to anyone.
+      if (long && signal.aborted) kill(child);
       signal.removeEventListener('abort', cancel);
       const body = Buffer.concat(output).toString('utf8');
       // One that had already ended when it was told to stop says how it ended.
