@@ -21,6 +21,18 @@ export const PANEL_ERRORS = {
     'Mira cómo está el vídeo antes de repetirla.',
   ],
   PANEL_BUSY: [503, 'El panel tiene demasiadas órdenes en espera.', 'Espera un momento.'],
+  PANEL_JOB_NOT_FOUND: [404, 'El panel no tiene ese trabajo.', 'Recarga la página.'],
+  JOBS_UNAVAILABLE: [
+    503,
+    'El panel no puede guardar los trabajos en su carpeta de estado.',
+    'Comprueba `MCC_STATE_DIR` con `mcc doctor`.',
+  ],
+  // What is left of a job whose panel was closed.
+  JOB_INTERRUPTED: [
+    500,
+    'El panel se cerró antes de terminar.',
+    'Mira las versiones del vídeo antes de repetirlo.',
+  ],
   // Nobody reads it: the request it would answer is gone.
   CANCELLED: [499, 'La petición se ha cortado.', 'Recarga la página.'],
   PANEL_FAILED: [500, 'El panel ha fallado.', 'Arranca el panel otra vez.'],
@@ -38,6 +50,27 @@ export interface Answer {
 
 const RETRYABLE: readonly PanelErrorCode[] = ['MCC_TIMEOUT', 'PANEL_BUSY'];
 
+/** What the panel itself answers when all goes well, without an `mcc` behind. */
+export function given(data: Record<string, unknown>, status = 200): Answer {
+  const envelope: Envelope = {
+    schema_version: 1,
+    ok: true,
+    command: 'panel',
+    data,
+    warnings: [],
+    error: null,
+    meta: meta(),
+  };
+  return { status, body: JSON.stringify(envelope), exitCode: null };
+}
+
+const meta = () => ({
+  request_id: randomUUID().replaceAll('-', ''),
+  executed: false,
+  duration_ms: 0,
+  version: 'panel',
+});
+
 /** `exitCode` is the one of the `mcc` whose answer is refused, if there is one. */
 export function refusal(code: PanelErrorCode, exitCode: number | null = null): Answer {
   const [status, message, hint] = PANEL_ERRORS[code];
@@ -54,12 +87,7 @@ export function refusal(code: PanelErrorCode, exitCode: number | null = null): A
       retryable: RETRYABLE.includes(code),
       details: exitCode === null ? {} : { exit_code: exitCode },
     },
-    meta: {
-      request_id: randomUUID().replaceAll('-', ''),
-      executed: false,
-      duration_ms: 0,
-      version: 'panel',
-    },
+    meta: meta(),
   };
   return { status, body: JSON.stringify(envelope), exitCode };
 }

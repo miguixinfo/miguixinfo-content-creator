@@ -9,6 +9,7 @@ import { Icon } from './Icon.js';
 import { Library, Loading } from './Library.js';
 import { FailureNotice, LostContext, LostNotice, ProblemNotice, WarningNotice } from './Notices.js';
 import { loadProjects, together, type Project, type Projects } from './projects.js';
+import { useJobs } from './jobs.js';
 import { useQueue, Waiting, waiting } from './Queue.js';
 import { PROJECT_KEY, SECTION_KEY } from './session.js';
 import { useChanges } from './useChanges.js';
@@ -159,7 +160,11 @@ export function App({
   const { opened, open, close } = useOpenVideo(toTitle);
   const expire = useCallback(() => setExpired(true), []);
   const live = inside === true && !expired;
-  const changes = useChanges(live && listen ? listen : null, expire);
+  const [reread, setReread] = useState(0);
+  const jobs = useJobs(live ? guarded : null, reread);
+  const changes = useChanges(live && listen ? listen : null, expire, jobs.hear);
+  // What was told while there was no stream was told to nobody.
+  if (changes.every !== reread) setReread(changes.every);
   const queue = useQueue(live ? guarded : null, changes.of());
 
   // The projects and their accounts are read again with everything else, for each video that
@@ -282,6 +287,7 @@ export function App({
                   say={setSaid}
                   missed={setMissed}
                   next={next}
+                  jobs={jobs}
                 />
               )}
               {everywhere && (

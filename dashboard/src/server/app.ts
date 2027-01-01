@@ -11,11 +11,21 @@ import {
   type Envelope,
   type SessionGrant,
 } from '../shared/api.js';
-import { refusal, type Answer } from './errors.js';
-import type { RunMcc } from './mcc.js';
+import { given, refusal, type Answer } from './errors.js';
+import { createJobs } from './jobs.js';
+import type { RunLong, RunMcc } from './mcc.js';
 import { createEvents } from './events.js';
 import { createMedia } from './media.js';
-import { decisionFor, isProjectId, isRenderId, isVideoPath, orderFor, trimmed } from './orders.js';
+import {
+  decisionFor,
+  isProjectId,
+  isRenderId,
+  isTrimPath,
+  isVideoPath,
+  orderFor,
+  trimFor,
+  trimmed,
+} from './orders.js';
 import { SESSION_LIFE_MS, type Sessions } from './session.js';
 import type { Asset } from './static.js';
 import { withVersions } from './versions.js';
@@ -64,6 +74,8 @@ export interface PanelOptions {
   port: number;
   sessions: Sessions;
   runMcc: RunMcc;
+  /** For what takes long; the orders behind a page use `runMcc`. */
+  runLong: RunLong;
   page: ReadonlyMap<string, Asset>;
   /** The link has been exchanged: what still holds it can go. */
   entered?: () => void;
@@ -106,13 +118,19 @@ function tokenOf(body: string): string | null {
   return typeof first[1] === 'string' ? first[1] : null;
 }
 
-export function createApp({ port, sessions, runMcc, page, entered }: PanelOptions) {
+export function createApp({ port, sessions, runMcc, runLong, page, entered }: PanelOptions) {
   const host = `localhost:${port}`;
   const origin = `http://${host}`;
   // Cookies do not tell ports apart: each panel has a name of its own.
   const mediaCookie = `mcc-media-${port}`;
   const media = createMedia(runMcc);
   const events = createEvents(runMcc);
+  const jobs = createJobs({
+    port,
+    runMcc,
+    runLong,
+    tell: (job) => events.tell({ type: 'job', job }),
+  });
   // The decisions that are being carried out, by their arguments (E10-REQ-03.7).
   const deciding = new Map<string, Promise<Answer>>();
   const app = new Hono<{ Bindings: HttpBindings }>();
@@ -171,8 +189,26 @@ export function createApp({ port, sessions, runMcc, page, entered }: PanelOption
   app.get('/api/events', (c) => {
     if (c.req.raw.method !== 'GET' || c.req.url.includes('?')) return send(refusal('BAD_REQUEST'));
     const secret = c.req.header(SESSION_HEADER) ?? '';
-    return events(() => sessions.accepts(secret), c.req.raw.signal) ?? send(refusal('PANEL_BUSY'));
+    const stream = events.open(() => sessions.accepts(secret), c.req.raw.signal);
+    return stream ?? send(refusal('PANEL_BUSY'));
   });
+
+  app.get('/api/jobs', async (c) => {
+    if (c.req.raw.method !== 'GET' || c.req.url.includes('?')) return send(refusal('BAD_REQUEST'));
+    const items = await jobs.list();
+    return send(Array.isArray(items) ? given({ items }) : items);
+  });
+
+  app.post(
+    '/api/jobs/:id/cancel',
+    bodyLimit({ maxSize: MAX_BODY_BYTES, onError: () => send(refusal('BAD_REQUEST')) }),
+    async (c) => {
+      const plain = c.req.header('content-type') === 'application/json' && !c.req.url.includes('?');
+      if (!plain || (await c.req.text()) !== '{}') return send(refusal('BAD_REQUEST'));
+      const job = await jobs.cancel(c.req.param('id'));
+      return send('status' in job ? job : given({ job }));
+    },
+  );
 
   app.post(
     '/api/videos/*',
@@ -180,6 +216,13 @@ export function createApp({ port, sessions, runMcc, page, entered }: PanelOption
     async (c) => {
       const { pathname, search } = new URL(c.req.url);
       const plain = c.req.header('content-type') === 'application/json' && search === '';
+      if (plain && isTrimPath(pathname)) {
+        const trim = trimFor(pathname, await c.req.text());
+        if (!trim) return send(refusal('BAD_REQUEST'));
+        // Answered as soon as it is written down: the trim runs behind.
+        const job = await jobs.start(trim);
+        return send('status' in job ? job : given({ job }, 202));
+      }
       const args = plain ? decisionFor(pathname, await c.req.text()) : null;
       if (!args) return send(refusal('BAD_REQUEST'));
       const key = JSON.stringify(args);
@@ -191,8 +234,8 @@ export function createApp({ port, sessions, runMcc, page, entered }: PanelOption
           .finally(() => deciding.delete(key));
         deciding.set(key, answer);
       }
-      const given = await answer;
-      return send({ ...given, body: trimmed(pathname, given.body) });
+      const ended = await answer;
+      return send({ ...ended, body: trimmed(pathname, ended.body) });
     },
   );
 

@@ -99,6 +99,8 @@ class RenderFacts:
     created_at: str | None = None
     # Frames a second, exact: `30` or `30000/1001`.
     frame_rate: str | None = None
+    # The version that it is a trim of.
+    parent_render_id: str | None = None
 
 
 def render_facts(content: bytes, render_id: str) -> RenderFacts:
@@ -111,9 +113,11 @@ def render_facts(content: bytes, render_id: str) -> RenderFacts:
     if not isinstance(record, dict) or record.get("render_id") != render_id:
         return RenderFacts()
     rate = record.get("frame_rate")
+    parent = record.get("parent_render_id")
     return RenderFacts(
         _date(record.get("created_at")),
         _rate(record.get("fps") if rate is None else rate),
+        parent if isinstance(parent, str) and is_render_id(parent) else None,
     )
 
 

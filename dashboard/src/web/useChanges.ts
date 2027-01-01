@@ -2,7 +2,7 @@
 // whether the panel is there at all (E10-REQ-12.3).
 import { useCallback, useEffect, useState } from 'react';
 
-import type { PanelEvent } from '../shared/api.js';
+import type { Job, PanelEvent } from '../shared/api.js';
 import type { Listen } from './api.js';
 import { RETRY_MS } from './useFetch.js';
 
@@ -18,7 +18,7 @@ interface Seen {
 const keyOf = (project: string, video?: string) =>
   video === undefined ? project : `${project}/${video}`;
 
-function after(seen: Seen, event: PanelEvent): Seen {
+function after(seen: Seen, event: Exclude<PanelEvent, { type: 'job' }>): Seen {
   const count = seen.count + 1;
   if (event.type === 'ready') return { ...seen, count, all: count };
   if (event.type === 'blind') return seen;
@@ -45,8 +45,12 @@ export interface Changes {
   touch: (project: string, video: string) => void;
 }
 
-/** `listen` is null while there is no session; `expired` must be stable. */
-export function useChanges(listen: Listen | null, expired: () => void): Changes {
+/** `listen` is null while there is no session; `expired` and `heard` must be stable. */
+export function useChanges(
+  listen: Listen | null,
+  expired: () => void,
+  heard: (job: Job) => void,
+): Changes {
   const [seen, setSeen] = useState<Seen>({ count: 0, all: 0, of: {} });
   const [blind, setBlind] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -59,6 +63,10 @@ export function useChanges(listen: Listen | null, expired: () => void): Changes 
     const gone = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const tell = (event: PanelEvent) => {
+      if (event.type === 'job') {
+        heard(event.job);
+        return;
+      }
       // Not before: until it has looked, the panel does not know what it has missed.
       setFailed(null);
       setSeen((last) => after(last, event));
@@ -77,7 +85,7 @@ export function useChanges(listen: Listen | null, expired: () => void): Changes 
       clearTimeout(timer);
       gone.abort();
     };
-  }, [listen, attempt, retry, expired]);
+  }, [listen, attempt, retry, expired, heard]);
 
   const touch = useCallback((project_id: string, video_id: string) => {
     setSeen((last) => after(last, { type: 'changed', videos: [{ project_id, video_id }] }));

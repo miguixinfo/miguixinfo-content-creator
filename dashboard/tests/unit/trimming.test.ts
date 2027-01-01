@@ -138,6 +138,7 @@ const CASES: Record<string, Case> = {
       video: {
         id: 'vid_1',
         title: 'Uno',
+        kind: 'generated',
         status: 'approved',
         project_id: SECRET,
         renders: [
@@ -161,6 +162,7 @@ const CASES: Record<string, Case> = {
     kept: {
       video_id: 'vid_1',
       title: 'Uno',
+      kind: 'generated',
       status: 'approved',
       rejection: null,
       versions: [
@@ -173,6 +175,7 @@ const CASES: Record<string, Case> = {
           frame_rate: '30',
           approved: true,
           latest_final: true,
+          parent_render_id: null,
           fingerprint: 'a3f9…c21',
         },
       ],

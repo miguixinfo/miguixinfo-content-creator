@@ -160,12 +160,13 @@ Progreso en stderr: `{"type":"progress","stage":"render","pct":42,"request_id":"
   `from`, `to`, `render_id` y `sha256`.
 - `video reject <video_id> --reason`: solo en `review`; sin motivo, código 2. `data.changed` y `data.video`;
   `data.plan` con `from` y `to`.
-- `asset resolve <render_id> --project`: `data.render_id`, `video_id`, `kind`, `version`, `sha256` (la registrada,
-  sin recalcular), `path`, `created_at` y `frame_rate`, ambos texto o `null`. `created_at` es una fecha y hora ISO 8601
-  con zona (`AAAA-MM-DDTHH:MM:SS`, fracción opcional de hasta 6 cifras, y `Z` o `±HH:MM`). `frame_rate` es la cadencia
-  exacta, un entero o `a/b` (`"30"`, `"30000/1001"`) con valor entre 1 y 240 fotogramas por segundo, incluidos. Salen
-  de `renders/vNNN.json` (`frame_rate` o, si no está, `fps`). Los dos son `null` si el render es importado, si no hay
-  ese archivo (o el render no acaba en `.mp4`), si está corrupto, es un enlace, no es un archivo corriente, no se puede
+- `asset resolve <render_id> --project`: `data.render_id`, `video_id`, `kind`, `version`, `parent_render_id` (el
+  render del que sale, del mismo `renders/vNNN.json`, o `null`), `sha256` (la registrada, sin recalcular), `path`,
+  `created_at` y `frame_rate`, ambos texto o `null`. `created_at` es una fecha y hora ISO 8601 con zona
+  (`AAAA-MM-DDTHH:MM:SS`, fracción opcional de hasta 6 cifras, y `Z` o `±HH:MM`). `frame_rate` es la cadencia exacta,
+  un entero o `a/b` (`"30"`, `"30000/1001"`) con valor entre 1 y 240 fotogramas por segundo, incluidos. Salen de
+  `renders/vNNN.json` (`frame_rate` o, si no está, `fps`). Los dos son `null` si el render es importado, si no hay ese
+  archivo (o el render no acaba en `.mp4`), si está corrupto, es un enlace, no es un archivo corriente, no se puede
   leer, pasa de 256 KiB o su `render_id` es distinto; cada uno es `null` además si falta o su valor no es válido. Un
   `frame_rate` presente pero inválido no recurre a `fps`. Una ruta que sale de `renders/` o pasa por un enlace da
   `PATH_OUTSIDE_PROJECT`; un render que no es un archivo corriente o no se puede leer, `RENDER_UNREADABLE`.
@@ -1318,6 +1319,19 @@ clave" de "clave inyectada": en modo proxy informa `unknown` hasta usar `--onlin
   [{"project_id", "video_id"}]}` y `{"type": "blind", "code"}` (`mcc` no contesta; después llega otro `ready`). Entre medias,
   un comentario cada 5 segundos. Con una página abierta se ejecuta `video list` cada 5 segundos y se compara `revision`. 16
   páginas como mucho; la siguiente, `PANEL_BUSY`. Termina con la sesión.
+- **Trabajos** (historia 10.5): `POST /api/videos/:id/trim` con `{"project", "render", "in_s", "out_s"}` (textos; los segundos,
+  sin signo y con tres decimales como mucho) contesta 202 con `data.job` y deja en marcha `mcc video trim --actor owner`. `GET
+  /api/jobs` da `items[]` (los 200 más nuevos) y `POST /api/jobs/:id/cancel` con `{}`, `data.job`. Cada cambio sale por `/api/events`
+  como `{"type": "job", "job"}`.
+  - `job`: `job_id`, `project_id`, `video_id`, `render_id`, `in_s`, `out_s`, `state` (`waiting`, `running`, `done`, `failed`,
+    `cancelled` o `interrupted`), `stage`, `pct`, `created_at`, `ended_at`, `made` (el número de la versión), `failure` (`code`,
+    `message`, `hint`) y `exit_code`.
+  - Se escriben en `MCC_STATE_DIR/dashboard/jobs/<job_id>.json`, sin rutas, con `schema_version` y `port`. Se borran a los 30 días.
+    Corren dos a la vez y uno por vídeo; esperan 20 como mucho (`PANEL_BUSY`).
+  - Cancelar manda SIGTERM al grupo de `mcc` y, a los 10 segundos, SIGKILL. Lo que un panel dejó a medias sale como `interrupted`
+    (`JOB_INTERRUPTED`) cuando arranca otro en el mismo puerto. Otros códigos: `PANEL_JOB_NOT_FOUND` (404) y `JOBS_UNAVAILABLE`
+    (503, no se puede escribir en la carpeta de estado).
+  - `GET /api/videos/:id` gana `kind` y, en cada versión, `parent_render_id`, que da `mcc asset resolve` (`null` si no es un recorte).
 - **Recorte:** la interfaz envía `in_s` y `out_s`. En material real, `mcc` cambia el EDL; en vídeo generado,
   `mcc video trim` recodifica desde la versión de origen. Ambos crean una versión y el vídeo vuelve a `review`.
 - **`AgentRunner`:** `start(sessionId, context)`, `send(message)`, `interrupt()`, `onEvent`, `resolvePermission`.

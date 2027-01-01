@@ -32,12 +32,13 @@ afterAll(async () => {
 
 const shown = (renders: unknown[], approval: unknown = null) =>
   envelope(0, {
-    video: { id: VIDEO, title: 'Saturno', status: 'review', renders, approval },
+    video: { id: VIDEO, title: 'Saturno', kind: 'generated', status: 'review', renders, approval },
     path: '/store/projects/uno/videos/a',
   });
 const facts = envelope(0, {
   created_at: '2026-12-24T10:00:00+00:00',
   frame_rate: '30000/1001',
+  parent_render_id: `rnd_${'1'.repeat(26)}`,
   path: '/store/v001.mp4',
   sha256: 'a'.repeat(64),
 });
@@ -105,10 +106,12 @@ describe('a video and its versions', () => {
       approved,
       latest_final: latest,
       fingerprint: 'aaaa…aaa',
+      parent_render_id: `rnd_${'1'.repeat(26)}`,
     });
     expect(body.data).toStrictEqual({
       video_id: VIDEO,
       title: 'Saturno',
+      kind: 'generated',
       status: 'review',
       rejection: null,
       versions: [

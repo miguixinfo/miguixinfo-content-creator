@@ -17,6 +17,7 @@ const ONE_VIDEO = '/api/videos/:id';
 const PREFLIGHT = `${ONE_VIDEO}/preflight`;
 const APPROVE = `${ONE_VIDEO}/approve`;
 const REJECT = `${ONE_VIDEO}/reject`;
+const TRIM = `${ONE_VIDEO}/trim`;
 const OF_ONE_VIDEO = /^\/api\/videos\/([^/]+)(\/[a-z]+)?$/;
 // Where Miguel says that he approved it: it stays in the approval.
 const SOURCE = 'panel';
@@ -24,6 +25,9 @@ const REASON_LENGTH = 2000;
 // Of a text, lines and tabs; no other control character, which no keyboard writes.
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+
+// Seconds, to the millisecond: no sign, so that none can be taken for an option.
+const SECONDS = /^[0-9]{1,5}(\.[0-9]{1,3})?$/;
 
 type Parameters = Readonly<Record<string, string>>;
 
@@ -140,6 +144,7 @@ const ORDERS: ReadonlyMap<string, Order> = new Map<string, Order>([
       data: {
         video_id: 'value',
         title: 'value',
+        kind: 'value',
         status: 'value',
         rejection: 'value',
         versions: [
@@ -152,6 +157,7 @@ const ORDERS: ReadonlyMap<string, Order> = new Map<string, Order>([
             frame_rate: 'value',
             approved: 'value',
             latest_final: 'value',
+            parent_render_id: 'value',
             fingerprint: 'value',
           },
         ],
@@ -241,6 +247,62 @@ const DECISIONS: ReadonlyMap<string, Order> = new Map<string, Order>([
 export const ROUTES: readonly string[] = [...ORDERS.keys()];
 export const DECISION_ROUTES: readonly string[] = [...DECISIONS.keys()];
 
+export interface Trim {
+  project: string;
+  video: string;
+  render: string;
+  in_s: string;
+  out_s: string;
+}
+
+export function isTrimPath(path: string): boolean {
+  return routeOf(path).route === TRIM;
+}
+
+/** What a trim is asked with, or null if it is not exactly that (E10-REQ-04 and 05). */
+export function trimFor(path: string, body: string): Trim | null {
+  const { inPath } = routeOf(path);
+  const given = textsOf(body, ['project', 'render', 'in_s', 'out_s']);
+  if (!given) return null;
+  const { project, render, in_s, out_s } = given;
+  const { video } = inPath;
+  return project !== undefined &&
+    isProjectId(project) &&
+    render !== undefined &&
+    isRenderId(render) &&
+    in_s !== undefined &&
+    SECONDS.test(in_s) &&
+    out_s !== undefined &&
+    SECONDS.test(out_s) &&
+    Number(out_s) > Number(in_s) &&
+    video !== undefined &&
+    VIDEO_ID.test(video)
+    ? { project, video, render, in_s, out_s }
+    : null;
+}
+
+export function trimArgs({ project, video, render, in_s, out_s }: Trim): string[] {
+  return [
+    ...['video', 'trim', video, '--project', project, '--render', render],
+    ...['--in', in_s, '--out', out_s, '--actor', 'owner'],
+  ];
+}
+
+/** The texts of a JSON object with no other names than those; null if it is not one. */
+function textsOf(body: string, names: readonly string[]): Parameters | null {
+  let given: unknown;
+  try {
+    given = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  if (typeof given !== 'object' || given === null) return null;
+  const known = Object.entries(given).every(
+    ([name, value]) => names.includes(name) && typeof value === 'string',
+  );
+  return known ? (given as Parameters) : null;
+}
+
 /** The name in the lists of a path, with what the path itself says. */
 function routeOf(path: string): { route: string; inPath: Parameters } {
   const [, video, what = ''] = OF_ONE_VIDEO.exec(path) ?? [];
@@ -271,18 +333,8 @@ export function decisionFor(path: string, body: string): string[] | null {
   const { route, inPath } = routeOf(path);
   const order = DECISIONS.get(route);
   if (!order) return null;
-  let given: unknown;
-  try {
-    given = JSON.parse(body);
-  } catch {
-    return null;
-  }
-  if (typeof given !== 'object' || given === null) return null;
-  const entries = Object.entries(given);
-  const known = entries.every(
-    ([name, value]) => order.parameters.includes(name) && typeof value === 'string',
-  );
-  return known ? order.args({ ...(given as Record<string, string>), ...inPath }) : null;
+  const given = textsOf(body, order.parameters);
+  return given && order.args({ ...given, ...inPath });
 }
 
 const isValue = (value: unknown) => value === null || typeof value !== 'object';

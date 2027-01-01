@@ -22,6 +22,8 @@ tests/e2e/        Playwright y axe: el panel compilado en un navegador, con un a
   identificadores, nunca rutas ni órdenes. Sus campos se anotan en `src/shared/api.ts` y en el test de contrato.
 - Lo que cambia algo es un `POST` de la lista `DECISIONS` de `orders.ts`, con sus datos en el cuerpo y `--actor owner`. No
   lleva la señal de la petición: cerrar la página no corta una orden que escribe.
+- Un recorte tarda: va por `src/server/jobs.ts`, no por `DECISIONS`. Lo anota en la carpeta de estado de `mcc`, nunca en el
+  almacén, sin rutas ni textos de la cuenta. Un trabajo cortado no se repite solo.
 - `src/server/events.ts` avisa de los cambios comparando `revision` de `mcc video list`; no vigila archivos.
 - Solo `src/web/Deciding.tsx` decide, siempre sobre la versión que está en pantalla. Si el vídeo cambia o se pierde la
   conexión, sus botones se paran: no añadas otro camino para aprobar.
