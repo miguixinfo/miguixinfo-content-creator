@@ -25,7 +25,7 @@ from mcc.publishing.application.reconcile import Reconciling
 from mcc.publishing.application.reserve import Reserves
 from mcc.publishing.application.schedule import Publications, Scheduling, Unscheduling
 from mcc.publishing.application.send import Sending
-from mcc.publishing.application.sent import SentPublication, sent_of
+from mcc.publishing.application.sent import SentPublication, scheduled_of, sent_of
 from mcc.publishing.application.shadow import Shadow, ShadowDecision
 from mcc.publishing.application.statistics import (
     AccountFigures,
@@ -335,6 +335,11 @@ def recorded_files(account_id: str) -> tuple[tuple[str, str, str], ...]:
 def sent_publications(account_id: str) -> tuple[SentPublication, ...]:
     """What the account sent or may have, in every project, the oldest first. Read only."""
     return sent_of(every_publication(), JsonPublications(), account_id, _now())
+
+
+def scheduled_times(account_id: str) -> tuple[tuple[str, datetime], ...]:
+    """(publication, when) of what the account has scheduled, in every project. Read only."""
+    return scheduled_of(every_publication(), JsonPublications(), account_id)
 
 
 def broken_limits(path: str, caption: str) -> tuple[tuple[str, ...] | None, float | None]:

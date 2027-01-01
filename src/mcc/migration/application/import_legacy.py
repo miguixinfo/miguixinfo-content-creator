@@ -192,7 +192,12 @@ class ImportLegacy:
         known = {c.stem for c in cards} | {
             PurePosixPath(e["source"]).stem for e in excluded if "#" not in e["source"]
         }
+        # A reserve has no card: its file is enough, here or in the store.
+        spare = {*source.names(legacy.DAILY, ".mp4"), *(PurePosixPath(p).name for p in renders)}
+        spare = {name.removesuffix(".mp4") for name in spare if name.endswith(".mp4")}
         for number, entry in enumerate(queue):
+            if entry.card in spare and queueing.RESERVE.fullmatch(entry.card):
+                continue
             # A card whose name is no video's never becomes one.
             if entry.card not in known or not legacy.is_card_stem(entry.card):
                 excluded.append(_excluded(f"{legacy.QUEUE}#{number}", "no_video_card"))
@@ -691,6 +696,12 @@ def _with_publications(
             if entry["outcome"] == "imported":
                 creates += [f"{entry['folder']}/video.json", f"{entry['folder']}/renders/v001.mp4"]
         creates += sent.creates
+        data["plan"]["changes"] = (
+            data["plan"]["changes"]
+            or bool(creates)
+            or any(a.pending for a in reserves.adopted)
+            or any(e["outcome"] in ("created", "updated") for e in sent.entries)
+        )
     warnings = list(report.warnings)
     warnings += [
         WarningInfo(RECORD_EXCLUDED, f"{e['source']}: {e['reason']}.")
@@ -1085,7 +1096,10 @@ def _report(
             # A video file has its own lines above.
             if k["outcome"] == "imported" and k["destination"].endswith(".md")
         ]
-        data["plan"] = {"creates": creates}
+        # Also what it would change of what is there, which has no line in `creates`.
+        changes = bool(creates) or project.pending or any(v.pending for v in adopted)
+        changes = changes or any(r.added for r in measured.results)
+        data["plan"] = {"creates": creates, "changes": changes}
     warnings = [
         WarningInfo(RECORD_EXCLUDED, f"{e['source']}: {e['reason']}.") for e in findings.excluded
     ]
