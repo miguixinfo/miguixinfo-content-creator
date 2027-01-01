@@ -954,7 +954,7 @@ posteriores están en
     va a salir, se quita de la cola antigua. Las líneas vencidas y las de otra cuenta no cuentan.
   - **La carpeta que se miró** queda en el resultado y en el historial: con una copia, `PAUSA` no dice nada de la viva.
   - **Un vídeo importado no sale con `mcc`:** no tiene su control de calidad (`quality_not_passed`) y no se hace una
-    excepción. El relevo se hace con la cola antigua vacía, y la reserva se rehace con `mcc`.
+    excepción. El relevo se hace sin nada pendiente en la cola antigua, y la reserva se rehace con `mcc`.
 - 2027-01-01 — Historia 5.10 (c): `mcc publish enable` y `disable`. Decidido por la PO:
   - **Integrarlas no autoriza el relevo.** Ninguna cuenta real se enciende sin el mensaje de Miguel para esa cuenta.
   - **Volver a encender una cuenta relevada pide otra comprobación**, aunque la anterior tenga menos de 60 minutos: con
@@ -1484,8 +1484,9 @@ largas y contenedores distintos (otra versión de Chrome puede dar otros fotogra
   - **Abierto, para Miguel:** `video approve --by owner` escrito después de una retirada vuelve a habilitar el vídeo
     sin autorización nueva, como permite la historia.
   - «Calidad superada» es que `renders/vNNN.json` del render aprobado diga que es un final con perfil, con su
-    identificador y su huella. No se vuelve a componer. **Pendiente de la PO, antes del relevo:** los vídeos
-    importados y los de material real no tienen ese archivo y hoy no pueden salir (`quality_not_passed`).
+    identificador y su huella. No se vuelve a componer. Los vídeos
+    importados y los de material real no tienen ese archivo y no pueden salir (`quality_not_passed`): los importados
+    se quedan así (historia 5.10) y los de material real lo tendrán con su render final (E07-REQ-10.31).
   - `publish draft` exige un vídeo aprobado cuyo archivo sea el aprobado, y guarda `render_id` y `sha256`. Lo que
     solo impide enviar (pausa, cuenta apagada, calidad, autorización) no lo impide y sale en `data.blocks`.
     Redactar de nuevo sustituye texto y opciones. Admite texto vacío y por encima de los límites de Instagram, que se

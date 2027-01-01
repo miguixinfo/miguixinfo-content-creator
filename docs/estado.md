@@ -33,7 +33,12 @@ Antes del relevo falta, además de su sí:
 - Los 7 días limpios y el ensayo de subida.
 - Comprobar la credencial con `mcc doctor --online --execute`, que hoy consta como `unknown`.
 - Medir cuánto tarda en verse en una máquina lo que escribe la otra.
-- Vaciar la cola antigua: lo que siga en ella no puede salir con `mcc`. Desde ese día los vídeos se hacen con `mcc`.
+- Que no quede nada pendiente en la cola antigua: lo que siga en ella no puede salir con `mcc`. Desde ese día los vídeos
+  se hacen con `mcc`, también la reserva.
+- Escribir la referencia de la prueba del corte simulado, que aún no consta. Las de los dos vídeos rehechos y las
+  mediciones están en [decisiones](decisions.md).
+- Que `mcc migrate relief-check` dé la cuenta por lista: rutina antigua parada con `PAUSA`, `mcc migrate legacy`
+  repetido, ningún envío dudoso y 4 horas sin nada previsto.
 
 ## Lo que espera a Miguel
 
