@@ -9,7 +9,7 @@ import { createAdaptorServer } from '@hono/node-server';
 
 import { LINK_PARAMETER } from '../shared/api.js';
 import { createApp } from './app.js';
-import { createMccRunner, mccEnvironment } from './mcc.js';
+import { createLongRunner, createMccRunner, mccEnvironment, type MccOptions } from './mcc.js';
 import { redact } from './redact.js';
 import { createSessions } from './session.js';
 import { loadPage } from './static.js';
@@ -136,7 +136,7 @@ export async function start(options: StartOptions): Promise<Server | number> {
   const sessions = createSessions();
   const closing = new AbortController();
   const spent = new AbortController();
-  const runMcc = createMccRunner({
+  const launching: MccOptions = {
     command: options.mccCommand ?? [MCC],
     env: mccEnvironment(env),
     cwd: homedir(),
@@ -147,8 +147,15 @@ export async function start(options: StartOptions): Promise<Server | number> {
       const exit = exitCode === null ? '' : `, salida ${exitCode}`;
       complain(`${code}${exit}. Lo último que ha escrito mcc:\n${clean}`);
     },
+  };
+  const app = createApp({
+    port,
+    sessions,
+    runMcc: createMccRunner(launching),
+    runLong: createLongRunner(launching),
+    page,
+    entered: () => spent.abort(),
   });
-  const app = createApp({ port, sessions, runMcc, page, entered: () => spent.abort() });
   const server = createAdaptorServer({ fetch: app.fetch }) as Server;
   try {
     await listen(server, port);

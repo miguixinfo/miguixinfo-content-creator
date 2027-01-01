@@ -24,6 +24,7 @@ function version(number: number, more: Partial<Version> = {}): Version {
     frame_rate: '30',
     approved: false,
     latest_final: false,
+    parent_render_id: null,
     fingerprint: 'a3f9…c21',
     ...more,
   };
@@ -56,6 +57,7 @@ function open({ versions = THREE, detail }: Given = {}) {
         next_cursor: null,
       });
     }
+    if (url.pathname === '/api/jobs') return ok({ items: [] });
     if (url.pathname === '/api/queue') return ok({ items: [], next_cursor: null });
     if (url.pathname === '/api/project') return ok({ project: { accounts: [] } });
     if (url.pathname === '/api/videos') {
@@ -65,6 +67,7 @@ function open({ versions = THREE, detail }: Given = {}) {
     const data: VideoDetail = {
       video_id: VIDEO,
       title: 'Saturno',
+      kind: 'generated',
       status: 'review',
       rejection: null,
       versions,

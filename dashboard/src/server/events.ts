@@ -50,8 +50,12 @@ function differences(before: Map<string, Seen>, now: Map<string, Seen>) {
 
 type Tell = (event: PanelEvent) => void;
 
-/** Opens the stream of a page, or null if there are too many. */
-export type Events = (alive: () => boolean, gone: AbortSignal) => Response | null;
+/** `open` gives the stream of a page, or null if there are too many. */
+export interface Events {
+  open: (alive: () => boolean, gone: AbortSignal) => Response | null;
+  /** To every page, at once. */
+  tell: (event: PanelEvent) => void;
+}
 
 export function createEvents(runMcc: RunMcc): Events {
   const pages = new Set<Tell>();
@@ -110,7 +114,7 @@ export function createEvents(runMcc: RunMcc): Events {
     blind = null;
   }
 
-  return (alive, gone) => {
+  const open: Events['open'] = (alive, gone) => {
     if (pages.size >= MAX_PAGES) return null;
     const encoder = new TextEncoder();
     let end = () => {};
@@ -137,4 +141,5 @@ export function createEvents(runMcc: RunMcc): Events {
     });
     return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } });
   };
+  return { open, tell };
 }

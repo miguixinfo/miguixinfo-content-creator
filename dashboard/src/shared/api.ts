@@ -68,6 +68,8 @@ export interface Version {
   approved: boolean;
   /** It is the final render with the highest version. */
   latest_final: boolean;
+  /** The version that it is a trim of; null if it is not one. */
+  parent_render_id: string | null;
   /** The ends of the SHA-256 of its file, `a3f9…c21`; null if the manifest has none. */
   fingerprint: string | null;
 }
@@ -75,6 +77,7 @@ export interface Version {
 export interface VideoDetail {
   video_id: string;
   title: string;
+  kind: VideoKind;
   status: VideoStatus;
   /** The reason of the last rejection, while the video is rejected. */
   rejection: string | null;
@@ -106,12 +109,40 @@ export interface Preflight {
 }
 
 /**
+ * A trim that runs behind the page (E10-REQ-03.20 to 03.24). The panel writes it in its state
+ * folder: with no path, and with no text of the account.
+ */
+export interface Job {
+  job_id: string;
+  project_id: string;
+  video_id: string;
+  /** The version that is trimmed. */
+  render_id: string;
+  /** Seconds of it, as they were asked. */
+  in_s: string;
+  out_s: string;
+  /** `interrupted`: the panel was closed before it ended. */
+  state: 'waiting' | 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted';
+  /** As `mcc` says it; null until it does. */
+  stage: string | null;
+  pct: number;
+  created_at: string;
+  ended_at: string | null;
+  /** The number of the version that it made. */
+  made: number | null;
+  failure: { code: string; message: string; hint: string } | null;
+  exit_code: number | null;
+}
+
+/**
  * What `GET /api/events` says, one JSON document per event:
  * - `ready`: from now on every change is told; what was read before may be old.
  * - `changed`: those videos are not as they were, or are not there any more.
+ * - `job`: how a job is now.
  * - `blind`: `mcc` does not answer, so a change would not be seen; `ready` follows when it does.
  */
 export type PanelEvent =
   | { type: 'ready' }
   | { type: 'changed'; videos: { project_id: string; video_id: string }[] }
+  | { type: 'job'; job: Job }
   | { type: 'blind'; code: string };

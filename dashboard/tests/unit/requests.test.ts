@@ -30,7 +30,15 @@ const untouched = () => mcc.calls().length === launched;
 const code = (reply: Reply) => (JSON.parse(reply.body) as { error: { code: string } }).error.code;
 
 // Every route of the list, so that a new one is covered by itself.
-const API = [...ROUTES, ...DECISION_ROUTES, '/api/events', '/api/unknown'];
+const API = [
+  ...ROUTES,
+  ...DECISION_ROUTES,
+  '/api/events',
+  '/api/jobs',
+  '/api/jobs/x/cancel',
+  '/api/videos/:id/trim',
+  '/api/unknown',
+];
 const VIDEO = `vid_${'1'.repeat(26)}`;
 
 describe('the session', () => {

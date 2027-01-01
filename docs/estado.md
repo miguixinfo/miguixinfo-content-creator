@@ -21,7 +21,8 @@ Decidido por Miguel el 2026-12-29:
 2. **En curso:** pasar a publicar: 5.1, 5.4, 5.5, 5.6, ensayo en paralelo (5.8) y relevo (5.10). El resto del panel va
    después. Mientras corren los 7 días de ensayo se avanza en el panel con lo que no depende de Miguel: de la historia
    10.4 están la cola, aprobar, rechazar y los impedimentos; falta la firma con huella, que espera a la prueba 10.1.
-   De la 10.5 está la orden que recorta un vídeo generado; faltan las pantallas y el recorte de material real.
+   De la 10.5 está recortar un vídeo generado, también desde el panel; falta el material real (`mcc edl trim`), que espera a
+   las historias 7.9 y 7.10.
 
 Las historias 5.4, 5.5 y 5.6 están construidas y probadas con un servidor falso: `mcc` sabe publicar una vez, resolver
 los envíos dudosos, retirar lo caducado, usar la reserva, pararse si la red rechaza la clave y anotar los resultados.

@@ -30,12 +30,14 @@ const version = (number: number, more: Partial<Version> = {}): Version => ({
   frame_rate: null,
   approved: false,
   latest_final: true,
+  parent_render_id: null,
   fingerprint: `a3f9…c2${number}`,
   ...more,
 });
 const detail = (more: Partial<VideoDetail> = {}): VideoDetail => ({
   video_id: ID(1),
   title: 'Saturno',
+  kind: 'generated',
   status: 'review',
   rejection: null,
   versions: [version(3), version(2, { latest_final: false })],
@@ -95,6 +97,7 @@ function open(given: Partial<World> = {}) {
       const handle = (url.searchParams.get('account') ?? '').replace('cuenta-', 'ejemplo.');
       return ok({ account: { handle } });
     }
+    if (url.pathname === '/api/jobs') return ok({ items: [] });
     if (url.pathname === '/api/queue') return ok({ items: world.queue, next_cursor: null });
     if (url.pathname.endsWith('/preflight')) {
       const { preflight } = world;

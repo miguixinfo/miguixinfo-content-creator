@@ -60,6 +60,7 @@ function panel({
     const url = new URL(String(input), 'http://localhost');
     // What waits is asked for apart, for the number of the menu: `deciding.test.tsx`.
     if (url.pathname === '/api/queue') return ok({ items: [], next_cursor: null });
+    if (url.pathname === '/api/jobs') return ok({ items: [] });
     asked.push(`${url.pathname}${url.search}`);
     expect(new Headers(init?.headers).get(SESSION_HEADER)).toBe('secret');
     const other = await instead?.(url);

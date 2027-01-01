@@ -58,7 +58,7 @@ describe('the changes', () => {
   it('are only what is new, different or gone since the last look', async () => {
     let now = listed(item('vid_a', 1), item('vid_b', 1), item('vid_a', 7, 'dos'));
     const run = vi.fn(async () => now);
-    const page = reader(createEvents(run)(forever, never()));
+    const page = reader(createEvents(run).open(forever, never()));
     await vi.advanceTimersByTimeAsync(0);
     expect(page.events).toEqual([{ type: 'ready' }]);
 
@@ -88,7 +88,7 @@ describe('the changes', () => {
         : { items: [item('vid_a', 1)], next_cursor: 'YWJj' };
       return { status: 200, body: envelope(0, data), exitCode: 0 };
     });
-    reader(createEvents(run)(forever, never()));
+    reader(createEvents(run).open(forever, never()));
     await vi.advanceTimersByTimeAsync(0);
 
     expect(run.mock.calls.map(([args]) => args.slice(4))).toEqual([[], ['--cursor', 'YWJj']]);
@@ -96,7 +96,7 @@ describe('the changes', () => {
 
   it('say once that mcc does not answer, and that it does again', async () => {
     let now = listed(item('vid_a', 1));
-    const page = reader(createEvents(async () => now)(forever, never()));
+    const page = reader(createEvents(async () => now).open(forever, never()));
     await vi.advanceTimersByTimeAsync(0);
     now = failed;
     await vi.advanceTimersByTimeAsync(2 * LOOK_MS);
@@ -112,7 +112,7 @@ describe('the changes', () => {
 
   it('are asked once for all the pages, and not at all without any', async () => {
     const run = vi.fn(async () => listed());
-    const events = createEvents(run);
+    const events = createEvents(run).open;
     const gone = new AbortController();
     const one = reader(events(forever, never()));
     await vi.advanceTimersByTimeAsync(0);
@@ -136,7 +136,7 @@ describe('the changes', () => {
 
   it('end with the session, and until then there is always something to read', async () => {
     let alive = true;
-    const page = reader(createEvents(async () => listed())(() => alive, never()));
+    const page = reader(createEvents(async () => listed()).open(() => alive, never()));
     await vi.advanceTimersByTimeAsync(3 * BEAT_MS);
     expect([page.beats(), page.ended()]).toEqual([4, false]);
 
@@ -148,7 +148,7 @@ describe('the changes', () => {
   });
 
   it('are told to 16 pages at most', async () => {
-    const events = createEvents(async () => listed());
+    const events = createEvents(async () => listed()).open;
     const open = () => events(forever, never());
 
     expect(Array.from({ length: 16 }, open)).not.toContain(null);

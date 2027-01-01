@@ -118,12 +118,55 @@ function kill(child: ChildProcess): void {
   child.stderr?.destroy();
 }
 
+export interface Progress {
+  stage: string;
+  pct: number;
+}
+
+/** An order that takes long: no time limit, told of its progress and stopped with care. */
+interface Long {
+  heard: (progress: Progress) => void;
+  graceMs: number;
+}
+
+/** How long a long order has to end by itself once it is told to. */
+export const GRACE_MS = 10_000;
+
+/** Runs a long order at once: who asks for it keeps the count (E10-REQ-03.20 to 03.24). */
+export type RunLong = (
+  args: readonly string[],
+  gone: AbortSignal,
+  heard: (progress: Progress) => void,
+) => Promise<Answer>;
+
+export function createLongRunner(options: MccOptions, graceMs = GRACE_MS): RunLong {
+  return (args, gone, heard) => {
+    const signal = AbortSignal.any([gone, options.closing].filter((one) => one !== undefined));
+    if (signal.aborted) return Promise.resolve(refusal('CANCELLED'));
+    return launch(options, args, signal, { heard, graceMs });
+  };
+}
+
+/** The progress that a line of `stderr` says, if it is one. */
+function progressOf(line: string): Progress | null {
+  let said: unknown;
+  try {
+    said = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  if (!isObject(said) || said.type !== 'progress') return null;
+  const { stage, pct } = said;
+  return typeof stage === 'string' && typeof pct === 'number' ? { stage, pct } : null;
+}
+
 type Failure = 'MCC_UNAVAILABLE' | 'MCC_TIMEOUT' | 'MCC_BAD_OUTPUT' | 'CANCELLED';
 
 function launch(
   options: MccOptions,
   args: readonly string[],
   signal: AbortSignal,
+  long?: Long,
 ): Promise<Answer> {
   const [program, ...first] = options.command;
   return new Promise((resolve) => {
@@ -147,12 +190,25 @@ function launch(
     let cut = false;
     let failure: Failure | null = null;
     let drain: NodeJS.Timeout | undefined;
+    let grace: NodeJS.Timeout | undefined;
+    let line = '';
     const end = (why: Failure) => {
       failure = why;
       kill(child);
     };
-    const timer = setTimeout(() => end('MCC_TIMEOUT'), options.timeoutMs ?? TIMEOUT_MS);
-    const cancel = () => end('CANCELLED');
+    const timer = long
+      ? undefined
+      : setTimeout(() => end('MCC_TIMEOUT'), options.timeoutMs ?? TIMEOUT_MS);
+    const cancel = () => {
+      if (!long || child.pid === undefined) return end('CANCELLED');
+      failure = 'CANCELLED';
+      try {
+        process.kill(-child.pid, 'SIGTERM');
+      } catch {
+        // It has just ended.
+      }
+      grace = setTimeout(() => kill(child), long.graceMs);
+    };
     signal.addEventListener('abort', cancel, { once: true });
     child.stdout?.on('data', (chunk: Buffer) => {
       size += chunk.length;
@@ -160,6 +216,12 @@ function launch(
       else output.push(chunk);
     });
     child.stderr?.on('data', (chunk: Buffer) => {
+      if (long) {
+        const lines = (line + chunk.toString('utf8')).split('\n');
+        // A line without an end is not kept for ever.
+        line = (lines.pop() ?? '').slice(-MAX_ERROR_OUTPUT_BYTES);
+        for (const progress of lines.map(progressOf)) if (progress) long.heard(progress);
+      }
       errors = Buffer.concat([errors, chunk]);
       if (errors.length > MAX_ERROR_OUTPUT_BYTES) {
         errors = errors.subarray(-MAX_ERROR_OUTPUT_BYTES);
@@ -175,8 +237,13 @@ function launch(
     child.on('close', (code) => {
       clearTimeout(timer);
       clearTimeout(drain);
+      clearTimeout(grace);
+      // `mcc` has ended: what it started and did not listen is of no use to anyone.
+      if (long && signal.aborted) kill(child);
       signal.removeEventListener('abort', cancel);
       const body = Buffer.concat(output).toString('utf8');
+      // One that had already ended when it was told to stop says how it ended.
+      if (long && failure === 'CANCELLED' && isEnvelope(body, code === 0)) failure = null;
       const given = failure ? refusal(failure) : answer(body, code);
       // A cut piece may start in the middle of a secret: that first word is left out.
       const text = errors.toString('utf8');

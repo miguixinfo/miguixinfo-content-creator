@@ -240,6 +240,7 @@ describe('what the screen of a video reads', () => {
     expect(data).toStrictEqual({
       video_id: id,
       title: 'e',
+      kind: 'generated',
       status: 'idea',
       rejection: null,
       versions: [
@@ -251,6 +252,7 @@ describe('what the screen of a video reads', () => {
           frame_rate: '30',
           latest_final: true,
           fingerprint: '0000…000',
+          parent_render_id: null,
         },
         {
           ...version,
@@ -260,6 +262,7 @@ describe('what the screen of a video reads', () => {
           frame_rate: null,
           latest_final: false,
           fingerprint: '0000…000',
+          parent_render_id: null,
         },
       ],
     });

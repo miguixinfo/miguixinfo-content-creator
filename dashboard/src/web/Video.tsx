@@ -1,15 +1,18 @@
 // The screen of one video (design, «Vídeo»): the player, where it is, and its versions.
-// Trimming, asking for a change and the checks come with later stories.
+// Asking for a change and the checks come with later stories.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { Version, VideoDetail } from '../shared/api.js';
-import type { Api, Warning } from './api.js';
+import type { Job, Version, VideoDetail } from '../shared/api.js';
+import type { Api, Failure, Warning } from './api.js';
 import { Deciding, type Missed, type Settled } from './Deciding.js';
 import { Icon } from './Icon.js';
 import { Loading } from './Library.js';
-import { ProblemNotice, WarningNotice } from './Notices.js';
+import { active, type Jobs } from './jobs.js';
+import { FailureNotice, ProblemNotice, WarningNotice } from './Notices.js';
 import { Obstacles } from './Obstacles.js';
 import type { Project } from './projects.js';
+import { LastTrim, MarksOf, Running, TrimButton, Trims } from './Trimming.js';
+import { partOf, wholeOf, type Marks } from './trim.js';
 import { useFetch, type Ask } from './useFetch.js';
 import {
   clock,
@@ -40,6 +43,8 @@ const media = (project: string, render: string) =>
 
 // `MediaError.MEDIA_ERR_NETWORK`: the browser had begun to read it.
 const NETWORK_ERROR = 2;
+// Just inside the first frame, so that rounding does not show the one before.
+const INTO_PART_S = 0.0001;
 
 function Player({
   project,
@@ -49,6 +54,9 @@ function Player({
   retry,
   failed,
   loaded,
+  marks,
+  mark,
+  marking,
 }: {
   project: string;
   version: Version;
@@ -61,6 +69,11 @@ function Player({
   failed: () => void;
   /** Told when it can. */
   loaded: () => void;
+  /** The part that would be kept; null when this version is not one to trim. */
+  marks: Marks | null;
+  mark: (marks: Marks) => void;
+  /** They can be moved now. */
+  marking: boolean;
 }) {
   const player = useRef<HTMLVideoElement>(null);
   const [instant, setInstant] = useState(0);
@@ -69,6 +82,31 @@ function Player({
   const broken = fault !== null;
   const rate = rateOf(version.frame_rate);
   const read = () => setInstant(player.current?.currentTime ?? 0);
+  const [repeating, setRepeating] = useState(false);
+  const part = marks && partOf(marks, version);
+  const kept = part && part.kind !== 'wrong' ? part : null;
+  const [from, to] = [kept?.from ?? 0, kept?.to ?? 0];
+  const looping = repeating && kept !== null;
+  // At the pace of the screen: `timeupdate` comes four times a second, which is too late.
+  useEffect(() => {
+    if (!looping) return undefined;
+    let next = requestAnimationFrame(function look() {
+      const video = player.current;
+      if (video && !video.paused && (video.currentTime >= to || video.currentTime < from - 0.05)) {
+        video.currentTime = from + INTO_PART_S;
+      }
+      next = requestAnimationFrame(look);
+    });
+    return () => cancelAnimationFrame(next);
+  }, [looping, from, to]);
+
+  function play() {
+    const video = player.current;
+    if (!video) return;
+    video.currentTime = from + INTO_PART_S;
+    // It may be refused, or cut by the next order: the player shows what it does.
+    void Promise.resolve(video.play()).catch(() => {});
+  }
   // The button that was pressed has gone with the player that failed.
   useEffect(() => {
     if (retried) player.current?.focus();
@@ -140,6 +178,9 @@ function Player({
           onTimeUpdate={read}
           onSeeking={read}
           onSeeked={read}
+          onEnded={() => {
+            if (looping) play();
+          }}
           onError={(event) => fail(event.currentTarget.error)}
         />
       )}
@@ -171,6 +212,21 @@ function Player({
             +1 fot.
           </button>
         </div>
+        {marks && (
+          <button
+            type="button"
+            className="b"
+            aria-pressed={looping}
+            disabled={broken || !kept}
+            onClick={() => {
+              setRepeating(!looping);
+              if (looping) player.current?.pause();
+              else play();
+            }}
+          >
+            Repetir tramo
+          </button>
+        )}
         {!rate && (
           <p className="s" id="sin-cadencia">
             Esta versión no guarda su cadencia: no se puede avanzar fotograma a fotograma.
@@ -184,6 +240,15 @@ function Player({
           </span>
         </p>
       </div>
+      {marks && (
+        <MarksOf
+          version={version}
+          marks={marks}
+          set={mark}
+          disabled={broken || !marking}
+          instant={() => player.current?.currentTime ?? instant}
+        />
+      )}
     </>
   );
 }
@@ -194,6 +259,12 @@ function Attempts(props: Omit<Parameters<typeof Player>[0], 'retried' | 'retry'>
   return (
     <Player key={tries} {...props} retried={tries > 0} retry={() => setTries((last) => last + 1)} />
   );
+}
+
+/** «Recorte de v3» (E10-REQ-04.11). */
+function originOf({ parent_render_id: parent }: Version, versions: Version[]): string {
+  const source = versions.find((version) => version.render_id === parent);
+  return source ? `Recorte de v${source.version}` : 'Recorte';
 }
 
 function Versions({
@@ -220,6 +291,7 @@ function Versions({
             <strong>v{version.version}</strong> {length(version.duration_s)}
           </span>
           <span className="s">{KIND[version.kind]}</span>
+          {version.parent_render_id && <span className="s">{originOf(version, versions)}</span>}
           <span className="s">{dateOf(version.created_at)}</span>
           {version.approved && <span className="marca bien">Aprobada</span>}
           {version.latest_final && <span className="marca">Última final</span>}
@@ -233,6 +305,15 @@ interface Shown {
   video: VideoDetail;
   warnings: Warning[];
 }
+
+const UNANSWERED: Failure = {
+  code: 'CONNECTION_LOST',
+  message: 'El panel no ha contestado: no se sabe si el recorte ha empezado.',
+  hint: 'Mira los recortes de este vídeo antes de repetirlo.',
+  exitCode: null,
+};
+
+const CANCELLED = 'Recorte cancelado.';
 
 /** Whether what Miguel would decide about is the same. */
 function sameToDecide(one: VideoDetail, other: VideoDetail): boolean {
@@ -283,6 +364,7 @@ export function Video({
   say,
   missed,
   next,
+  jobs,
 }: {
   api: Api;
   project: string;
@@ -306,6 +388,7 @@ export function Video({
   missed: (missed: Missed) => void;
   /** To what is still waiting. */
   next: () => void;
+  jobs: Jobs;
 }) {
   const [held, setHeld] = useState<Shown | null>(null);
   // What there is now, when it is not what is on the screen.
@@ -316,7 +399,17 @@ export function Video({
   const shown = useRef<Shown | null>(null);
   const deciding = useRef(false);
   // The change that is coming is the one that Miguel has just made.
-  const own = useRef(false);
+  const own = useRef<boolean | 'trim'>(false);
+  // What the marks were moved to, and of which version: another one starts whole.
+  const [moved, setMoved] = useState<(Marks & { render: string }) | null>(null);
+  // A trim that could not be asked for, or of which nobody knows.
+  const [refused, setRefused] = useState<Failure | null>(null);
+  const [asking, setAsking] = useState(false);
+  const mine = jobs.all.filter((job) => job.project_id === project && job.video_id === videoId);
+  const working = mine.find(active) ?? null;
+  const trimming = useRef(false);
+  // One was cancelled, and what there is now has not been read: it may have left a version.
+  const cancelled = useRef(false);
   const ask = useMemo<Ask<VideoDetail>>(() => {
     const path = `/api/videos/${encodeURIComponent(videoId)}?${new URLSearchParams({ project })}`;
     return (signal) => {
@@ -338,14 +431,18 @@ export function Video({
         show(now);
         setChosen(video.versions[0]?.render_id ?? null);
       } else if (own.current || sameToDecide(before.video, video)) {
+        // What Miguel has just had made is what he wants to see.
+        if (own.current === 'trim') setChosen(video.versions[0]?.render_id ?? null);
         own.current = false;
+        if (cancelled.current) say(`${CANCELLED} No se ha creado ninguna versión.`);
         show(now);
-      } else if (!deciding.current) {
+      } else if (!deciding.current && !trimming.current) {
         // With an order on its way, what it leaves is read when it ends.
         setIncoming(now);
       }
+      if (!trimming.current) cancelled.current = false;
     },
-    [show],
+    [show, say],
   );
   const title = useRef<HTMLHeadingElement>(null);
   const toTitle = useCallback(() => title.current?.focus(), []);
@@ -359,8 +456,75 @@ export function Video({
     [touch],
   );
 
+  // How the trims that were running here have ended. Read while they are, and once.
+  const running = useRef(new Set<string>());
+  const { all } = jobs;
+  useEffect(() => {
+    for (const job of all) {
+      if (job.project_id !== project || job.video_id !== videoId) continue;
+      if (active(job)) running.current.add(job.job_id);
+      else if (running.current.delete(job.job_id)) {
+        const source = shown.current?.video.versions.find(
+          (version) => version.render_id === job.render_id,
+        );
+        own.current = job.state === 'done' ? 'trim' : false;
+        if (job.state === 'done' && job.made !== null) {
+          say(`Versión ${job.made} lista.${source ? ` La ${source.version} se conserva.` : ''}`);
+        }
+        cancelled.current = job.state === 'cancelled';
+        if (cancelled.current) say(CANCELLED);
+        // The button that had the focus is gone.
+        if (document.activeElement === document.body) toTitle();
+        // Whatever it was, what there is now is read: `mcc` may have finished in time.
+        touch();
+      }
+    }
+    trimming.current = running.current.size > 0;
+  }, [all, project, videoId, say, touch, toTitle]);
+
   const versions = held?.video.versions ?? [];
   const version = versions.find((one) => one.render_id === chosen) ?? versions[0];
+  const last = mine[0];
+  const trimmable =
+    held !== null &&
+    version !== undefined &&
+    version.latest_final &&
+    held.video.kind === 'generated' &&
+    (held.video.status === 'review' || held.video.status === 'approved');
+  const marks =
+    trimmable && version
+      ? moved?.render === version.render_id
+        ? { from: moved.from, to: moved.to }
+        : wholeOf(version)
+      : null;
+  const stopped =
+    unsure || incoming !== null || problem !== null || working !== null || asking || busy;
+
+  async function trim(render: string, in_s: string, out_s: string) {
+    if (stopped) return;
+    setAsking(true);
+    setRefused(null);
+    // What was said of the one before is not true of this one.
+    say('');
+    const path = `/api/videos/${encodeURIComponent(videoId)}/trim`;
+    const body = { project, render, in_s, out_s };
+    // Not given up when the page moves on: it is asked for already.
+    const result = await api<{ job: Job }>(path, new AbortController().signal, body);
+    setAsking(false);
+    if (result.kind === 'ok') jobs.hear(result.data.job);
+    else if (result.kind === 'failed') setRefused(result.failure);
+    else if (result.kind === 'offline') setRefused(UNANSWERED);
+  }
+
+  /** Whether it has been asked for. */
+  async function cancel({ job_id }: Job): Promise<boolean> {
+    const path = `/api/jobs/${job_id}/cancel`;
+    const result = await api<{ job: Job }>(path, new AbortController().signal, {});
+    if (result.kind === 'ok') jobs.hear(result.data.job);
+    else if (result.kind === 'failed') setRefused(result.failure);
+    return result.kind === 'ok';
+  }
+
   const review = held && (held.video.status === 'review' || held.video.status === 'approved');
 
   return (
@@ -393,7 +557,31 @@ export function Video({
         />
       )}
       {held && <WarningNotice warnings={held.warnings} title="Aviso al leer el vídeo" />}
+      {jobs.problem?.kind === 'failed' && (
+        <WarningNotice
+          warnings={[jobs.problem.failure]}
+          title="No se han podido leer los recortes"
+        />
+      )}
       {!held && !problem && <Loading />}
+      {refused && (
+        <FailureNotice
+          title={
+            refused === UNANSWERED ? 'No se sabe si se ha recortado' : 'No se ha podido recortar'
+          }
+          failures={[{ of: 'Orden: mcc video trim', failure: refused }]}
+        />
+      )}
+      {/* Only of the version that there still is: a newer one leaves it behind. */}
+      {trimmable && last?.render_id === version?.render_id && last && version && (
+        <LastTrim
+          job={last}
+          seen={jobs.seen.has(last.job_id)}
+          version={version}
+          disabled={stopped}
+          again={() => void trim(last.render_id, last.in_s, last.out_s)}
+        />
+      )}
       {held && !version && (
         <div className="vacio">
           <h2>Este vídeo todavía no tiene ninguna versión.</h2>
@@ -412,6 +600,9 @@ export function Video({
               setBroken((last) => new Set(last).add(version.render_id));
               again();
             }}
+            marks={marks}
+            mark={(now) => setMoved({ ...now, render: version.render_id })}
+            marking={working === null && !asking}
             loaded={() =>
               setBroken((last) => new Set([...last].filter((one) => one !== version.render_id)))
             }
@@ -431,13 +622,14 @@ export function Video({
             changed={changed}
           />
         ))}
+      {held && <Trims jobs={mine} versions={versions} />}
       {held && version && owner && (
         <Deciding
           api={api}
           project={owner}
           video={held.video}
           version={version}
-          blocked={unsure || incoming !== null || problem !== null}
+          blocked={unsure || incoming !== null || problem !== null || working !== null || asking}
           reading={busy || ownerBusy}
           broken={broken.has(version.render_id)}
           decidingRef={deciding}
@@ -445,6 +637,23 @@ export function Video({
           say={say}
           missed={missed}
           next={next}
+          running={
+            working && <Running key={working.job_id} job={working} cancel={() => cancel(working)} />
+          }
+          trimming={
+            marks && (
+              <TrimButton
+                marks={marks}
+                version={version}
+                disabled={stopped || broken.has(version.render_id)}
+                trim={() => {
+                  const part = partOf(marks, version);
+                  if (part.kind !== 'part') return;
+                  void trim(version.render_id, part.from.toFixed(3), part.to.toFixed(3));
+                }}
+              />
+            )
+          }
         />
       )}
       {held && version && !owner && ownerless && (

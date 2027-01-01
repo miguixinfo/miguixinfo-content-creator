@@ -27,7 +27,9 @@ const ONLY: Readonly<Record<string, readonly string[]>> = {
   // removes the private file of the entry link. Neither is state of the store.
   // `media.ts` opens, only to read, the render that `mcc asset resolve` gives: a video is
   // served by ranges, which no order of `mcc` can do (E10-REQ-02.1).
-  'node:fs': ['server/static.ts', 'server/browser.ts', 'server/media.ts'],
+  // `jobs.ts` keeps the trims that were asked for in the state folder of `mcc`, outside the
+  // store: deleting them loses nothing (E10-REQ-03.22).
+  'node:fs': ['server/static.ts', 'server/browser.ts', 'server/media.ts', 'server/jobs.ts'],
   // To launch `mcc` and the browser.
   'node:child_process': ['server/mcc.ts', 'server/browser.ts'],
 };

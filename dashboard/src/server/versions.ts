@@ -52,6 +52,7 @@ function versionsOf(video: Fields): Version[] {
     frame_rate: null,
     approved: render['render_id'] === approved,
     latest_final: render === final,
+    parent_render_id: null,
     fingerprint: short(render['sha256']),
   }));
 }
@@ -98,6 +99,7 @@ export async function withVersions(
         const data = fields(resolved.data);
         one.created_at = text(data['created_at']);
         one.frame_rate = text(data['frame_rate']);
+        one.parent_render_id = text(data['parent_render_id']);
       } else if (resolved.command === 'panel') {
         return answer;
       } else {
@@ -109,6 +111,7 @@ export async function withVersions(
   const data = {
     video_id: video['id'],
     title: video['title'],
+    kind: video['kind'],
     status: video['status'],
     rejection: rejectionOf(video),
     versions,

@@ -231,3 +231,22 @@ def test_a_pipe_in_place_of_the_provenance_does_not_block(machine: Machine) -> N
 
     with within(10):
         assert resolved(machine, render_id) == NOTHING
+
+
+@pytest.mark.parametrize(
+    ("parent", "said"),
+    [
+        ("rnd_" + "1" * 26, "rnd_" + "1" * 26),
+        (None, None),
+        ("rnd_1", None),
+        (["rnd_" + "1" * 26], None),
+        ("/home/x", None),
+    ],
+)
+def test_a_trim_says_the_version_it_comes_from(machine: Machine, parent: Any, said: Any) -> None:
+    _, render_id = approval.reviewed(machine)
+    record_of(machine).write_bytes(record(render_id, fps=30, parent_render_id=parent))
+
+    data = machine.ok("asset", "resolve", render_id, "--project", "uno")["data"]
+
+    assert data["parent_render_id"] == said

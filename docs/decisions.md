@@ -2526,3 +2526,24 @@ que decide Miguel.
     carpeta de trabajo lo borra el siguiente recorte o render. Si llega justo al registrar, puede quedar un `vNNN.mp4` sin
     registrar, que la siguiente versión sustituye, o la versión ya guardada: el panel relee el vídeo después de cancelar.
   - **Límite de tiempo:** 5 minutos más 30 segundos por cada segundo de vídeo, como un render.
+- 2027-01-01 — Historia 10.5, segunda parte: recortar desde el panel. **Pendiente de que el arquitecto confirme** lo añadido a
+  contracts-outline.md. Decidido por la PO:
+  - **De quién es un trabajo:** cada archivo lleva el puerto de su panel. En un puerto solo escucha uno, así que lo que no
+    terminó y es de ese puerto está cortado. Con otro `MCC_DASHBOARD_PORT` no se ven los trabajos del primero.
+  - **Un panel matado a la fuerza** (SIGKILL) puede dejar a su `mcc` acabando el recorte. El trabajo sale «a medias» solo mientras la
+    versión recortada siga siendo la última final: si llegó a guardarse otra, se ve esa y no se dice que no se creó ninguna.
+  - **Del sobre final** se guardan el número de la versión, el código de salida y el error; un mensaje con una ruta se cambia
+    por «mcc no lo ha hecho.».
+  - **Mientras se recorta un vídeo no se decide sobre él.** Lo demás del panel sigue igual.
+  - **Solo se marca la última versión final** de un vídeo generado en revisión o aprobado. En las demás, en material real y en
+    los otros estados no salen las marcas. El material real espera a `mcc edl trim` (7.9 y 7.10), y con él E10-REQ-04.8, 04.9 y la
+    parte de 04.11 que enseña qué cambió en un montaje.
+  - **Diferencias con el diseño:** no está la tira de imágenes sobre las marcas; las marcas se ponen también escribiendo
+    `3.500` o `3,5`. Se añade la lista «Recortes», con los de los últimos 30 días de ese vídeo.
+  - **Cancelar cuando el recorte ya se ha guardado** no lo deshace: el panel vuelve a leer el vídeo y solo dice «No se ha creado
+    ninguna versión» si es así. Si la hay, avisa de la versión nueva.
+  - **«Comprobando la calidad»** sale desde el 90 %, cuando `mcc` ya tiene la imagen.
+  - **Pendiente del visto bueno del dueño**, textos que el diseño no tiene: «Escribe la entrada y la salida así: 0:05,000.», «Si lo
+    recortas, tendrás que aprobarlo otra vez.», «El recorte espera su turno», «Cancelando…», «No se ha podido recortar», «No se sabe si
+    se ha recortado», «Recorte de v<n>», «Recortes» y sus palabras («En marcha», «Espera su turno», «No se pudo», «Cancelado», «A
+    medias») y «No se han podido leer los recortes».

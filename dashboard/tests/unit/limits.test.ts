@@ -242,6 +242,7 @@ describe('the limits', () => {
       port: 1,
       sessions,
       runMcc: () => Promise.reject(new Error('broken')),
+      runLong: () => Promise.reject(new Error('broken')),
       page: new Map(),
     });
 

@@ -447,6 +447,7 @@ class Approvals:
             "path": path,
             "created_at": facts.created_at,
             "frame_rate": facts.frame_rate,
+            "parent_render_id": facts.parent_render_id,
         }
         return CommandResult(data=data, text=data["path"])
 

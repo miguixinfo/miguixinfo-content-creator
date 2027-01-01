@@ -1,6 +1,6 @@
 // The bar where Miguel approves or rejects, its questions and what came of them (design,
 // «Vídeo»). The page decides nothing: it asks for an order of `mcc` and says how it ended.
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 
 import type { Version, VideoDetail } from '../shared/api.js';
 import type { Api, Failure } from './api.js';
@@ -77,6 +77,8 @@ export function Deciding({
   say,
   missed,
   next,
+  trimming,
+  running,
 }: {
   api: Api;
   project: Project;
@@ -98,6 +100,10 @@ export function Deciding({
   missed: (missed: Missed) => void;
   /** To what is still waiting. */
   next: () => void;
+  /** The button that trims, when it can be. */
+  trimming: ReactNode;
+  /** What is said, instead of the buttons, while a trim runs: nothing is decided. */
+  running: ReactNode;
 }) {
   const [asking, setAsking] = useState<Decision | 'approved' | null>(null);
   const [busy, setBusy] = useState(false);
@@ -191,8 +197,11 @@ export function Deciding({
         <FailureNotice title={failed.title} failures={[failed]} />
       )}
       <div className={`pie ${project.tone}`}>
-        {open ? (
+        {running ? (
+          running
+        ) : open ? (
           <>
+            {trimming}
             {why && (
               <p className="s" id="por-que-no">
                 {why}
@@ -219,10 +228,16 @@ export function Deciding({
             </button>
           </>
         ) : (
-          <p>
-            <strong>{title}</strong>
-            <span className="s">{text}</span>
-          </p>
+          <>
+            <p>
+              <strong>{title}</strong>
+              <span className="s">{text}</span>
+              {trimming && state === 'approved' && (
+                <span className="s">Si lo recortas, tendrás que aprobarlo otra vez.</span>
+              )}
+            </p>
+            {trimming}
+          </>
         )}
       </div>
       {asking === 'approve' && (

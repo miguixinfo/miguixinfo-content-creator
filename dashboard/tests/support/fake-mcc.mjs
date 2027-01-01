@@ -10,6 +10,7 @@ const written = JSON.parse(readFileSync(join(folder, 'plan.json'), 'utf8'));
 const plan = { ...written, ...written.answers?.[args.slice(0, 2).join(' ')] };
 const record = (event) => appendFileSync(join(folder, 'calls.jsonl'), `${JSON.stringify(event)}\n`);
 
+if (plan.deaf) process.on('SIGTERM', () => {});
 record({ event: 'start', args, env: process.env });
 if (plan.child) {
   // A child that keeps the output open, as `mcc` behind a launcher would.
@@ -24,6 +25,14 @@ if (plan.straggler) {
   });
   child.unref();
   record({ event: 'child', pid: child.pid });
+}
+if (plan.stubborn) {
+  // It says so once it does not listen: before, a signal would still end it.
+  const code = `process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); process.send('ready')`;
+  const child = spawn(process.execPath, ['-e', code], {
+    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+  });
+  child.once('message', () => record({ event: 'child', pid: child.pid }));
 }
 if (plan.stderr) process.stderr.write(plan.stderr);
 if (plan.hang) setInterval(() => {}, 1000);
