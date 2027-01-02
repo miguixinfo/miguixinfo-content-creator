@@ -2012,7 +2012,7 @@ con vídeo dentro, y cómo se ve el blanco a 203 nits en la pantalla del Mac.
 
 ### SP-5 — rclone con cliente propio y Google Drive (2026-12-25)
 
-**Falta solo la lectura del día 8.** Medido contra el Drive real, con archivos sintéticos en `mcc-spike-sp5`, desde una sesión
+**Cerrada el 2027-01-02, con la caducidad sin medir** (ver «Caducidad»). Medido contra el Drive real, con archivos sintéticos en `mcc-spike-sp5`, desde una sesión
 de nube y, los 3 GB, desde el PC de Miguel (2026-12-26). Subidos unos 3,8 GB de los 5 del tope.
 
 **Entorno.** Linux x86_64; rclone 1.76.1 de los releases de GitHub, con el SHA-256 del zip comprobado contra `SHA256SUMS`
@@ -2114,12 +2114,17 @@ si se pasa la semana, `mcc sync` falla con `AUTH_REJECTED` hasta renovarlo. Los 
 Renovación semanal, que hace Miguel (el agente se lo recuerda los jueves). Los valores nunca pasan por el chat:
 
 1. En la Terminal de Fedora, `rclone config reconnect mccdrive:`, y aceptar en el navegador.
-2. `rclone config show mccdrive` enseña la configuración, con las claves a la vista: copiar solo el valor de `token`.
+2. Copiar el token que sale con `rclone config show mccdrive | sed -n 's/^token = //p'`. Sin el filtro, enseña todas las claves.
 3. En los ajustes del entorno de nube, sustituir con él el valor de `RCLONE_CONFIG_MCCDRIVE_TOKEN`, sin comillas alrededor. Las
    otras cuatro variables no cambian.
 
-Si se renueva antes del 2027-01-02, una lectura con el token nuevo ya no prueba el permiso original: la del día 8 solo vale
-con el token del 2026-12-25.
+**Lectura del día 8 (2027-01-02, 10:00 de Madrid): no responde al criterio 8.** El permiso del 2026-12-25 se renovó el 2027-01-01
+hacia las 18:05, antes de su octavo día, junto con el secreto de cliente. La lectura usó ya el permiso nuevo: código 0, lista
+`mcc-spike-sp5` y renueva el acceso. El original no se puede volver a probar. Que dure 7 días es lo que dicen Google y la
+documentación de rclone, no una medida. Sí consta que aguantó al menos hasta el 2026-12-31 a las 18:41, el sexto día.
+
+Con la decisión de renovar cada semana, el dato ya no cambia nada: se trabaja como si caducara a los 7 días. El permiso actual
+caducaría hacia el 2027-01-08 a las 18:05.
 
 **Lista «verificar con rclone real» de E06 (historias 6.2 y 6.3).**
 
@@ -2140,7 +2145,7 @@ con el token del 2026-12-25.
 | `trashed_only` y `root_folder_id` en la configuración del remoto | **abierto** |
 | `cat` de un archivo grande dentro del límite de una hora | probado con 200 MB. **Abierto** para más: a los 10 MiB/s del PC caben unos 35 GB en una hora |
 
-**Pendiente.** La lectura del día 8, en una PR aparte. La carpeta `mcc-spike-sp5` se conserva de momento para la historia de
+La carpeta `mcc-spike-sp5` se conserva de momento para la historia de
 recomendaciones de borrado; después la borra Miguel desde Drive.
 
 #### Papelera de Drive, ampliación de SP-5 (2026-12-28)
